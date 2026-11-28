@@ -1,0 +1,532 @@
+"""Idempotent recipe importer — converts recipe JSON files into Navigation KB tables."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent.schemas import (
+    LocalizedText,
+    NavAction,
+    NavApp,
+    NavDescriptions,
+    NavDestination,
+    NavEdge,
+    NavEdgeStatus,
+    NavElement,
+    NavRegionHint,
+    NavScreen,
+    NavSource,
+    SelectorFallback,
+    SelectorKind,
+)
+from app.db.models import (
+    NavAppRow,
+    NavDestinationRow,
+    NavEdgeRow,
+    NavElementRow,
+    NavScreenRow,
+)
+from app.integrations.gemini import GeminiRateLimitedError, embed_text
+from app.nav.search import destination_embedding_text
+from app.recipes.loader import load_all_recipes
+
+# Enriched multilingual descriptions aligned with each built-in recipe
+_RECIPE_META: dict[str, dict[str, Any]] = {
+    "whatsapp.font_size.v2": {
+        "display_name": "WhatsApp",
+        "destination_id": "wa.settings.chats.font_size",
+        "breadcrumb": "WhatsApp > Settings > Chats > Font size",
+        "descriptions": {
+            "en": [
+                "WhatsApp font size",
+                "increase font size in WhatsApp",
+                "make WhatsApp messages text bigger",
+                "change chat text size in WhatsApp",
+            ],
+            "ta": [
+                "எழுத்து பெரிதாக்கு",
+                "WhatsApp எழுத்து அளவை பெரிதாக்கு",
+                "வாட்ஸ்அப் எழுத்து பெரிதாக மாற்ற",
+                "அரட்டை எழுத்து அளவு",
+            ],
+            "hi": [
+                "WhatsApp फ़ॉन्ट का आकार बढ़ाएँ",
+                "WhatsApp में लिखावट बड़ी करें",
+                "चैट का टेक्स्ट बड़ा करना है",
+                "फ़ॉन्ट साइज़ बदलें",
+            ],
+        },
+        "target_control_step_id": "s6",
+    },
+    "settings.display_font_size.v1": {
+        "display_name": "Settings",
+        "destination_id": "settings.display.font_size",
+        "breadcrumb": "Settings > Display > Display size and text",
+        "descriptions": {
+            "en": [
+                "make text bigger",
+                "increase phone text size",
+                "make phone display font larger",
+                "change screen text and display size",
+            ],
+            "ta": [
+                "போன் எழுத்து அளவை பெரிதாக்கு",
+                "திரை எழுத்து பெரிதாக்க",
+                "எழுத்து அளவு மாற்று",
+            ],
+            "hi": [
+                "फ़ोन का टेक्स्ट बड़ा करें",
+                "स्क्रीन पर अक्षर बड़े करने हैं",
+                "फ़ॉन्ट का आकार बढ़ाएँ",
+            ],
+        },
+        "target_control_step_id": None,
+    },
+}
+
+
+@dataclass
+class ImportSummary:
+    apps: int = 0
+    screens: int = 0
+    elements: int = 0
+    edges: int = 0
+    destinations: int = 0
+
+
+def _script_lang(label: str) -> str:
+    if re.search(r"[\u0B80-\u0BFF]", label):
+        return "ta"
+    if re.search(r"[\u0900-\u097F]", label):
+        return "hi"
+    return "en"
+
+
+def _map_region_hint(region_hint: str | None, roles: list[str]) -> NavRegionHint | None:
+    if not region_hint:
+        return None
+    if region_hint == "top_right" and "image_button" in roles:
+        return NavRegionHint.overflow_menu
+    if region_hint.startswith("top"):
+        return NavRegionHint.top_bar
+    if region_hint.startswith("bottom"):
+        return NavRegionHint.bottom_bar
+    return NavRegionHint.upper_half
+
+
+def _step_to_element(step: dict[str, Any], *, is_terminal: bool = False) -> NavElement:
+    spec = step.get("target_spec", {})
+    labels: list[str] = [str(lbl) for lbl in spec.get("labels", []) if str(lbl).strip()]
+    hints: list[str] = [str(h) for h in spec.get("view_id_hints", []) if str(h).strip()]
+    roles: list[str] = [str(r) for r in spec.get("roles", []) if str(r).strip()]
+
+    text_map: dict[str, str | None] = {"en": None, "ta": None, "hi": None}
+    for lbl in labels:
+        lang = _script_lang(lbl)
+        if text_map[lang] is None:
+            text_map[lang] = lbl
+
+    region_hint = _map_region_hint(spec.get("region_hint"), roles)
+    primary_class = roles[0] if roles else None
+    primary_res_id = hints[0] if hints else None
+    content_desc = text_map["en"] if "image_button" in roles else None
+
+    selectors: list[SelectorFallback] = []
+    for h in hints:
+        selectors.append(SelectorFallback(kind=SelectorKind.resource_id, value=h))
+    for lbl in labels:
+        lang = _script_lang(lbl)
+        selectors.append(
+            SelectorFallback(
+                kind=SelectorKind.text,
+                value=lbl,
+                text=LocalizedText(**{lang: lbl}),
+            )
+        )
+    if content_desc:
+        selectors.append(
+            SelectorFallback(kind=SelectorKind.content_desc, value=content_desc)
+        )
+    for role in roles:
+        selectors.append(SelectorFallback(kind=SelectorKind.class_name, value=role))
+    if region_hint is not None:
+        selectors.append(
+            SelectorFallback(kind=SelectorKind.region_hint, value=region_hint.value)
+        )
+
+    return NavElement(
+        resource_id=primary_res_id,
+        text=LocalizedText(**text_map),
+        content_desc=content_desc,
+        class_name=primary_class,
+        region_hint=region_hint,
+        control_kind=primary_class,
+        is_terminal=is_terminal,
+        selectors=selectors,
+    )
+
+
+def selector_key(el: NavElement) -> str:
+    payload = el.model_dump_json()
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    hint = el.resource_id or el.text.en or el.content_desc or el.class_name or "node"
+    clean_hint = re.sub(r"[^a-zA-Z0-9_]+", "_", hint).strip("_")[:32] or "node"
+    return f"{clean_hint}:{digest}"
+
+
+async def upsert_nav_app(db: AsyncSession, app: NavApp) -> NavAppRow:
+    res = await db.execute(
+        select(NavAppRow).where(
+            NavAppRow.package == app.package,
+            NavAppRow.version_range == app.version_range,
+            NavAppRow.oem == app.oem,
+            NavAppRow.system_lang == app.system_lang,
+        )
+    )
+    row = res.scalar_one_or_none()
+    if row is None:
+        row = NavAppRow(
+            package=app.package,
+            display_name=app.display_name,
+            version_range=app.version_range,
+            oem=app.oem,
+            system_lang=app.system_lang,
+        )
+        db.add(row)
+        await db.flush()
+    else:
+        row.display_name = app.display_name
+    return row
+
+
+async def upsert_nav_screen(
+    db: AsyncSession, app_row: NavAppRow, screen: NavScreen
+) -> NavScreenRow:
+    res = await db.execute(
+        select(NavScreenRow).where(
+            NavScreenRow.app_id == app_row.id,
+            NavScreenRow.signature == screen.signature,
+        )
+    )
+    now = datetime.now(tz=UTC)
+    row = res.scalar_one_or_none()
+    if row is None:
+        row = NavScreenRow(
+            app_id=app_row.id,
+            package=app_row.package,
+            version_range=app_row.version_range,
+            oem=app_row.oem,
+            system_lang=app_row.system_lang,
+            signature=screen.signature,
+            breadcrumb=screen.breadcrumb,
+            window_class=screen.window_class,
+            is_sensitive=screen.is_sensitive,
+            source=screen.source.value,
+            first_seen=now,
+            last_verified=now,
+        )
+        db.add(row)
+        await db.flush()
+    else:
+        if screen.breadcrumb:
+            row.breadcrumb = screen.breadcrumb
+        row.is_sensitive = row.is_sensitive or screen.is_sensitive
+        row.last_verified = now
+    return row
+
+
+async def upsert_nav_element(
+    db: AsyncSession, app_row: NavAppRow, screen_row: NavScreenRow, el: NavElement
+) -> NavElementRow:
+    key = selector_key(el)
+    res = await db.execute(
+        select(NavElementRow).where(
+            NavElementRow.app_id == app_row.id,
+            NavElementRow.signature == screen_row.signature,
+            NavElementRow.selector_key == key,
+        )
+    )
+    row = res.scalar_one_or_none()
+    selectors_json = json.dumps([s.model_dump() for s in el.selectors])
+    if row is None:
+        row = NavElementRow(
+            app_id=app_row.id,
+            screen_id=screen_row.id,
+            package=app_row.package,
+            version_range=app_row.version_range,
+            oem=app_row.oem,
+            system_lang=app_row.system_lang,
+            signature=screen_row.signature,
+            selector_key=key,
+            resource_id=el.resource_id,
+            text_en=el.text.en,
+            text_ta=el.text.ta,
+            text_hi=el.text.hi,
+            content_desc=el.content_desc,
+            class_name=el.class_name,
+            region_hint=el.region_hint.value if el.region_hint else None,
+            index_among_siblings=el.index_among_siblings,
+            selectors_json=selectors_json,
+            control_kind=el.control_kind,
+            is_terminal=el.is_terminal,
+            structural_only=el.structural_only,
+        )
+        db.add(row)
+        await db.flush()
+    return row
+
+
+async def upsert_nav_edge(
+    db: AsyncSession,
+    app_row: NavAppRow,
+    edge: NavEdge,
+    target_elem_id: int | None,
+    *,
+    increment_verified: bool = False,
+) -> NavEdgeRow:
+    key = selector_key(edge.target)
+    res = await db.execute(
+        select(NavEdgeRow).where(
+            NavEdgeRow.app_id == app_row.id,
+            NavEdgeRow.from_signature == edge.from_signature,
+            NavEdgeRow.to_signature == edge.to_signature,
+            NavEdgeRow.selector_key == key,
+            NavEdgeRow.action == edge.action.value,
+        )
+    )
+    now = datetime.now(tz=UTC)
+    row = res.scalar_one_or_none()
+    if row is None:
+        row = NavEdgeRow(
+            app_id=app_row.id,
+            package=app_row.package,
+            version_range=app_row.version_range,
+            oem=app_row.oem,
+            system_lang=app_row.system_lang,
+            from_signature=edge.from_signature,
+            to_signature=edge.to_signature,
+            target_element_id=target_elem_id,
+            target_json=edge.target.model_dump_json(),
+            selector_key=key,
+            action=edge.action.value,
+            source=edge.source.value,
+            verified_count=edge.verified_count,
+            fail_count=edge.fail_count,
+            last_verified=now,
+            status=edge.status.value,
+            step_caption=edge.step_caption,
+            speech_text=edge.speech_text,
+        )
+        db.add(row)
+        await db.flush()
+    else:
+        if increment_verified:
+            row.verified_count += max(1, edge.verified_count)
+        row.target_json = edge.target.model_dump_json()
+        if edge.step_caption:
+            row.step_caption = edge.step_caption
+        if edge.speech_text:
+            row.speech_text = edge.speech_text
+        row.last_verified = now
+    return row
+
+
+async def upsert_nav_destination(
+    db: AsyncSession,
+    app_row: NavAppRow,
+    dest: NavDestination,
+    embedding: list[float] | None,
+) -> NavDestinationRow:
+    res = await db.execute(
+        select(NavDestinationRow).where(
+            NavDestinationRow.app_id == app_row.id,
+            NavDestinationRow.id == dest.id,
+        )
+    )
+    now = datetime.now(tz=UTC)
+    row = res.scalar_one_or_none()
+    ctrl_json = dest.target_control.model_dump_json() if dest.target_control else None
+    desc_json = dest.descriptions.model_dump_json()
+    if row is None:
+        row = NavDestinationRow(
+            id=dest.id,
+            app_id=app_row.id,
+            package=app_row.package,
+            version_range=app_row.version_range,
+            oem=app_row.oem,
+            system_lang=app_row.system_lang,
+            screen_signature=dest.screen_signature,
+            target_control_json=ctrl_json,
+            breadcrumb=dest.breadcrumb,
+            descriptions_json=desc_json,
+            embedding=embedding,
+            sensitive=dest.sensitive,
+            source=dest.source.value,
+            needs_review=dest.needs_review,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(row)
+        await db.flush()
+    else:
+        row.screen_signature = dest.screen_signature
+        row.target_control_json = ctrl_json
+        row.breadcrumb = dest.breadcrumb
+        row.descriptions_json = desc_json
+        if embedding is not None:
+            row.embedding = embedding
+        row.sensitive = dest.sensitive
+        row.needs_review = dest.needs_review
+        row.updated_at = now
+    return row
+
+
+async def import_all_recipes(
+    db: AsyncSession,
+    *,
+    recipes_dir: Path | None = None,
+    compute_embeddings: bool = False,
+) -> ImportSummary:
+    """
+    Convert every JSON recipe into idempotent NavApp / NavScreen / NavElement /
+    NavEdge / NavDestination rows with source='recipe'.
+    """
+    if recipes_dir is None:
+        recipes = load_all_recipes()
+    else:
+        recipes = {}
+        for f in recipes_dir.rglob("*.json"):
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if "recipe_id" in data:
+                recipes[data["recipe_id"]] = data
+
+    summary = ImportSummary()
+    for recipe_id, recipe in sorted(recipes.items()):
+        meta = _RECIPE_META.get(recipe_id, {})
+        pkg = recipe["app_package"]
+        display_name = meta.get("display_name") or pkg.rsplit(".", 1)[-1].capitalize()
+        app = NavApp(
+            package=pkg,
+            display_name=display_name,
+            version_range=str(recipe.get("version", "*")),
+            oem="generic",
+            system_lang="en",
+        )
+        app_row = await upsert_nav_app(db, app)
+        summary.apps += 1
+
+        steps: list[dict[str, Any]] = recipe.get("steps", [])
+        ctrl_step_id = meta.get("target_control_step_id")
+        nav_steps = [s for s in steps if s.get("step_id") != ctrl_step_id]
+        ctrl_step = next((s for s in steps if s.get("step_id") == ctrl_step_id), None)
+
+        # Build sequential screen nodes + directed edges
+        entry_sig = f"recipe:{pkg}:entry"
+        prev_sig = entry_sig
+        crumbs = [display_name]
+        prev_screen_row = await upsert_nav_screen(
+            db,
+            app_row,
+            NavScreen(
+                signature=entry_sig,
+                app=app,
+                breadcrumb=f"{display_name} > Launch",
+                is_sensitive=False,
+                source=NavSource.recipe,
+            ),
+        )
+        summary.screens += 1
+
+        for idx, step in enumerate(nav_steps):
+            step_key = step.get("instruction_key", step["step_id"])
+            clean_key = re.sub(r"^(ensure_|tap_|open_)", "", step_key)
+            crumbs.append(step.get("caption_text") or clean_key)
+            to_sig = (
+                f"recipe:{pkg}:home"
+                if idx == 0 and step_key.startswith(("ensure_", "open_"))
+                else f"recipe:{pkg}:{clean_key}"
+            )
+            screen_row = await upsert_nav_screen(
+                db,
+                app_row,
+                NavScreen(
+                    signature=to_sig,
+                    app=app,
+                    breadcrumb=" > ".join(crumbs),
+                    is_sensitive=step.get("risk") == "high",
+                    source=NavSource.recipe,
+                ),
+            )
+            summary.screens += 1
+
+            el = _step_to_element(step, is_terminal=False)
+            el_row = await upsert_nav_element(db, app_row, prev_screen_row, el)
+            summary.elements += 1
+
+            edge = NavEdge(
+                app=app,
+                from_signature=prev_sig,
+                to_signature=to_sig,
+                target=el,
+                action=NavAction.click,
+                source=NavSource.recipe,
+                verified_count=10,
+                fail_count=0,
+                status=NavEdgeStatus.active,
+                step_caption=step.get("caption_text"),
+                speech_text=step.get("speech_text"),
+            )
+            await upsert_nav_edge(db, app_row, edge, el_row.id, increment_verified=False)
+            summary.edges += 1
+
+            prev_sig = to_sig
+            prev_screen_row = screen_row
+
+        target_control: NavElement | None = None
+        if ctrl_step is not None:
+            target_control = _step_to_element(ctrl_step, is_terminal=True)
+            await upsert_nav_element(db, app_row, prev_screen_row, target_control)
+            summary.elements += 1
+
+        desc_dict = meta.get(
+            "descriptions",
+            {
+                "en": list(recipe.get("intent_keywords", [])),
+                "ta": [kw for kw in recipe.get("intent_keywords", []) if _script_lang(kw) == "ta"],
+                "hi": [kw for kw in recipe.get("intent_keywords", []) if _script_lang(kw) == "hi"],
+            },
+        )
+        dest = NavDestination(
+            id=meta.get("destination_id") or recipe_id,
+            app=app,
+            screen_signature=prev_sig,
+            target_control=target_control,
+            breadcrumb=meta.get("breadcrumb") or " > ".join(crumbs),
+            descriptions=NavDescriptions(**desc_dict),
+            sensitive=any(s.get("risk") == "high" for s in steps),
+            source=NavSource.recipe,
+            needs_review=False,
+        )
+
+        embedding: list[float] | None = None
+        if compute_embeddings:
+            try:
+                embedding = await embed_text(
+                    destination_embedding_text(dest), task_type="RETRIEVAL_DOCUMENT"
+                )
+            except GeminiRateLimitedError:
+                embedding = None
+
+        await upsert_nav_destination(db, app_row, dest, embedding)
+        summary.destinations += 1
+
+    await db.commit()
+    return summary

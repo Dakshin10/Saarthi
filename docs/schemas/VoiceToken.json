@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/VoiceToken.json",
+  "title": "VoiceToken",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["provider", "ws_url", "token", "expires_at", "languages", "limits"],
+  "properties": {
+    "provider": { "type": "string", "default": "wispr" },
+    "ws_url": { "type": "string" },
+    "token": { "type": "string" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "languages": { "type": "array", "items": { "type": "string" } },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_utterance_s", "remaining_daily_s"],
+      "properties": {
+        "max_utterance_s": { "type": "integer", "minimum": 1 },
+        "remaining_daily_s": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

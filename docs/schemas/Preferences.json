@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/Preferences.json",
+  "title": "Preferences",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "language",
+    "caption_script",
+    "speech_rate",
+    "guidance_mode",
+    "echo_enabled",
+    "visual_fallback",
+    "share_contact_names"
+  ],
+  "properties": {
+    "language": { "type": "string", "enum": ["ta", "en", "hi", "ta_mixed"], "default": "ta_mixed" },
+    "caption_script": { "type": "string", "enum": ["tamil", "latin", "english"], "default": "tamil" },
+    "speech_rate": { "type": "number", "minimum": 0.5, "maximum": 1.5, "default": 0.85 },
+    "guidance_mode": { "type": "string", "enum": ["step_by_step"], "default": "step_by_step" },
+    "echo_enabled": { "type": "boolean", "default": true },
+    "visual_fallback": { "type": "boolean", "default": false },
+    "share_contact_names": { "type": "boolean", "default": false }
+  }
+}

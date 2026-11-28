@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NavScreen.json",
+  "title": "NavScreen",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["signature", "app"],
+  "properties": {
+    "signature": { "type": "string", "minLength": 1 },
+    "app": { "$ref": "NavApp.json" },
+    "breadcrumb": { "type": ["string", "null"], "default": null },
+    "window_class": { "type": ["string", "null"], "default": null },
+    "is_sensitive": { "type": "boolean", "default": false },
+    "first_seen": { "type": ["string", "null"], "default": null },
+    "last_verified": { "type": ["string", "null"], "default": null },
+    "source": {
+      "type": "string",
+      "enum": ["recipe", "crawl", "live_trace"],
+      "default": "crawl"
+    },
+    "elements": {
+      "type": "array",
+      "items": { "$ref": "NavElement.json" },
+      "default": []
+    }
+  }
+}

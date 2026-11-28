@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/Element.json",
+  "title": "Element",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "role", "bounds_norm", "region", "clickable", "visible"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^e([0-9]|[1-5][0-9])$",
+      "description": "Snapshot-scoped element ID (e0..e59)"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "button",
+        "text",
+        "edit_text",
+        "image",
+        "image_button",
+        "checkbox",
+        "switch",
+        "radio",
+        "link_or_row",
+        "list_item",
+        "scroll_view",
+        "other",
+        "unlabeled"
+      ]
+    },
+    "text": { "type": ["string", "null"], "maxLength": 80 },
+    "desc": { "type": ["string", "null"], "maxLength": 80 },
+    "view_id": { "type": ["string", "null"] },
+    "clickable": { "type": "boolean" },
+    "checked": { "type": ["boolean", "null"] },
+    "visible": { "type": "boolean" },
+    "region": {
+      "type": "string",
+      "enum": [
+        "top_left", "top_center", "top_right",
+        "middle_left", "middle_center", "middle_right",
+        "bottom_left", "bottom_center", "bottom_right"
+      ]
+    },
+    "bounds_norm": {
+      "type": "array",
+      "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "[left, top, right, bottom] normalized to [0, 1]"
+    }
+  }
+}

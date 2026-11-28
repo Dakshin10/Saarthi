@@ -1,0 +1,13 @@
+audio_id,speaker_id,age,transcript_expected,transcript_wispr,correct_intent,intent_expected,intent_wispr,commit_to_final_ms,condition
+# Fill in after spike S1
+# Columns:
+#   audio_id: unique ID for this recording
+#   speaker_id: anonymised speaker ID
+#   age: speaker age
+#   transcript_expected: what was said
+#   transcript_wispr: what Wispr returned
+#   correct_intent: true/false
+#   intent_expected: expected intent class
+#   intent_wispr: Gemini intent classification
+#   commit_to_final_ms: latency from WS commit to final transcript
+#   condition: quiet | noisy

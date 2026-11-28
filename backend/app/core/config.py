@@ -1,0 +1,43 @@
+"""Application configuration — values come from environment / .env file only."""
+from __future__ import annotations
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Database
+    database_url: str = Field(description="Async Postgres DSN, e.g. postgresql+asyncpg://...")
+    # Secrets
+    wispr_org_key: str = Field(description="Wispr org-level API key — from Secret Manager in prod")
+    gemini_api_key: str = Field(description="Google Gemini API key — from Secret Manager in prod")
+    # JWT
+    jwt_secret: str = Field(description="HMAC secret for device JWTs")
+    jwt_algorithm: str = "HS256"
+    jwt_expire_days: int = 30
+    # Wispr settings
+    wispr_base_url: str = "https://platform-api.wisprflow.ai"
+    wispr_token_duration_seconds: int = 900
+    # Rate limits
+    wispr_daily_mint_cap: int = 60
+    wispr_daily_audio_seconds_cap: int = 1200  # 20 min
+    # Gemini model
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_temperature: float = 0.1
+    gemini_plan_timeout_seconds: float = 5.0
+    gemini_resolve_timeout_seconds: float = 3.0
+    # Misc
+    app_env: str = "development"
+    log_level: str = "INFO"
+
+
+_settings: Settings | None = None
+
+
+def get_settings() -> Settings:
+    global _settings
+    if _settings is None:
+        _settings = Settings()  # type: ignore[call-arg]
+    return _settings

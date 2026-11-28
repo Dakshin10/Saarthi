@@ -1,0 +1,15 @@
+{
+  "type": "GUIDE_STEP",
+  "snapshot_id": "snap_000415",
+  "step_id": "s2",
+  "step_index": 2,
+  "step_total": 6,
+  "target_id": "e7",
+  "speech_text": "Mela valadhu pakkam moonu pulliya thodunga.",
+  "caption_text": "Tap ⋮ (More options) — top right",
+  "plan_version": 1,
+  "highlight": {
+    "style": "ring",
+    "arrow_from": "card"
+  }
+}

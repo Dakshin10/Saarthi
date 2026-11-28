@@ -1,0 +1,6 @@
+{
+  "type": "ASK",
+  "speech_text": "Endha app-la ezhuthu perusa pannanum?",
+  "caption_text": "Which app should I make text bigger in?",
+  "chips": ["WhatsApp", "Phone Settings"]
+}

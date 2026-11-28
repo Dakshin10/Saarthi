@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+
+import '../../core/app_language.dart';
+
+/// Preferences screen (P4) — language selection (English / Tamil / Hindi),
+/// speech rate, caption script, echo, visual fallback (off), share contact names (off).
+class PreferencesScreen extends StatefulWidget {
+  const PreferencesScreen({super.key});
+
+  @override
+  State<PreferencesScreen> createState() => _PreferencesScreenState();
+}
+
+class _PreferencesScreenState extends State<PreferencesScreen> {
+  double _speechRate = 0.85;
+  String _captionScript = 'native';
+  bool _echoEnabled = true;
+  bool _visualFallback = false;
+  bool _shareContactNames = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppLanguage>(
+      valueListenable: appLanguage,
+      builder: (context, lang, _) {
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(pickLang(lang, en: 'Preferences', ta: 'அமைப்புகள்', hi: 'सेटिंग्स')),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: LanguageSelectorSection(
+                    selected: lang,
+                    onChanged: (selected) => appLanguage.setLanguage(selected),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                title: Text(
+                  pickLang(
+                    lang,
+                    en: 'Speech rate: ${_speechRate.toStringAsFixed(2)}x',
+                    ta: 'பேச்சு வேகம்: ${_speechRate.toStringAsFixed(2)}x',
+                    hi: 'बोलने की गति: ${_speechRate.toStringAsFixed(2)}x',
+                  ),
+                ),
+                subtitle: Slider(
+                  value: _speechRate,
+                  min: 0.6,
+                  max: 1.2,
+                  divisions: 6,
+                  onChanged: (v) => setState(() => _speechRate = v),
+                ),
+              ),
+              ListTile(
+                title: Text(
+                  pickLang(lang, en: 'Caption script', ta: 'எழுத்து முறை', hi: 'कैप्शन लिपि'),
+                ),
+                trailing: DropdownButton<String>(
+                  value: _captionScript,
+                  items: [
+                    DropdownMenuItem(
+                      value: 'native',
+                      child: Text(lang.nativeName),
+                    ),
+                    const DropdownMenuItem(value: 'latin', child: Text('Romanized')),
+                    const DropdownMenuItem(value: 'english', child: Text('English')),
+                  ],
+                  onChanged: (v) => setState(() => _captionScript = v ?? 'native'),
+                ),
+              ),
+              SwitchListTile(
+                title: Text(
+                  pickLang(
+                    lang,
+                    en: 'Confirm before starting (Echo)',
+                    ta: 'தொடங்கும் முன் உறுதி செய்',
+                    hi: 'शुरू करने से पहले पुष्टि करें',
+                  ),
+                ),
+                value: _echoEnabled,
+                onChanged: (v) => setState(() => _echoEnabled = v),
+              ),
+              SwitchListTile(
+                title: Text(
+                  pickLang(
+                    lang,
+                    en: 'Visual fallback (opt-in)',
+                    ta: 'காட்சி உதவி (விருப்பம்)',
+                    hi: 'विज़ुअल फ़ॉलबैक (वैकल्पिक)',
+                  ),
+                ),
+                subtitle: Text(
+                  pickLang(
+                    lang,
+                    en: 'Off by default. Never used on sensitive screens.',
+                    ta: 'இயல்பாக அணைக்கப்பட்டது. முக்கிய திரைகளில் பயன்படாது.',
+                    hi: 'डिफ़ॉल्ट रूप से बंद। संवेदनशील स्क्रीन पर कभी उपयोग नहीं।',
+                  ),
+                ),
+                value: _visualFallback,
+                onChanged: (v) => setState(() => _visualFallback = v),
+              ),
+              SwitchListTile(
+                title: Text(
+                  pickLang(
+                    lang,
+                    en: 'Share contact names',
+                    ta: 'தொடர்பு பெயர்களை பகிர்',
+                    hi: 'संपर्क नाम साझा करें',
+                  ),
+                ),
+                subtitle: Text(
+                  pickLang(
+                    lang,
+                    en: 'Off by default (privacy protection).',
+                    ta: 'இயல்பாக அணைக்கப்பட்டது (தனியுரிமை பாதுகாப்பு).',
+                    hi: 'डिफ़ॉल्ट रूप से बंद (गोपनीयता सुरक्षा)।',
+                  ),
+                ),
+                value: _shareContactNames,
+                onChanged: (v) => setState(() => _shareContactNames = v),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

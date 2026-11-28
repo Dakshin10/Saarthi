@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="ai.saarthi.crawl.CrawlBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ai.saarthi.debug.ACTION_START_CRAWL" />
+                <action android:name="ai.saarthi.debug.ACTION_STOP_CRAWL" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

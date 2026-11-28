@@ -1,0 +1,6 @@
+{
+  "type": "CONFIRM_INTENT",
+  "speech_text": "WhatsApp-la ezhuthu perusa pannanum, sariya?",
+  "caption_text": "Make WhatsApp text bigger — right?",
+  "chips": ["Aama", "Illa"]
+}

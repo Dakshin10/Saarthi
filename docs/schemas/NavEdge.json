@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NavEdge.json",
+  "title": "NavEdge",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["app", "from_signature", "to_signature", "target", "source"],
+  "properties": {
+    "app": { "$ref": "NavApp.json" },
+    "from_signature": { "type": "string", "minLength": 1 },
+    "to_signature": { "type": "string", "minLength": 1 },
+    "target": { "$ref": "NavElement.json" },
+    "action": {
+      "type": "string",
+      "enum": ["click", "long_click"],
+      "default": "click"
+    },
+    "source": {
+      "type": "string",
+      "enum": ["recipe", "crawl", "live_trace"]
+    },
+    "verified_count": { "type": "integer", "minimum": 0, "default": 1 },
+    "fail_count": { "type": "integer", "minimum": 0, "default": 0 },
+    "last_verified": { "type": ["string", "null"], "default": null },
+    "status": {
+      "type": "string",
+      "enum": ["active", "stale", "candidate"],
+      "default": "active"
+    },
+    "step_caption": { "type": ["string", "null"], "default": null },
+    "speech_text": { "type": ["string", "null"], "default": null }
+  }
+}

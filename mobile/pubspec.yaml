@@ -1,0 +1,35 @@
+name: saarthi
+description: "Saarthi AI — Voice-first Android companion for elderly users."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # HTTP client for backend API calls
+  http: ^1.2.0
+
+  # Shared preferences for local storage
+  shared_preferences: ^2.2.3
+
+  # Permission handling
+  permission_handler: ^11.3.1
+
+  # Pigeon (code generation only — in dev_dependencies too)
+  # pigeon: ^21.0.0  # run: dart pub global activate pigeon
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  pigeon: ^21.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true  # for l10n

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/Event.json",
+  "title": "Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_seq", "type"],
+  "properties": {
+    "event_seq": { "type": "integer", "minimum": 1 },
+    "type": {
+      "type": "string",
+      "enum": ["UTTERANCE", "SCREEN_CHANGED", "CONTROL", "USER_IDLE", "SENSITIVE", "ERROR"]
+    },
+    "utterance": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "detected_language": { "type": ["string", "null"] },
+        "stt_provider": { "type": ["string", "null"] },
+        "stt_latency_ms": { "type": ["integer", "null"] },
+        "audio_seconds": { "type": "number", "default": 0.0 }
+      }
+    },
+    "screen": {
+      "oneOf": [
+        { "$ref": "ScreenSnapshot.json" },
+        { "type": "null" }
+      ]
+    },
+    "screen_changed": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "control": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": ["REPEAT", "SLOWER", "LOUDER", "STOP", "BACK", "YES", "NO", "DONE", "HELP"]
+        }
+      }
+    },
+    "idle": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["seconds"],
+      "properties": {
+        "seconds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "sensitive": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["entered"],
+      "properties": {
+        "entered": { "type": "boolean" },
+        "reason": { "type": ["string", "null"] },
+        "package": { "type": ["string", "null"] }
+      }
+    },
+    "error": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": { "type": "string" },
+        "detail": { "type": ["string", "null"] }
+      }
+    },
+    "task_context": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "current_step_id": { "type": ["string", "null"] },
+        "last_clicked_id": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

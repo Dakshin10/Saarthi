@@ -1,0 +1,56 @@
+[tool.poetry]
+name = "saarthi-backend"
+version = "0.1.0"
+description = "Saarthi AI backend — FastAPI + LangGraph agent"
+authors = ["Saarthi Team"]
+python = "^3.12"
+
+[tool.poetry.dependencies]
+python = "^3.12"
+fastapi = ">=0.111,<1"
+uvicorn = {extras = ["standard"], version = ">=0.29,<1"}
+pydantic = "^2.7"
+pydantic-settings = "^2.3"
+sqlalchemy = {extras = ["asyncio"], version = "^2.0"}
+asyncpg = "^0.29"
+pgvector = "^0.3"
+alembic = "^1.13"
+httpx = "^0.27"
+python-jose = {extras = ["cryptography"], version = "^3.3"}
+passlib = {extras = ["bcrypt"], version = "^1.7"}
+langgraph = ">=0.1,<1"
+langchain-google-genai = ">=1.0,<2"
+google-generativeai = ">=0.7,<1"
+structlog = "^24.1"
+python-dotenv = "^1.0"
+websockets = "^12.0"
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.4"
+mypy = "^1.10"
+pytest = "^8.2"
+pytest-asyncio = "^0.23"
+pytest-cov = "^5.0"
+httpx = "^0.27"
+anyio = {extras = ["trio"], version = "^4.3"}
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

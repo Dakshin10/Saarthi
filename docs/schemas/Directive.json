@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/Directive.json",
+  "title": "Directive",
+  "oneOf": [
+    {
+      "title": "SpeakDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "SPEAK" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" }
+      }
+    },
+    {
+      "title": "ConfirmIntentDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "speech_text", "caption_text", "chips"],
+      "properties": {
+        "type": { "const": "CONFIRM_INTENT" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" },
+        "chips": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    {
+      "title": "AskDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "ASK" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" },
+        "chips": { "type": "array", "items": { "type": "string" }, "default": [] }
+      }
+    },
+    {
+      "title": "GuideStepDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "snapshot_id", "step_id", "step_index", "step_total", "speech_text", "caption_text", "plan_version"],
+      "properties": {
+        "type": { "const": "GUIDE_STEP" },
+        "snapshot_id": { "type": "string" },
+        "step_id": { "type": "string" },
+        "step_index": { "type": "integer", "minimum": 1 },
+        "step_total": { "type": "integer", "minimum": 1 },
+        "target_id": { "type": ["string", "null"] },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" },
+        "plan_version": { "type": "integer", "minimum": 1 },
+        "highlight": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "style": { "type": "string", "default": "ring" },
+            "arrow_from": { "type": "string", "default": "card" }
+          }
+        }
+      }
+    },
+    {
+      "title": "ScrollHintDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "direction", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "SCROLL_HINT" },
+        "direction": { "type": "string", "enum": ["up", "down"] },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" }
+      }
+    },
+    {
+      "title": "ProposeActionDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "action_type", "package", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "PROPOSE_ACTION" },
+        "action_type": { "type": "string", "enum": ["OPEN_APP"] },
+        "package": { "type": "string" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" }
+      }
+    },
+    {
+      "title": "HoldDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "reason", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "HOLD" },
+        "reason": { "type": "string" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" }
+      }
+    },
+    {
+      "title": "CompleteDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "COMPLETE" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" },
+        "follow_up": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "EndDirective",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "END" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" },
+        "summary": { "type": "string", "default": "" }
+      }
+    }
+  ]
+}

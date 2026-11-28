@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NavElement.json",
+  "title": "NavElement",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "resource_id": { "type": ["string", "null"], "default": null },
+    "text": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "content_desc": { "type": ["string", "null"], "default": null },
+    "class_name": { "type": ["string", "null"], "default": null },
+    "region_hint": {
+      "type": ["string", "null"],
+      "enum": ["upper_half", "lower_half", "top_bar", "bottom_bar", "overflow_menu", null],
+      "default": null
+    },
+    "index_among_siblings": { "type": ["integer", "null"], "minimum": 0, "default": null },
+    "control_kind": { "type": ["string", "null"], "default": null },
+    "is_terminal": { "type": "boolean", "default": false },
+    "structural_only": { "type": "boolean", "default": false },
+    "selectors": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/SelectorFallback" },
+      "default": []
+    }
+  },
+  "$defs": {
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": { "type": ["string", "null"], "default": null },
+        "ta": { "type": ["string", "null"], "default": null },
+        "hi": { "type": ["string", "null"], "default": null }
+      }
+    },
+    "SelectorFallback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "resource_id",
+            "text",
+            "content_desc",
+            "class_name",
+            "region_hint",
+            "index_among_siblings"
+          ]
+        },
+        "value": { "type": ["string", "null"], "default": null },
+        "text": {
+          "oneOf": [
+            { "$ref": "#/$defs/LocalizedText" },
+            { "type": "null" }
+          ],
+          "default": null
+        },
+        "index": { "type": ["integer", "null"], "minimum": 0, "default": null }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "type": "PROPOSE_ACTION",
+  "action_type": "OPEN_APP",
+  "package": "com.whatsapp",
+  "speech_text": "Naan WhatsApp-a thirakkatta?",
+  "caption_text": "Shall I open WhatsApp for you?"
+}

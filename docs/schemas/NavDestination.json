@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NavDestination.json",
+  "title": "NavDestination",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "app", "screen_signature", "breadcrumb", "descriptions"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "app": { "$ref": "NavApp.json" },
+    "screen_signature": { "type": "string", "minLength": 1 },
+    "target_control": {
+      "oneOf": [
+        { "$ref": "NavElement.json" },
+        { "type": "null" }
+      ],
+      "default": null
+    },
+    "breadcrumb": { "type": "string", "minLength": 1 },
+    "descriptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["en", "ta", "hi"],
+      "properties": {
+        "en": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "ta": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "hi": { "type": "array", "items": { "type": "string" }, "default": [] }
+      }
+    },
+    "sensitive": { "type": "boolean", "default": false },
+    "source": {
+      "type": "string",
+      "enum": ["recipe", "crawl", "live_trace"],
+      "default": "recipe"
+    },
+    "needs_review": { "type": "boolean", "default": false }
+  }
+}

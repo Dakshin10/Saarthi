@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/TargetSpec.json",
+  "title": "TargetSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "labels": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "view_id_hints": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "roles": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "region_hint": { "type": ["string", "null"] },
+    "package": { "type": ["string", "null"] }
+  }
+}

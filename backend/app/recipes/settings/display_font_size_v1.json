@@ -1,0 +1,75 @@
+{
+  "recipe_id": "settings.display_font_size.v1",
+  "version": "1.0",
+  "app_package": "com.android.settings",
+  "intent_keywords": [
+    "phone text size",
+    "display size",
+    "phone font size",
+    "system font",
+    "screen text"
+  ],
+  "steps": [
+    {
+      "step_id": "d1",
+      "instruction_key": "open_settings",
+      "target_spec": {
+        "labels": ["Settings", "அமைப்புகள்"],
+        "view_id_hints": [],
+        "roles": ["link_or_row", "image_button"],
+        "region_hint": null,
+        "package": "com.android.launcher"
+      },
+      "expected_after": {
+        "package": "com.android.settings"
+      },
+      "speech_text": "Settings-ai thiravum.",
+      "caption_text": "Open Settings",
+      "risk": "none",
+      "assist": {
+        "type": "OPEN_APP",
+        "package": "com.android.settings"
+      }
+    },
+    {
+      "step_id": "d2",
+      "instruction_key": "tap_display",
+      "target_spec": {
+        "labels": ["Display", "Display & touch", "திரை"],
+        "view_id_hints": ["display"],
+        "roles": ["text", "list_item"],
+        "region_hint": null,
+        "package": "com.android.settings"
+      },
+      "expected_after": {
+        "any_of_labels": ["Display size and text", "Font size", "Brightness"],
+        "package": "com.android.settings"
+      },
+      "speech_text": "Display-ai thodunga.",
+      "caption_text": "Display",
+      "risk": "none"
+    },
+    {
+      "step_id": "d3",
+      "instruction_key": "tap_display_size_and_text",
+      "target_spec": {
+        "labels": ["Display size and text", "Font size"],
+        "view_id_hints": ["font_size"],
+        "roles": ["text", "list_item"],
+        "region_hint": null,
+        "package": "com.android.settings"
+      },
+      "expected_after": {
+        "any_of_labels": ["Font size", "Bold text", "Reset settings"],
+        "package": "com.android.settings"
+      },
+      "speech_text": "Display size and text-ai thodunga.",
+      "caption_text": "Display size and text",
+      "risk": "none"
+    }
+  ],
+  "completion_check": {
+    "any_of_labels": ["Font size", "Reset settings"],
+    "package": "com.android.settings"
+  }
+}

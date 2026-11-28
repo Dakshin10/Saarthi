@@ -52,20 +52,20 @@ This file turns the engineering docs (`docs/01`–`08`) into an ordered build. E
 
 | Phase | Name | Track | Day | Exit gate (summary) | Status |
 |---|---|---|---|---|---|
-| P0 | Repo, tooling, CI | Both | 0 | CI green on empty skeleton | ☐ |
+| P0 | Repo, tooling, CI | Both | 0 | CI green on empty skeleton | ◐ (backend CI green; device/docker pending) |
 | P1 | Day-0 risk spikes (S1–S6) | Both | 0 | Every spike passed or Plan B logged | ☐ |
-| P2 | Contracts: schemas + bridge | Both | 1 AM | Generated models compile on both sides; round-trip tests pass | ☐ |
-| P3 | Backend foundation ∥ | Dev 2 | 1 | All non-agent endpoints live with mock `/events` | ☐ |
-| P4 | Flutter shell + onboarding ∥ | Dev 1 | 1 | Fresh install → service enabled → voice checked, on device | ☐ |
-| P5 | Device voice pipeline ∥ | Dev 1 | 2 | Tap → speak → transcript over WhatsApp, with fallbacks | ☐ |
-| P6 | Agent core: intent → plan → confirm ∥ | Dev 2 | 2 | Font-size utterance returns valid `CONFIRM_INTENT` + plan | ☐ |
-| P7 | Screen perception + redaction ∥ | Dev 1 | 3 | Redacted snapshots of every WhatsApp screen in the flow | ☐ |
-| P8 | Agent: resolve / verify / recover / safety ∥ | Dev 2 | 3 | Fixture-based agent tests pass; safety vetoes enforced | ☐ |
-| P9 | Overlays + TTS ∥ | Dev 1 | 4 | Highlight aligned, taps pass through, card never covers target | ☐ |
-| P10 | Speech style, limits, usage ∥ | Dev 2 | 4 | Tamil-style speech/caption pairs; rate limits enforced | ☐ |
-| P11 | Guidance loop end to end | Both | 5 | Full WhatsApp font-size task completes on a real phone | ☐ |
-| P12 | P1 edge-case hardening | Both | 6 | Every P1 case in §15 has a passing test or device check | ☐ |
-| P13 | Eval, latency, metrics | Both | 5–7 | Metrics meet or are honestly reported against targets | ☐ |
+| P2 | Contracts: schemas + bridge | Both | 1 AM | Generated models compile on both sides; round-trip tests pass | ◐ (schemas, codegen, 15 backend contract tests green; Gradle/Pigeon pending) |
+| P3 | Backend foundation ∥ | Dev 2 | 1 | All non-agent endpoints live with mock `/events` | ☑ (all unit/API checks green; live Wispr staging secret pending) |
+| P4 | Flutter shell + onboarding ∥ | Dev 1 | 1 | Fresh install → service enabled → voice checked, on device | ◐ (onboarding & home UI + widget test written; device checks pending) |
+| P5 | Device voice pipeline ∥ | Dev 1 | 2 | Tap → speak → transcript over WhatsApp, with fallbacks | ◐ (Packetizer, ControlGrammar, TokenStore written; device/audio tests pending) |
+| P6 | Agent core: intent → plan → confirm ∥ | Dev 2 | 2 | Font-size utterance returns valid `CONFIRM_INTENT` + plan | ☑ (mocked Gemini & unit tests green; live Gemini check pending key) |
+| P7 | Screen perception + redaction ∥ | Dev 1 | 3 | Redacted snapshots of every WhatsApp screen in the flow | ◐ (Redactor, RedactedSnapshot, ScreenSignature, A11y stub written; device pending) |
+| P8 | Agent: resolve / verify / recover / safety ∥ | Dev 2 | 3 | Fixture-based agent tests pass; safety vetoes enforced | ☑ (all resolver, postcondition, recovery, loop-guard, and safety tests green) |
+| P9 | Overlays + TTS ∥ | Dev 1 | 4 | Highlight aligned, taps pass through, card never covers target | ◐ (CardPlacement algorithm written; Compose overlays & device checks pending) |
+| P10 | Speech style, limits, usage ∥ | Dev 2 | 4 | Tamil-style speech/caption pairs; rate limits enforced | ☑ (style lint, message catalogue, anomaly revocation green; native review pending) |
+| P11 | Guidance loop end to end | Both | 5 | Full WhatsApp font-size task completes on a real phone | ◐ (SessionCoordinator state machine + StepResolver fast path written; device pending) |
+| P12 | P1 edge-case hardening | Both | 6 | Every P1 case in §15 has a passing test or device check | ◐ (`eval/p1_checklist.md` created; backend P1 cases green; device checks pending) |
+| P13 | Eval, latency, metrics | Both | 5–7 | Metrics meet or are honestly reported against targets | ◐ (`eval/report.py` + `eval/REPORT.md` generated with 56 offline cases; device usability/latency pending) |
 | P14 | Device matrix + demo readiness | Both | 7 | Two phones rehearsed; backup video recorded | ☐ |
 
 ---

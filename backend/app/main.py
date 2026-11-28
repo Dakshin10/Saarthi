@@ -1,0 +1,72 @@
+"""FastAPI application entry point."""
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.agent.schemas import ErrorBody, ErrorDetail
+from app.api.v1 import devices, health, preferences, sessions, voice
+from app.core.config import get_settings
+from app.core.errors import ApiError
+from app.core.logging import configure_logging
+from app.db.database import init_db
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    await init_db()
+    yield
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Saarthi AI Backend",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if get_settings().app_env == "development" else None,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(ApiError)
+    async def api_error_handler(_req: Request, exc: ApiError) -> JSONResponse:
+        return exc.to_response()
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(
+        _req: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        body = ErrorBody(
+            error=ErrorDetail(
+                code="INVALID_EVENT",
+                message=str(exc.errors()[:1]),
+                retryable=False,
+            )
+        )
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST, content=body.model_dump()
+        )
+
+    app.include_router(health.router, prefix="/v1")
+    app.include_router(devices.router, prefix="/v1")
+    app.include_router(voice.router, prefix="/v1")
+    app.include_router(sessions.router, prefix="/v1")
+    app.include_router(preferences.router, prefix="/v1")
+
+    return app
+
+
+app = create_app()

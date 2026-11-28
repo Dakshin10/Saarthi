@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NavApp.json",
+  "title": "NavApp",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["package", "display_name", "version_range", "oem", "system_lang"],
+  "properties": {
+    "package": { "type": "string", "minLength": 1 },
+    "display_name": { "type": "string", "minLength": 1 },
+    "version_range": { "type": "string", "default": "*" },
+    "oem": { "type": "string", "default": "generic" },
+    "system_lang": { "type": "string", "default": "en" }
+  }
+}

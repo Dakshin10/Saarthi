@@ -1,0 +1,565 @@
+"""
+Pydantic v2 schemas generated from docs/schemas/*.json by scripts/gen_models.py.
+DO NOT HAND-EDIT.
+"""
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class ElementRole(StrEnum):
+    button = "button"
+    text = "text"
+    edit_text = "edit_text"
+    image = "image"
+    image_button = "image_button"
+    checkbox = "checkbox"
+    switch = "switch"
+    radio = "radio"
+    link_or_row = "link_or_row"
+    list_item = "list_item"
+    scroll_view = "scroll_view"
+    other = "other"
+    unlabeled = "unlabeled"
+
+
+class ScreenRegion(StrEnum):
+    top_left = "top_left"
+    top_center = "top_center"
+    top_right = "top_right"
+    middle_left = "middle_left"
+    middle_center = "middle_center"
+    middle_right = "middle_right"
+    bottom_left = "bottom_left"
+    bottom_center = "bottom_center"
+    bottom_right = "bottom_right"
+
+
+class Element(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^e([0-9]|[1-5][0-9])$")
+    role: ElementRole
+    text: str | None = Field(default=None, max_length=80)
+    desc: str | None = Field(default=None, max_length=80)
+    view_id: str | None = None
+    clickable: bool
+    checked: bool | None = None
+    visible: bool
+    region: ScreenRegion
+    bounds_norm: list[float] = Field(min_length=4, max_length=4)
+
+
+class ScreenSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_id: str
+    package: str
+    window_class: str | None = None
+    activity_hint: str | None = None
+    screen_signature: str | None = None
+    ui_locale_guess: str | None = None
+    keyboard_visible: bool = False
+    sensitive: bool = False
+    truncated: bool = False
+    elements: list[Element] = Field(default_factory=list, max_length=60)
+
+
+class TargetSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    labels: list[str] = Field(default_factory=list)
+    view_id_hints: list[str] = Field(default_factory=list)
+    roles: list[str] = Field(default_factory=list)
+    region_hint: str | None = None
+    package: str | None = None
+
+
+class PostconditionAnyOfLabels(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    any_of_labels: list[str] = Field(min_length=1)
+    package: str | None = None
+
+
+class ElementStateSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label_any: list[str] = Field(min_length=1)
+    role: str | None = None
+    checked: bool | None = None
+
+
+class PostconditionElementState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    element_state: ElementStateSpec
+    package: str | None = None
+
+
+class RowSubtitleSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_label_any: list[str] = Field(min_length=1)
+    subtitle_any: list[str] = Field(min_length=1)
+
+
+class PostconditionRowSubtitle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_subtitle: RowSubtitleSpec
+    package: str | None = None
+
+
+class PostconditionPackage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str
+
+
+Postcondition = (
+    PostconditionAnyOfLabels
+    | PostconditionElementState
+    | PostconditionRowSubtitle
+    | PostconditionPackage
+)
+
+
+class AssistSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["OPEN_APP"] = "OPEN_APP"
+    package: str
+
+
+class StepSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step_id: str
+    instruction_key: str
+    speech_text: str
+    caption_text: str
+    target_spec: TargetSpec
+    expected_after: Postcondition
+    risk: Literal["none", "low", "medium", "high"] = "none"
+    assist: AssistSpec | None = None
+
+
+class Plan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: str | None = None
+    recipe_id: str | None = None
+    plan_version: int = Field(default=1, ge=1)
+    goal: str
+    app_package: str
+    steps: list[StepSpec] = Field(min_length=1)
+    completion_check: Postcondition
+
+
+class UtterancePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    detected_language: str | None = None
+    stt_provider: str | None = None
+    stt_latency_ms: int | None = None
+    audio_seconds: float = 0.0
+
+
+class ScreenChangedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = None
+
+
+class ControlPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    command: Literal[
+        "REPEAT", "SLOWER", "LOUDER", "STOP", "BACK", "YES", "NO", "DONE", "HELP"
+    ]
+
+
+class IdlePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seconds: int = Field(ge=0)
+
+
+class SensitivePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entered: bool
+    reason: str | None = None
+    package: str | None = None
+
+
+class EventErrorPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    detail: str | None = None
+
+
+class TaskContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_step_id: str | None = None
+    last_clicked_id: str | None = None
+
+
+class Event(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_seq: int = Field(ge=1)
+    type: Literal[
+        "UTTERANCE", "SCREEN_CHANGED", "CONTROL", "USER_IDLE", "SENSITIVE", "ERROR"
+    ]
+    utterance: UtterancePayload | None = None
+    screen: ScreenSnapshot | None = None
+    screen_changed: ScreenChangedPayload | None = None
+    control: ControlPayload | None = None
+    idle: IdlePayload | None = None
+    sensitive: SensitivePayload | None = None
+    error: EventErrorPayload | None = None
+    task_context: TaskContext | None = None
+
+
+class HighlightSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    style: str = "ring"
+    arrow_from: str = "card"
+
+
+class SpeakDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["SPEAK"] = "SPEAK"
+    speech_text: str
+    caption_text: str
+
+
+class ConfirmIntentDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["CONFIRM_INTENT"] = "CONFIRM_INTENT"
+    speech_text: str
+    caption_text: str
+    chips: list[str]
+
+
+class AskDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ASK"] = "ASK"
+    speech_text: str
+    caption_text: str
+    chips: list[str] = Field(default_factory=list)
+
+
+class GuideStepDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["GUIDE_STEP"] = "GUIDE_STEP"
+    snapshot_id: str
+    step_id: str
+    step_index: int = Field(ge=1)
+    step_total: int = Field(ge=1)
+    target_id: str | None = None
+    speech_text: str
+    caption_text: str
+    plan_version: int = Field(default=1, ge=1)
+    highlight: HighlightSpec | None = None
+
+
+class ScrollHintDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["SCROLL_HINT"] = "SCROLL_HINT"
+    direction: Literal["up", "down"]
+    speech_text: str
+    caption_text: str
+
+
+class ProposeActionDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["PROPOSE_ACTION"] = "PROPOSE_ACTION"
+    action_type: Literal["OPEN_APP"] = "OPEN_APP"
+    package: str
+    speech_text: str
+    caption_text: str
+
+
+class HoldDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["HOLD"] = "HOLD"
+    reason: str
+    speech_text: str
+    caption_text: str
+
+
+class CompleteDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["COMPLETE"] = "COMPLETE"
+    speech_text: str
+    caption_text: str
+    follow_up: str | None = None
+
+
+class EndDirective(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["END"] = "END"
+    speech_text: str
+    caption_text: str
+    summary: str = ""
+
+
+Directive = (
+    SpeakDirective
+    | ConfirmIntentDirective
+    | AskDirective
+    | GuideStepDirective
+    | ScrollHintDirective
+    | ProposeActionDirective
+    | HoldDirective
+    | CompleteDirective
+    | EndDirective
+)
+
+
+class EventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_seq: int = Field(ge=1)
+    directive: Directive
+    plan: Plan | None = None
+
+
+class ErrorDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: Literal[
+        "INVALID_EVENT",
+        "TOKEN_EXPIRED",
+        "SESSION_NOT_FOUND",
+        "STALE_EVENT",
+        "RATE_LIMITED",
+        "UPSTREAM_UNAVAILABLE",
+    ]
+    message: str
+    retryable: bool
+
+
+class ErrorBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    error: ErrorDetail
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    language: Literal["ta", "en", "hi", "ta_mixed"] = "ta_mixed"
+    caption_script: Literal["tamil", "latin", "english"] = "tamil"
+    speech_rate: float = Field(default=0.85, ge=0.5, le=1.5)
+    guidance_mode: Literal["step_by_step"] = "step_by_step"
+    echo_enabled: bool = True
+    visual_fallback: bool = False
+    share_contact_names: bool = False
+
+
+class VoiceLimits(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_utterance_s: int = Field(ge=1)
+    remaining_daily_s: int = Field(ge=0)
+
+
+class VoiceToken(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = "wispr"
+    ws_url: str
+    token: str
+    expires_at: str
+    languages: list[str]
+    limits: VoiceLimits
+
+
+class NavRegionHint(StrEnum):
+    upper_half = "upper_half"
+    lower_half = "lower_half"
+    top_bar = "top_bar"
+    bottom_bar = "bottom_bar"
+    overflow_menu = "overflow_menu"
+
+
+class SelectorKind(StrEnum):
+    resource_id = "resource_id"
+    text = "text"
+    content_desc = "content_desc"
+    class_name = "class_name"
+    region_hint = "region_hint"
+    index_among_siblings = "index_among_siblings"
+
+
+class NavSource(StrEnum):
+    recipe = "recipe"
+    crawl = "crawl"
+    live_trace = "live_trace"
+
+
+class NavAction(StrEnum):
+    click = "click"
+    long_click = "long_click"
+
+
+class NavEdgeStatus(StrEnum):
+    active = "active"
+    stale = "stale"
+    candidate = "candidate"
+
+
+class NavApp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str = Field(min_length=1)
+    display_name: str = Field(min_length=1)
+    version_range: str = "*"
+    oem: str = "generic"
+    system_lang: str = "en"
+
+
+class LocalizedText(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    en: str | None = None
+    ta: str | None = None
+    hi: str | None = None
+
+
+class SelectorFallback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: SelectorKind
+    value: str | None = None
+    text: LocalizedText | None = None
+    index: int | None = Field(default=None, ge=0)
+
+
+class NavElement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resource_id: str | None = None
+    text: LocalizedText = Field(default_factory=LocalizedText)
+    content_desc: str | None = None
+    class_name: str | None = None
+    region_hint: NavRegionHint | None = None
+    index_among_siblings: int | None = Field(default=None, ge=0)
+    control_kind: str | None = None
+    is_terminal: bool = False
+    structural_only: bool = False
+    selectors: list[SelectorFallback] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _populate_default_selectors(self) -> NavElement:
+        if not self.selectors:
+            chain: list[SelectorFallback] = []
+            if self.resource_id:
+                chain.append(
+                    SelectorFallback(kind=SelectorKind.resource_id, value=self.resource_id)
+                )
+            if self.text.en or self.text.ta or self.text.hi:
+                chain.append(
+                    SelectorFallback(
+                        kind=SelectorKind.text,
+                        value=self.text.en or self.text.ta or self.text.hi,
+                        text=self.text,
+                    )
+                )
+            if self.content_desc:
+                chain.append(
+                    SelectorFallback(kind=SelectorKind.content_desc, value=self.content_desc)
+                )
+            if self.class_name:
+                chain.append(
+                    SelectorFallback(kind=SelectorKind.class_name, value=self.class_name)
+                )
+            if self.region_hint is not None:
+                chain.append(
+                    SelectorFallback(kind=SelectorKind.region_hint, value=self.region_hint.value)
+                )
+            if self.index_among_siblings is not None:
+                chain.append(
+                    SelectorFallback(
+                        kind=SelectorKind.index_among_siblings,
+                        index=self.index_among_siblings,
+                    )
+                )
+            self.selectors = chain
+        return self
+
+
+TargetSelector = NavElement
+
+
+class NavScreen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signature: str = Field(min_length=1)
+    app: NavApp
+    breadcrumb: str | None = None
+    window_class: str | None = None
+    is_sensitive: bool = False
+    first_seen: str | None = None
+    last_verified: str | None = None
+    source: NavSource = NavSource.crawl
+    elements: list[NavElement] = Field(default_factory=list)
+
+
+class NavEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    app: NavApp
+    from_signature: str = Field(min_length=1)
+    to_signature: str = Field(min_length=1)
+    target: NavElement
+    action: NavAction = NavAction.click
+    source: NavSource
+    verified_count: int = Field(default=1, ge=0)
+    fail_count: int = Field(default=0, ge=0)
+    last_verified: str | None = None
+    status: NavEdgeStatus = NavEdgeStatus.active
+    step_caption: str | None = None
+    speech_text: str | None = None
+
+
+class NavDescriptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    en: list[str] = Field(default_factory=list)
+    ta: list[str] = Field(default_factory=list)
+    hi: list[str] = Field(default_factory=list)
+
+
+class NavDestination(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    app: NavApp
+    screen_signature: str = Field(min_length=1)
+    target_control: NavElement | None = None
+    breadcrumb: str = Field(min_length=1)
+    descriptions: NavDescriptions
+    sensitive: bool = False
+    source: NavSource = NavSource.recipe
+    needs_review: bool = False

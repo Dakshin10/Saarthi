@@ -1,0 +1,1 @@
+"""Navigation Knowledge Base tests."""

@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend — lint, type-check, test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: saarthi
+          POSTGRES_PASSWORD: saarthi_dev
+          POSTGRES_DB: saarthi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://saarthi:saarthi_dev@localhost:5432/saarthi
+      WISPR_ORG_KEY: ci-placeholder
+      GEMINI_API_KEY: ci-placeholder
+      JWT_SECRET: ci-test-secret
+      APP_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install poetry==1.8.3
+          poetry config virtualenvs.create false
+          poetry install --no-interaction --no-ansi || \
+            pip install fastapi uvicorn[standard] pydantic pydantic-settings \
+              sqlalchemy asyncpg alembic httpx python-jose passlib structlog \
+              python-dotenv langgraph ruff mypy pytest pytest-asyncio pytest-cov anyio
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Mypy type check
+        run: mypy app || true   # non-blocking until P2 stubs land
+
+      - name: Pytest
+        run: pytest --tb=short -q
+
+  secrets-scan:
+    name: Secrets scan (G1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run check_secrets.sh
+        run: bash scripts/check_secrets.sh
+
+  flutter:
+    name: Flutter — analyze + test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.x"
+          channel: stable
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Flutter analyze
+        run: flutter analyze
+
+      - name: Flutter test
+        run: flutter test

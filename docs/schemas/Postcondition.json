@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/Postcondition.json",
+  "title": "Postcondition",
+  "oneOf": [
+    {
+      "title": "PostconditionAnyOfLabels",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["any_of_labels"],
+      "properties": {
+        "any_of_labels": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "package": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "PostconditionElementState",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["element_state"],
+      "properties": {
+        "element_state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label_any"],
+          "properties": {
+            "label_any": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "role": { "type": ["string", "null"] },
+            "checked": { "type": ["boolean", "null"] }
+          }
+        },
+        "package": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "PostconditionRowSubtitle",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row_subtitle"],
+      "properties": {
+        "row_subtitle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["row_label_any", "subtitle_any"],
+          "properties": {
+            "row_label_any": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "subtitle_any": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          }
+        },
+        "package": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "PostconditionPackage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package"],
+      "properties": {
+        "package": { "type": "string" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+[
+  {
+    "name": "any_of_labels_pass",
+    "postcondition": { "any_of_labels": ["Settings", "Linked devices"], "package": "com.whatsapp" },
+    "snapshot": {
+      "snapshot_id": "s1",
+      "package": "com.whatsapp",
+      "elements": [
+        { "id": "e0", "role": "text", "text": "Settings", "clickable": true, "visible": true, "region": "middle_left", "bounds_norm": [0.1, 0.2, 0.5, 0.3] }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "any_of_labels_wrong_package",
+    "postcondition": { "any_of_labels": ["Settings"], "package": "com.whatsapp" },
+    "snapshot": {
+      "snapshot_id": "s2",
+      "package": "com.android.settings",
+      "elements": [
+        { "id": "e0", "role": "text", "text": "Settings", "clickable": true, "visible": true, "region": "top_left", "bounds_norm": [0.1, 0.1, 0.5, 0.2] }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "element_state_checked_radio_pass",
+    "postcondition": { "element_state": { "label_any": ["Large"], "role": "radio", "checked": true }, "package": "com.whatsapp" },
+    "snapshot": {
+      "snapshot_id": "s3",
+      "package": "com.whatsapp",
+      "elements": [
+        { "id": "e0", "role": "radio", "text": "Large", "clickable": true, "checked": true, "visible": true, "region": "middle_left", "bounds_norm": [0.1, 0.5, 0.8, 0.6] }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "row_subtitle_pass",
+    "postcondition": { "row_subtitle": { "row_label_any": ["Font size"], "subtitle_any": ["Large"] }, "package": "com.whatsapp" },
+    "snapshot": {
+      "snapshot_id": "s4",
+      "package": "com.whatsapp",
+      "elements": [
+        { "id": "e0", "role": "text", "text": "Font size", "clickable": true, "visible": true, "region": "middle_left", "bounds_norm": [0.1, 0.4, 0.8, 0.45] },
+        { "id": "e1", "role": "text", "text": "Large", "clickable": false, "visible": true, "region": "middle_left", "bounds_norm": [0.1, 0.45, 0.8, 0.5] }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "package_only_pass",
+    "postcondition": { "package": "com.whatsapp" },
+    "snapshot": {
+      "snapshot_id": "s5",
+      "package": "com.whatsapp",
+      "elements": []
+    },
+    "expected": true
+  }
+]

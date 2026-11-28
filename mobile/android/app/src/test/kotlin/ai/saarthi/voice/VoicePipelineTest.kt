@@ -1,0 +1,78 @@
+package ai.saarthi.voice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VoicePipelineTest {
+
+    @Test
+    fun packetizer_produces_exact_16000_samples_and_pads_last() {
+        val p = Packetizer()
+        val frame = ShortArray(320) { 1000 }
+        val emitted = mutableListOf<Packetizer.Packet>()
+        repeat(49) { emitted.addAll(p.pushFrame(frame)) }
+        assertEquals(0, emitted.size)
+
+        emitted.addAll(p.pushFrame(frame)) // 50th frame = 16000 samples
+        assertEquals(1, emitted.size)
+        assertEquals(16_000, emitted[0].pcm16.size)
+        assertTrue(emitted[0].rmsVolume in 0f..1f)
+
+        // Push 10 frames and flush -> padded to 16000
+        repeat(10) { p.pushFrame(frame) }
+        val flushed = p.flush()
+        assertNotNull(flushed)
+        assertEquals(16_000, flushed!!.pcm16.size)
+        assertEquals(0.toShort(), flushed.pcm16[15_999])
+    }
+
+    @Test
+    fun vad_handles_accidental_tap_late_start_and_20s_cap() {
+        val vad = Vad()
+        val silent = ShortArray(320) { 0 }
+        val voiced = ShortArray(320) { 8000 }
+
+        // 1. Late start: reprompt at 6s, stop at 12s
+        vad.reset(0L)
+        assertEquals(Vad.Action.CONTINUE, vad.onFrame(silent, 5_900L))
+        assertEquals(Vad.Action.REPROMPT_NO_SPEECH, vad.onFrame(silent, 6_000L))
+        assertEquals(Vad.Action.STOP_NO_SPEECH, vad.onFrame(silent, 12_000L))
+
+        // 2. Accidental tap (< 300ms voiced then silence >= 1.4s)
+        vad.reset(0L)
+        repeat(5) { vad.onFrame(voiced, (it + 1) * 20L) } // 100ms voiced
+        assertEquals(Vad.Action.ACCIDENTAL_TAP, vad.onFrame(silent, 1_600L))
+
+        // 3. Valid utterance -> COMMIT after 1.4s silence
+        vad.reset(0L)
+        repeat(20) { vad.onFrame(voiced, (it + 1) * 20L) } // 400ms voiced
+        assertEquals(Vad.Action.COMMIT, vad.onFrame(silent, 2_000L))
+
+        // 4. 20s max cap
+        vad.reset(0L)
+        repeat(20) { vad.onFrame(voiced, (it + 1) * 20L) }
+        assertEquals(Vad.Action.COMMIT, vad.onFrame(voiced, 20_000L))
+    }
+
+    @Test
+    fun controlGrammar_matches_short_commands_and_rejects_long_sentences() {
+        assertEquals(ControlGrammar.Command.YES, ControlGrammar.match("Aama"))
+        assertEquals(ControlGrammar.Command.STOP, ControlGrammar.match("stop"))
+        assertNull(ControlGrammar.match("no, I meant Instagram"))
+        assertNull(ControlGrammar.match("please repeat that one more time for me"))
+    }
+
+    @Test
+    fun fallbackRecognizer_trips_circuit_breaker_after_two_errors() {
+        val fb = FallbackRecognizer(circuitBreakMs = 300_000L)
+        assertEquals(FallbackRecognizer.Tier.L1_WISPR_WS, fb.currentTier(0L))
+        assertEquals(FallbackRecognizer.Tier.L2_WISPR_REST, fb.recordWisprFailure(100L))
+        assertEquals(FallbackRecognizer.Tier.L3_ANDROID_STT, fb.recordWisprFailure(200L))
+        assertEquals(FallbackRecognizer.Tier.L3_ANDROID_STT, fb.currentTier(10_000L))
+        assertEquals(FallbackRecognizer.Tier.L1_WISPR_WS, fb.currentTier(301_000L))
+        assertEquals(FallbackRecognizer.Tier.L4_TYPED_INPUT, fb.currentTier(301_000L, networkAvailable = false))
+    }
+}

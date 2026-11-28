@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saarthi_service_label">Saarthi</string>
+    <string name="saarthi_a11y_description">Saarthi reads only allowed app screens during an active voice session to highlight which button to tap.</string>
+</resources>

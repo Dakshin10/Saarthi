@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/StepSpec.json",
+  "title": "StepSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["step_id", "instruction_key", "speech_text", "caption_text", "target_spec", "expected_after", "risk"],
+  "properties": {
+    "step_id": { "type": "string" },
+    "instruction_key": { "type": "string" },
+    "speech_text": { "type": "string" },
+    "caption_text": { "type": "string" },
+    "target_spec": { "$ref": "TargetSpec.json" },
+    "expected_after": { "$ref": "Postcondition.json" },
+    "risk": { "type": "string", "enum": ["none", "low", "medium", "high"] },
+    "assist": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["type", "package"],
+      "properties": {
+        "type": { "type": "string", "enum": ["OPEN_APP"] },
+        "package": { "type": "string" }
+      }
+    }
+  }
+}

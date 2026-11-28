@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/ScreenSnapshot.json",
+  "title": "ScreenSnapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["snapshot_id", "package", "elements", "truncated", "keyboard_visible", "sensitive"],
+  "properties": {
+    "snapshot_id": { "type": "string" },
+    "package": { "type": "string" },
+    "window_class": { "type": ["string", "null"] },
+    "activity_hint": { "type": ["string", "null"] },
+    "screen_signature": { "type": ["string", "null"] },
+    "ui_locale_guess": { "type": ["string", "null"] },
+    "keyboard_visible": { "type": "boolean" },
+    "sensitive": { "type": "boolean" },
+    "truncated": { "type": "boolean" },
+    "elements": {
+      "type": "array",
+      "maxItems": 60,
+      "items": { "$ref": "Element.json" }
+    }
+  }
+}

@@ -1,0 +1,89 @@
+import 'package:flutter/services.dart';
+
+import 'app_language.dart';
+
+/// Typed Dart wrapper over MethodChannel('ai.saarthi/host').
+class SaarthiBridge {
+  static const MethodChannel _channel = MethodChannel('ai.saarthi/host');
+
+  static Future<bool> startGuidance({
+    required List<Map<String, dynamic>> steps,
+    required AppLanguage language,
+    String completionText = '',
+    String? packageName,
+    bool launchTargetOnStart = false,
+    String? backendUrl,
+    String? sessionId,
+    String? deviceJwt,
+    int eventSeq = 0,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startGuidance', {
+        'steps': steps,
+        'language': language.code,
+        'completionText': completionText,
+        'package': packageName,
+        'launchTargetOnStart': launchTargetOnStart,
+        'backendUrl': backendUrl,
+        'sessionId': sessionId,
+        'deviceJwt': deviceJwt,
+        'eventSeq': eventSeq,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> stopGuidance() async {
+    try {
+      await _channel.invokeMethod<void>('stopGuidance');
+    } catch (_) {}
+  }
+
+  static Future<bool> showFloatingBubble() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('showFloatingBubble');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> hideFloatingBubble() async {
+    try {
+      await _channel.invokeMethod<void>('hideFloatingBubble');
+    } catch (_) {}
+  }
+
+  static Future<Map<String, bool>> getPermissionsStatus() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('getPermissionsStatus');
+      return {
+        'accessibility': (raw?['accessibility'] as bool?) ?? false,
+        'overlay': (raw?['overlay'] as bool?) ?? false,
+        'batteryOptimization': (raw?['batteryOptimization'] as bool?) ?? false,
+      };
+    } catch (_) {
+      return {'accessibility': false, 'overlay': false, 'batteryOptimization': false};
+    }
+  }
+
+  static Future<void> openAccessibilitySettings() async {
+    try {
+      await _channel.invokeMethod<void>('openAccessibilitySettings');
+    } catch (_) {}
+  }
+
+  static Future<void> openOverlaySettings() async {
+    try {
+      await _channel.invokeMethod<void>('openOverlaySettings');
+    } catch (_) {}
+  }
+
+  static Future<void> openBatteryOptimizationSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openBatteryOptimizationSettings');
+    } catch (_) {}
+  }
+}
