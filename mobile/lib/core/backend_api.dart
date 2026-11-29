@@ -43,6 +43,7 @@ class GuidancePlan {
     required this.steps,
     this.completionText = '',
     this.launchTargetOnStart = false,
+    this.isGroundedPlan = false,
   });
 
   final String replyText;
@@ -50,6 +51,7 @@ class GuidancePlan {
   final List<GuidanceStepItem> steps;
   final String completionText;
   final bool launchTargetOnStart;
+  final bool isGroundedPlan;
 }
 
 /// Connects chat utterances to the local Docker / cloud FastAPI backend,
@@ -138,74 +140,220 @@ class SaarthiBackendApi {
 
         if (resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
-          final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
-          final reply = (directive['caption_text'] as String?) ??
-              (directive['speech_text'] as String?) ??
-              _fallbackPlan(message, lang).replyText;
-
-          final planMap = data['plan'] as Map<String, dynamic>?;
-          if (planMap != null && planMap['steps'] is List) {
-            final rawSteps = planMap['steps'] as List<dynamic>;
-            if (rawSteps.isNotEmpty) {
-              final steps = rawSteps.map((s) {
-                final step = s as Map<String, dynamic>;
-                final spec =
-                    (step['target_spec'] as Map<String, dynamic>?) ?? {};
-                final expectedAfter =
-                    (step['expected_after'] as Map<String, dynamic>?) ?? {};
-                final assist = step['assist'] as Map<String, dynamic>?;
-                final key = step['instruction_key']?.toString() ?? '';
-                final isOpenApp = assist?['type'] == 'OPEN_APP' ||
-                    key == 'open_app' ||
-                    key == 'ensure_whatsapp_open' ||
-                    key.startsWith('open_');
-                final caption = (step['caption_text'] as String?) ?? 'Tap here';
-                final speech = (step['speech_text'] as String?) ?? caption;
-                return GuidanceStepItem(
-                  stepId: step['step_id'] as String?,
-                  caption: caption,
-                  speechText: speech,
-                  labels: ((spec['labels'] as List<dynamic>?) ?? const [])
-                      .map((e) => e.toString())
-                      .toList(),
-                  viewIdHints:
-                      ((spec['view_id_hints'] as List<dynamic>?) ?? const [])
-                          .map((e) => e.toString())
-                          .toList(),
-                  roles: ((spec['roles'] as List<dynamic>?) ?? const [])
-                      .map((e) => e.toString())
-                      .toList(),
-                  regionHint: spec['region_hint'] as String?,
-                  expectedPackage: isOpenApp
-                      ? (assist?['package'] as String? ??
-                          expectedAfter['package'] as String? ??
-                          planMap['app_package'] as String?)
-                      : null,
-                );
-              }).toList();
-              final appPkg = planMap['app_package'] as String?;
-              return GuidancePlan(
-                replyText: reply,
-                appPackage: appPkg,
-                steps: steps,
-                completionText: pickLang(
-                  lang,
-                  en: 'Done! Task completed.',
-                  ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
-                  hi: 'हो गया! कार्य पूरा हुआ।',
-                ),
-                launchTargetOnStart: appPkg != null &&
-                    steps.isNotEmpty &&
-                    steps.first.expectedPackage == null,
-              );
-            }
-          }
+          final parsed = parseEventResponse(data, message, lang);
+          if (parsed != null) return parsed;
         }
       }
     } catch (_) {
       // Fall back to curated offline plan
     }
     return _fallbackPlan(message, lang);
+  }
+
+  static const Map<String, String> _knownAppPackages = {
+    'whatsapp': 'com.whatsapp',
+    'youtube': 'com.google.android.youtube',
+    'chrome': 'com.android.chrome',
+    'browser': 'com.android.chrome',
+    'gmail': 'com.google.android.gm',
+    'email': 'com.google.android.gm',
+    'mail': 'com.google.android.gm',
+    'maps': 'com.google.android.apps.maps',
+    'navigation': 'com.google.android.apps.maps',
+    'directions': 'com.google.android.apps.maps',
+    'camera': 'com.android.camera2',
+    'photos': 'com.google.android.apps.photos',
+    'gallery': 'com.google.android.apps.photos',
+    'phone': 'com.google.android.dialer',
+    'dialer': 'com.google.android.dialer',
+    'messages': 'com.google.android.apps.messaging',
+    'sms': 'com.google.android.apps.messaging',
+    'clock': 'com.google.android.deskclock',
+    'alarm': 'com.google.android.deskclock',
+    'timer': 'com.google.android.deskclock',
+    'calendar': 'com.google.android.calendar',
+    'play store': 'com.android.vending',
+    'playstore': 'com.android.vending',
+    'settings': 'com.android.settings',
+  };
+
+  static String? inferAppPackage(String query) {
+    final lower = query.toLowerCase();
+    for (final entry in _knownAppPackages.entries) {
+      final keyword = entry.key;
+      final pattern = RegExp('(^|[^a-z0-9])${RegExp.escape(keyword)}([^a-z0-9]|\$)');
+      if (pattern.hasMatch(lower)) {
+        return entry.value;
+      }
+    }
+    if (lower.contains('wa ')) return 'com.whatsapp';
+    return null;
+  }
+
+  static String _displayNameForPackage(String packageName) {
+    switch (packageName) {
+      case 'com.whatsapp':
+      case 'com.whatsapp.w4b':
+        return 'WhatsApp';
+      case 'com.google.android.youtube':
+        return 'YouTube';
+      case 'com.android.chrome':
+        return 'Chrome';
+      case 'com.google.android.gm':
+        return 'Gmail';
+      case 'com.google.android.apps.maps':
+        return 'Maps';
+      case 'com.android.camera2':
+        return 'Camera';
+      case 'com.google.android.apps.photos':
+        return 'Photos';
+      case 'com.google.android.dialer':
+        return 'Phone';
+      case 'com.google.android.apps.messaging':
+        return 'Messages';
+      case 'com.google.android.deskclock':
+        return 'Clock';
+      case 'com.google.android.calendar':
+        return 'Calendar';
+      case 'com.android.vending':
+        return 'Play Store';
+      case 'com.android.settings':
+        return 'Settings';
+      default:
+        return packageName.split('.').last;
+    }
+  }
+
+  GuidancePlan? parseEventResponse(
+    Map<String, dynamic> data,
+    String message,
+    AppLanguage lang,
+  ) {
+    final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
+    final reply = (directive['caption_text'] as String?) ??
+        (directive['speech_text'] as String?) ??
+        _fallbackPlan(message, lang).replyText;
+
+    final planMap = data['plan'] as Map<String, dynamic>?;
+    if (planMap != null && planMap['steps'] is List) {
+      final rawSteps = planMap['steps'] as List<dynamic>;
+      if (rawSteps.isNotEmpty) {
+        final steps = rawSteps.map((s) {
+          final step = s as Map<String, dynamic>;
+          final spec = (step['target_spec'] as Map<String, dynamic>?) ?? {};
+          final expectedAfter =
+              (step['expected_after'] as Map<String, dynamic>?) ?? {};
+          final assist = step['assist'] as Map<String, dynamic>?;
+          final key = step['instruction_key']?.toString() ?? '';
+          final isOpenApp = assist?['type'] == 'OPEN_APP' ||
+              key == 'open_app' ||
+              key == 'ensure_whatsapp_open' ||
+              key.startsWith('open_');
+          final caption = (step['caption_text'] as String?) ?? 'Tap here';
+          final speech = (step['speech_text'] as String?) ?? caption;
+          return GuidanceStepItem(
+            stepId: step['step_id'] as String?,
+            caption: caption,
+            speechText: speech,
+            labels: ((spec['labels'] as List<dynamic>?) ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            viewIdHints: ((spec['view_id_hints'] as List<dynamic>?) ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            roles: ((spec['roles'] as List<dynamic>?) ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            regionHint: spec['region_hint'] as String?,
+            expectedPackage: isOpenApp
+                ? (assist?['package'] as String? ??
+                    expectedAfter['package'] as String? ??
+                    planMap['app_package'] as String? ??
+                    data['app_package'] as String?)
+                : null,
+          );
+        }).toList();
+        final appPkg = (planMap['app_package'] as String?) ??
+            (data['app_package'] as String?) ??
+            inferAppPackage(message);
+        return GuidancePlan(
+          replyText: reply,
+          appPackage: appPkg,
+          steps: steps,
+          completionText: pickLang(
+            lang,
+            en: 'Done! Task completed.',
+            ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
+            hi: 'हो गया! कार्य पूरा हुआ।',
+          ),
+          launchTargetOnStart: appPkg != null,
+        );
+      }
+    }
+
+    final rawHighLevel = data['high_level_plan'];
+    if (rawHighLevel is List && rawHighLevel.isNotEmpty) {
+      final firstText = rawHighLevel.first.toString();
+      final appPkg = (data['app_package'] as String?) ??
+          inferAppPackage(message) ??
+          inferAppPackage(firstText);
+      final steps = rawHighLevel.asMap().entries.map((entry) {
+        final stepText = entry.value.toString().trim();
+        final isFirstOpen = entry.key == 0 &&
+            (stepText.toLowerCase().startsWith('open ') ||
+                stepText.toLowerCase().contains('launch '));
+        return GuidanceStepItem(
+          caption: stepText,
+          speechText: stepText,
+          labels: [stepText],
+          expectedPackage: isFirstOpen ? appPkg : null,
+        );
+      }).toList();
+      return GuidancePlan(
+        replyText: reply,
+        appPackage: appPkg,
+        steps: steps,
+        completionText: pickLang(
+          lang,
+          en: 'Done! Task completed.',
+          ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
+          hi: 'हो गया! कार्य पूरा हुआ।',
+        ),
+        launchTargetOnStart: appPkg != null,
+        isGroundedPlan: true,
+      );
+    }
+
+    final inferredPkg = (data['app_package'] as String?) ?? inferAppPackage(message);
+    if (inferredPkg != null) {
+      final appName = _displayNameForPackage(inferredPkg);
+      final openStep = pickLang(
+        lang,
+        en: 'Open $appName',
+        ta: '$appName-ஐத் திறக்கவும்',
+        hi: '$appName खोलें',
+      );
+      return GuidancePlan(
+        replyText: reply,
+        appPackage: inferredPkg,
+        steps: [
+          GuidanceStepItem(
+            caption: openStep,
+            speechText: openStep,
+            labels: [appName],
+            expectedPackage: inferredPkg,
+          ),
+        ],
+        completionText: pickLang(
+          lang,
+          en: 'Done! Opened $appName.',
+          ta: 'முடிந்தது! $appName திறக்கப்பட்டது.',
+          hi: 'हो गया! $appName खुल गया।',
+        ),
+        launchTargetOnStart: true,
+      );
+    }
+    return null;
   }
 
   Future<void> _ensureSession(AppLanguage lang) async {
@@ -318,7 +466,7 @@ class SaarthiBackendApi {
           hi: 'ज़रूर! WhatsApp नोटिफिकेशन बदलने में मदद करूँगा।',
         ),
         appPackage: 'com.whatsapp',
-        launchTargetOnStart: false,
+        launchTargetOnStart: true,
         completionText: pickLang(
           lang,
           en: 'Done! Notification settings opened',
@@ -420,7 +568,7 @@ class SaarthiBackendApi {
           hi: 'ज़रूर! WhatsApp वॉलपेपर बदलने में मदद करूँगा।',
         ),
         appPackage: 'com.whatsapp',
-        launchTargetOnStart: false,
+        launchTargetOnStart: true,
         completionText: pickLang(
           lang,
           en: 'Done! Choose your preferred wallpaper',
@@ -530,7 +678,7 @@ class SaarthiBackendApi {
           hi: 'ज़रूर! मैं WhatsApp में फ़ॉन्ट बड़ा करने में मदद करूँगा।',
         ),
         appPackage: 'com.whatsapp',
-        launchTargetOnStart: false,
+        launchTargetOnStart: true,
         completionText: pickLang(
           lang,
           en: 'Done! Your font is now Large',
@@ -639,6 +787,46 @@ class SaarthiBackendApi {
         ],
       );
     }
+    final inferredPkg = inferAppPackage(message);
+    final lowerMsg = message.toLowerCase();
+    if (inferredPkg != null &&
+        !(inferredPkg == 'com.android.settings' &&
+            (lowerMsg.contains('font') ||
+                lowerMsg.contains('text') ||
+                lowerMsg.contains('display')))) {
+      final appName = _displayNameForPackage(inferredPkg);
+      final openStep = pickLang(
+        lang,
+        en: 'Open $appName',
+        ta: '$appName-ஐத் திறக்கவும்',
+        hi: '$appName खोलें',
+      );
+      return GuidancePlan(
+        replyText: pickLang(
+          lang,
+          en: 'Sure! Opening $appName for you.',
+          ta: 'சரி! $appName-ஐத் திறக்கிறேன்.',
+          hi: 'ज़रूर! आपके लिए $appName खोल रहा हूँ।',
+        ),
+        appPackage: inferredPkg,
+        launchTargetOnStart: true,
+        completionText: pickLang(
+          lang,
+          en: 'Done! Opened $appName.',
+          ta: 'முடிந்தது! $appName திறக்கப்பட்டது.',
+          hi: 'हो गया! $appName खुल गया।',
+        ),
+        steps: [
+          GuidanceStepItem(
+            caption: openStep,
+            speechText: openStep,
+            labels: [appName],
+            expectedPackage: inferredPkg,
+          ),
+        ],
+      );
+    }
+
     final d1 = pickLang(lang,
         en: 'Tap on Display',
         ta: 'Display-ஐத் தட்டவும்',

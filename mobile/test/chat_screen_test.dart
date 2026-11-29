@@ -206,4 +206,96 @@ void main() {
     expect(find.text('Start Guidance'), findsNothing);
     expect(find.textContaining('cancelled'), findsOneWidget);
   });
+
+  test('SaarthiBackendApi.inferAppPackage maps common apps to Android packages', () {
+    expect(SaarthiBackendApi.inferAppPackage('Open YouTube'), 'com.google.android.youtube');
+    expect(SaarthiBackendApi.inferAppPackage('Make text bigger in Chrome'), 'com.android.chrome');
+    expect(SaarthiBackendApi.inferAppPackage('Check Gmail inbox'), 'com.google.android.gm');
+    expect(SaarthiBackendApi.inferAppPackage('Open Google Maps'), 'com.google.android.apps.maps');
+    expect(SaarthiBackendApi.inferAppPackage('Set an alarm in Clock'), 'com.google.android.deskclock');
+    expect(SaarthiBackendApi.inferAppPackage('WhatsApp font size'), 'com.whatsapp');
+    expect(SaarthiBackendApi.inferAppPackage('Increase font size'), isNull);
+  });
+
+  test('parseEventResponse preserves app_package and launchTargetOnStart for high_level_plan', () {
+    final parsed = SaarthiBackendApi().parseEventResponse(
+      {
+        'event_seq': 2,
+        'app_package': 'com.google.android.youtube',
+        'directive': {
+          'type': 'CONFIRM_INTENT',
+          'speech_text': 'Opening YouTube captions.',
+          'caption_text': 'Opening YouTube captions.',
+        },
+        'plan': null,
+        'high_level_plan': [
+          'Open YouTube',
+          'Tap Settings',
+          'Tap Captions',
+        ],
+      },
+      'Turn on captions in YouTube',
+      AppLanguage.en,
+    );
+
+    expect(parsed, isNotNull);
+    expect(parsed!.appPackage, 'com.google.android.youtube');
+    expect(parsed.launchTargetOnStart, isTrue);
+    expect(parsed.isGroundedPlan, isTrue);
+    expect(parsed.steps.first.expectedPackage, 'com.google.android.youtube');
+  });
+
+  testWidgets('Asking about an app automatically starts guidance with launchTargetOnStart', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      calls.add(call);
+      return true;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(connectivityChecker: () async => true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Turn on captions in YouTube');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    final startCalls = calls.where((c) => c.method == 'startGuidance').toList();
+    expect(startCalls.length, 1);
+    final args = startCalls.single.arguments as Map<dynamic, dynamic>;
+    expect(args['packageName'], 'com.google.android.youtube');
+    expect(args['launchTargetOnStart'], isTrue);
+  });
+
+  testWidgets('Asking about WhatsApp automatically launches WhatsApp', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      calls.add(call);
+      return true;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(connectivityChecker: () async => true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'WhatsApp font size');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    final startCalls = calls.where((c) => c.method == 'startGuidance').toList();
+    expect(startCalls.length, 1);
+    final args = startCalls.single.arguments as Map<dynamic, dynamic>;
+    expect(args['packageName'], 'com.whatsapp');
+    expect(args['launchTargetOnStart'], isTrue);
+  });
 }

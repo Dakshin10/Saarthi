@@ -7,7 +7,7 @@ import pytest
 
 from app.agent.nodes.grounded_plan import parse_grounded_steps
 from app.agent.nodes.live_agent import get_live_agent_cache, live_agent_node
-from app.agent.nodes.plan import plan_node
+from app.agent.nodes.plan import _app_to_package, plan_node
 from app.agent.schemas import EventResponse
 from app.agent.state import SessionState
 
@@ -129,3 +129,30 @@ async def test_live_agent_overrides_conflicting_grounded_hint() -> None:
     assert "Tap Accessibility" in captured_prompts[0]
     assert out["directive"]["type"] == "GUIDE_STEP"
     assert out["directive"]["target_id"] == "e1"
+
+
+def test_app_to_package_and_event_response_package_propagation() -> None:
+    assert _app_to_package("YouTube") == "com.google.android.youtube"
+    assert _app_to_package("Chrome") == "com.android.chrome"
+    assert _app_to_package("Gmail") == "com.google.android.gm"
+    assert _app_to_package("Google Maps") == "com.google.android.apps.maps"
+    assert _app_to_package("Clock") == "com.google.android.deskclock"
+    assert _app_to_package("Play Store") == "com.android.vending"
+    assert _app_to_package("WhatsApp") == "com.whatsapp"
+    assert _app_to_package("Settings") == "com.android.settings"
+
+    resp = EventResponse(
+        event_seq=1,
+        directive={
+            "type": "CONFIRM_INTENT",
+            "speech_text": "Opening YouTube",
+            "caption_text": "Opening YouTube",
+            "chips": ["Start", "Cancel"],
+        },
+        plan=None,
+        high_level_plan=["Open YouTube", "Tap Captions"],
+        app_package=_app_to_package("YouTube"),
+    )
+    dumped = resp.model_dump()
+    assert dumped["app_package"] == "com.google.android.youtube"
+

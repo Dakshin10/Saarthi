@@ -121,9 +121,19 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       );
     });
+    if (plan.appPackage != null && plan.launchTargetOnStart) {
+      if (plan.steps.isNotEmpty) {
+        final started = await _startFloatingGuidance(plan);
+        if (!started && mounted) {
+          await SaarthiBridge.launchPackage(plan.appPackage!);
+        }
+      } else {
+        await SaarthiBridge.launchPackage(plan.appPackage!);
+      }
+    }
   }
 
-  Future<void> _startFloatingGuidance(GuidancePlan plan) async {
+  Future<bool> _startFloatingGuidance(GuidancePlan plan) async {
     final started = await SaarthiBridge.startGuidance(
       steps: plan.steps.map((s) => s.toMap()).toList(),
       language: appLanguage.value,
@@ -135,7 +145,7 @@ class _ChatScreenState extends State<ChatScreen> {
       deviceJwt: _api.deviceJwt,
       eventSeq: _api.eventSeq,
     );
-    if (!mounted) return;
+    if (!mounted) return started;
     if (!started) {
       final lang = appLanguage.value;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -155,6 +165,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       );
     }
+    return started;
   }
 
   @override

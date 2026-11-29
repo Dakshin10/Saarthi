@@ -119,4 +119,16 @@ class SaarthiBridge {
       await _channel.invokeMethod<bool>('stopVoiceInput');
     } catch (_) {}
   }
+
+  static Future<bool> launchPackage(String packageName) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'launchPackage',
+        {'package': packageName},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
