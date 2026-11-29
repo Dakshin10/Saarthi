@@ -83,4 +83,28 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - `SaarthiAccessibilityService` still keeps its REST recovery path until Plan-Ahead execution (Phase 5) wires `SessionStreamClient` into live guidance events.
 
+---
+
+## Phase 3 — Voice pipeline
+- **Date:** 2026-11-29
+- **Summary:**
+  - Added swappable `SpeechRecognizer` interface ([SpeechRecognizer.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/voice/SpeechRecognizer.kt)) and energy-based `SilenceCommitDetector` ([SilenceCommitDetector.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/voice/SilenceCommitDetector.kt), default ~800 ms) integrated into [WisprStreamer.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/voice/WisprStreamer.kt), plus manual `commitNow()` and a visible "Done" tap target in [chat_screen.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/features/conversation/chat_screen.dart).
+  - Verified Wispr Flow client-auth WebSocket (`?client_key=Bearer%20<JWT>`) and `context` dictionary (`app.name`, `app.type="ai"`, `dictionary_context` for redacted UI labels) and wired both into `WisprStreamer` and `/v1/voice/token`.
+  - Added fast-path quick-reply parsing (`aama`, `illa`, `haan`, `nahin`, `yes`, `no`, `repeat`, `stop`) in both [ControlGrammar.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/voice/ControlGrammar.kt) and [backend/app/agent/nodes/intent.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/intent.py) skipping LLM calls.
+  - Implemented cloud neural TTS (`TtsProvider` + `TtsCacheStorage`) keyed by `sha256(language + voice + text)` behind CDN URLs in [backend/app/integrations/tts.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/integrations/tts.py) and `/v1/voice/tts` endpoints ([backend/app/api/v1/voice.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/voice.py)), plus Android `TtsSpeaker` cached URL playback with Android TTS fallback (`0.85f` speech rate) and barge-in stop.
+  - Added offline connectivity detection (`OfflinePromptPlayer.kt`, `ACCESS_NETWORK_STATE`), bundled pre-recorded `offline_{en,ta,hi}.wav` clips, and large tappable offline plan cards in [chat_screen.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/features/conversation/chat_screen.dart).
+- **Files touched:**
+  - `backend/app/core/config.py`, `backend/app/integrations/tts.py`, `backend/app/api/v1/voice.py`, `backend/app/agent/nodes/intent.py`, `backend/app/agent/prompts/messages.py`, `.env.example`, `docs/{CONFIG.md,PROGRESS.md}`
+  - `mobile/android/app/src/main/AndroidManifest.xml`, `mobile/android/app/src/main/res/raw/offline_{en,ta,hi}.wav`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/voice/{SpeechRecognizer.kt,SilenceCommitDetector.kt,WisprStreamer.kt,ControlGrammar.kt,TtsSpeaker.kt,OfflinePromptPlayer.kt}`, `mobile/android/app/src/main/kotlin/ai/saarthi/bridge/SaarthiHostApiImpl.kt`
+  - `mobile/lib/core/{saarthi_bridge.dart,backend_api.dart}`, `mobile/lib/features/conversation/chat_screen.dart`
+  - `backend/tests/api/test_voice_tts.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`, `mobile/test/chat_screen_test.dart`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 54 files), `python -m pytest --tb=short -q` (81 passed; 11 new tests in `test_voice_tts.py`)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (12 passed; 2 new offline/Done widget tests)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (26 unit tests passed, lint PASS)
+- **Open issues:**
+  - `mobile/lib/core/backend_api.dart` now includes `offlinePlanFor` helper (alongside prior formatting).
+
+
 

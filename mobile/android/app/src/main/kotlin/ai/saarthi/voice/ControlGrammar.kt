@@ -18,13 +18,13 @@ object ControlGrammar {
     enum class Command { REPEAT, SLOWER, LOUDER, STOP, BACK, YES, NO, DONE, HELP }
 
     private val phrases: Map<Command, List<String>> = mapOf(
-        Command.REPEAT to listOf("repeat", "மீண்டும்", "meendum", "again"),
+        Command.REPEAT to listOf("repeat", "மீண்டும்", "meendum", "again", "phir se", "dobara", "दोबारा", "फिर से"),
         Command.SLOWER to listOf("slower", "மெதுவாக", "methuvaga", "slow down"),
         Command.LOUDER to listOf("louder", "சத்தமாக", "satthamaga", "volume up"),
-        Command.STOP to listOf("stop", "நிறுத்து", "niruttu", "cancel"),
+        Command.STOP to listOf("stop", "நிறுத்து", "niruttu", "cancel", "ruko", "band karo", "रोको", "बंद करो"),
         Command.BACK to listOf("back", "பின்னால்", "pinnaal", "go back"),
-        Command.YES to listOf("yes", "ஆம்", "aam", "aama", "seri", "சரி", "ok"),
-        Command.NO to listOf("no", "இல்லை", "illai", "வேண்டாம்", "vendaam"),
+        Command.YES to listOf("yes", "ஆம்", "ஆமா", "aam", "aama", "haan", "ha", "हाँ", "हां", "seri", "சரி", "ok"),
+        Command.NO to listOf("no", "இல்லை", "illa", "illai", "nahin", "nahi", "na", "नहीं", "வேண்டாம்", "vendaam"),
         Command.DONE to listOf("done", "முடிந்தது", "mudintathu", "finish"),
         Command.HELP to listOf("help", "உதவி", "udhavi"),
     )
@@ -34,13 +34,14 @@ object ControlGrammar {
      * Returns null if no confident match (or utterance > 4 words).
      */
     fun match(transcript: String): Command? {
-        val words = transcript.trim().split("\\s+".toRegex())
+        val cleaned = transcript.trim().lowercase().replace(Regex("[.,!?।]+$"), "").trim()
+        if (cleaned.isEmpty()) return null
+        val words = cleaned.split("\\s+".toRegex())
         if (words.size > 4) return null
 
-        val normalized = transcript.trim().lowercase()
         for ((command, candidates) in phrases) {
             for (candidate in candidates) {
-                if (tokenRatio(normalized, candidate) >= 0.85f) {
+                if (tokenRatio(cleaned, candidate) >= 0.85f) {
                     return command
                 }
             }

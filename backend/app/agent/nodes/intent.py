@@ -5,11 +5,44 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.agent.prompts.messages import get_message
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
-from app.agent.schemas import AskDirective, SpeakDirective
+from app.agent.schemas import AskDirective, EndDirective, GuideStepDirective, Plan, SpeakDirective
 from app.agent.state import SessionState
 from app.integrations.gemini import call_gemini_structured
 from app.safety.policy import is_refused_intent
+
+_QUICK_REPLY_MAP: dict[str, tuple[str, ...]] = {
+    "YES": ("yes", "aama", "aam", "haan", "ha", "seri", "ok", "ஆம்", "ஆமா", "हाँ", "हां", "சரி"),
+    "NO": (
+        "no",
+        "illa",
+        "illai",
+        "nahin",
+        "nahi",
+        "na",
+        "vendaam",
+        "இல்லை",
+        "வேண்டாம்",
+        "नहीं",
+    ),
+    "REPEAT": ("repeat", "again", "meendum", "phir se", "dobara", "மீண்டும்", "दोबारा", "फिर से"),
+    "STOP": ("stop", "cancel", "niruttu", "ruko", "band karo", "நிறுத்து", "रोको", "बंद करो"),
+}
+
+
+def match_quick_reply(transcript: str) -> str | None:
+    """Fast deterministic parser for yes/no/repeat/stop quick replies (skips LLM)."""
+    cleaned = transcript.strip().lower().rstrip(".,!?।")
+    if not cleaned:
+        return None
+    words = cleaned.split()
+    if len(words) > 4:
+        return None
+    for command, phrases in _QUICK_REPLY_MAP.items():
+        if cleaned in phrases:
+            return command
+    return None
 
 IntentClass = Literal[
     "task",
@@ -88,6 +121,76 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                 caption_text="Sorry, I cannot help with sending money or sharing OTPs.",
             ).model_dump(),
         }
+
+    # Fast path for local/cloud quick replies (yes/no/repeat/stop) — skip Gemini LLM
+    quick_cmd = match_quick_reply(transcript)
+    if quick_cmd is not None:
+        lang = state.prefs.language
+        if quick_cmd == "STOP":
+            msg = get_message("stop", lang)
+            return {
+                "intent_class": "chitchat",
+                "control_command": "STOP",
+                "phase": "done",
+                "directive": EndDirective(
+                    speech_text=msg["speech"],
+                    caption_text=msg["caption"],
+                ).model_dump(),
+            }
+        if quick_cmd == "REPEAT":
+            if state.directive is not None:
+                return {"control_command": "REPEAT", "directive": state.directive}
+            msg = get_message("repeat_fallback", lang)
+            return {
+                "intent_class": "chitchat",
+                "control_command": "REPEAT",
+                "directive": SpeakDirective(
+                    speech_text=msg["speech"],
+                    caption_text=msg["caption"],
+                ).model_dump(),
+            }
+        if quick_cmd == "YES":
+            if state.plan is not None:
+                plan = Plan.model_validate(state.plan)
+                idx = min(state.current_step, len(plan.steps) - 1)
+                step = plan.steps[idx]
+                return {
+                    "intent_class": "task",
+                    "control_command": "YES",
+                    "phase": "guiding",
+                    "directive": GuideStepDirective(
+                        snapshot_id=(state.snapshot or {}).get("snapshot_id", "snap_0"),
+                        step_id=step.step_id,
+                        step_index=idx + 1,
+                        step_total=len(plan.steps),
+                        target_id=None,
+                        speech_text=step.speech_text,
+                        caption_text=step.caption_text,
+                        plan_version=plan.plan_version,
+                    ).model_dump(),
+                }
+            msg = get_message("yes_ack", lang)
+            return {
+                "intent_class": "chitchat",
+                "control_command": "YES",
+                "directive": SpeakDirective(
+                    speech_text=msg["speech"],
+                    caption_text=msg["caption"],
+                ).model_dump(),
+            }
+        if quick_cmd == "NO":
+            msg = get_message("no_ack", lang)
+            return {
+                "intent_class": "clarify",
+                "control_command": "NO",
+                "phase": "idle",
+                "plan": None,
+                "directive": AskDirective(
+                    speech_text=msg["speech"],
+                    caption_text=msg["caption"],
+                    chips=["WhatsApp Font", "Phone Settings"],
+                ).model_dump(),
+            }
 
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"

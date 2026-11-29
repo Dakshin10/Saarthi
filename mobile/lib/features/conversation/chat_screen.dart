@@ -24,10 +24,12 @@ class ChatScreen extends StatefulWidget {
     super.key,
     this.initialPrompt,
     this.startListening = false,
+    this.connectivityChecker,
   });
 
   final String? initialPrompt;
   final bool startListening;
+  final Future<bool> Function()? connectivityChecker;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -39,16 +41,55 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<ChatMessage> _messages = [];
   bool _sending = false;
   bool _listening = false;
+  bool _isOffline = false;
 
   @override
   void initState() {
     super.initState();
-    _listening = widget.startListening;
     if (widget.initialPrompt != null && widget.initialPrompt!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _sendMessage(widget.initialPrompt!);
       });
     }
+    if (widget.startListening) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _startVoiceOrOffline();
+      });
+    }
+  }
+
+  Future<void> _startVoiceOrOffline() async {
+    final online =
+        await (widget.connectivityChecker?.call() ?? SaarthiBridge.isOnline());
+    if (!mounted) return;
+    if (!online) {
+      setState(() {
+        _listening = false;
+        _isOffline = true;
+      });
+      await SaarthiBridge.playOfflineVoicePrompt(appLanguage.value);
+      return;
+    }
+    setState(() {
+      _isOffline = false;
+      _listening = true;
+    });
+  }
+
+  void _openOfflinePlan(String prompt) {
+    final lang = appLanguage.value;
+    final plan = _api.offlinePlanFor(prompt, lang);
+    setState(() {
+      _isOffline = false;
+      _messages.add(ChatMessage(isUser: true, text: prompt));
+      _messages.add(
+        ChatMessage(
+          isUser: false,
+          text: plan.replyText,
+          plan: plan.steps.isNotEmpty ? plan : null,
+        ),
+      );
+    });
   }
 
   @override
@@ -170,6 +211,22 @@ class _ChatScreenState extends State<ChatScreen> {
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),
+                      FilledButton(
+                        key: const Key('voice_done_button'),
+                        onPressed: () async {
+                          await SaarthiBridge.stopVoiceInput();
+                          if (mounted) setState(() => _listening = false);
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SaarthiColors.amberGlow,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(72, 42),
+                        ),
+                        child: Text(
+                          pickLang(lang, en: 'Done', ta: 'முடிந்தது', hi: 'हो गया'),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
+                      ),
                       IconButton(
                         icon: const Icon(Icons.close),
                         onPressed: () => setState(() => _listening = false),
@@ -177,8 +234,39 @@ class _ChatScreenState extends State<ChatScreen> {
                     ],
                   ),
                 ),
+              if (_isOffline)
+                Container(
+                  key: const Key('offline_banner'),
+                  width: double.infinity,
+                  margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: SaarthiColors.cardWarm,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: SaarthiColors.terracotta),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.wifi_off, color: SaarthiColors.terracotta, size: 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          pickLang(
+                            lang,
+                            en: 'I need internet for this. Please check your connection.',
+                            ta: 'இதற்கு இணையம் தேவை. இணைப்பைச் சரிபார்க்கவும்.',
+                            hi: 'इसके लिए इंटरनेट चाहिए। कृपया अपना कनेक्शन जाँचें।',
+                          ),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
-                child: _messages.isEmpty
+                child: _isOffline
+                    ? _OfflinePlansList(lang: lang, onSelect: _openOfflinePlan)
+                    : _messages.isEmpty
                     ? ListView(
                         padding: const EdgeInsets.all(20),
                         children: [
@@ -237,7 +325,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Row(
                     children: [
                       IconButton.filledTonal(
-                        onPressed: () => setState(() => _listening = !_listening),
+                        onPressed: () {
+                          if (_listening) {
+                            SaarthiBridge.stopVoiceInput();
+                            setState(() => _listening = false);
+                          } else {
+                            _startVoiceOrOffline();
+                          }
+                        },
                         icon: Icon(_listening ? Icons.mic : Icons.mic_none),
                         style: IconButton.styleFrom(
                           backgroundColor: _listening ? SaarthiColors.amberGlow : SaarthiColors.peachSoft,
@@ -373,6 +468,115 @@ class _MessageBubble extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _OfflinePlansList extends StatelessWidget {
+  const _OfflinePlansList({
+    required this.lang,
+    required this.onSelect,
+  });
+
+  final AppLanguage lang;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = <({String title, String subtitle, String prompt, IconData icon})>[
+      (
+        title: pickLang(lang, en: 'WhatsApp Font Size', ta: 'WhatsApp எழுத்து அளவு', hi: 'WhatsApp फ़ॉन्ट आकार'),
+        subtitle: pickLang(lang, en: 'Make WhatsApp chat text larger', ta: 'எழுத்துகளைப் பெரிதாக்க', hi: 'चैट टेक्स्ट बड़ा करें'),
+        prompt: 'Increase font size in WhatsApp',
+        icon: Icons.format_size_rounded,
+      ),
+      (
+        title: pickLang(lang, en: 'WhatsApp Notifications', ta: 'WhatsApp அறிவிப்புகள்', hi: 'WhatsApp नोटिफिकेशन'),
+        subtitle: pickLang(lang, en: 'Change message alerts and tones', ta: 'செய்தி ஒலியை மாற்ற', hi: 'अलर्ट और टोन बदलें'),
+        prompt: 'Change WhatsApp notifications',
+        icon: Icons.notifications_active_outlined,
+      ),
+      (
+        title: pickLang(lang, en: 'WhatsApp Wallpaper', ta: 'WhatsApp வால்பேப்பர்', hi: 'WhatsApp वॉलपेपर'),
+        subtitle: pickLang(lang, en: 'Change your chat background', ta: 'பின்னணியை மாற்ற', hi: 'चैट बैकग्राउंड बदलें'),
+        prompt: 'Change WhatsApp wallpaper',
+        icon: Icons.wallpaper_outlined,
+      ),
+      (
+        title: pickLang(lang, en: 'Phone Wi-Fi', ta: 'போன் Wi-Fi', hi: 'फ़ोन वाई-फ़ाई'),
+        subtitle: pickLang(lang, en: 'Turn on or connect Wi-Fi', ta: 'Wi-Fi இணைக்க', hi: 'वाई-फ़ाई चालू करें'),
+        prompt: 'Turn on Wi-Fi in phone settings',
+        icon: Icons.wifi_rounded,
+      ),
+      (
+        title: pickLang(lang, en: 'Phone Text Size', ta: 'போன் எழுத்து அளவு', hi: 'फ़ोन टेक्स्ट आकार'),
+        subtitle: pickLang(lang, en: 'Make phone display text larger', ta: 'திரை எழுத்தை பெரிதாக்க', hi: 'स्क्रीन टेक्स्ट बड़ा करें'),
+        prompt: 'Increase phone display font size',
+        icon: Icons.display_settings_outlined,
+      ),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          pickLang(
+            lang,
+            en: 'Offline quick guides (tap any card):',
+            ta: 'ஆஃப்லைன் வழிகாட்டிகள் (அட்டையைத் தட்டவும்):',
+            hi: 'ऑफ़लाइन गाइड (किसी भी कार्ड पर दबाएँ):',
+          ),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        for (var i = 0; i < cards.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Card(
+              key: Key('offline_plan_card_$i'),
+              color: SaarthiColors.cardWarm,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: SaarthiColors.peachBorder),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => onSelect(cards[i].prompt),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor: SaarthiColors.peachSoft,
+                        child: Icon(cards[i].icon, color: SaarthiColors.terracotta, size: 28),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              cards[i].title,
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              cards[i].subtitle,
+                              style: const TextStyle(fontSize: 14, color: SaarthiColors.inkMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.arrow_forward_ios_rounded, color: SaarthiColors.terracotta),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

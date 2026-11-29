@@ -71,6 +71,9 @@ class SaarthiBackendApi {
   String? get sessionId => _sessionId;
   int get eventSeq => _eventSeq;
 
+  GuidancePlan offlinePlanFor(String message, AppLanguage lang) =>
+      _fallbackPlan(message, lang);
+
   Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
     try {
       await _ensureSession(lang);
@@ -104,8 +107,10 @@ class SaarthiBackendApi {
             if (rawSteps.isNotEmpty) {
               final steps = rawSteps.map((s) {
                 final step = s as Map<String, dynamic>;
-                final spec = (step['target_spec'] as Map<String, dynamic>?) ?? {};
-                final expectedAfter = (step['expected_after'] as Map<String, dynamic>?) ?? {};
+                final spec =
+                    (step['target_spec'] as Map<String, dynamic>?) ?? {};
+                final expectedAfter =
+                    (step['expected_after'] as Map<String, dynamic>?) ?? {};
                 final assist = step['assist'] as Map<String, dynamic>?;
                 final key = step['instruction_key']?.toString() ?? '';
                 final isOpenApp = assist?['type'] == 'OPEN_APP' ||
@@ -121,9 +126,10 @@ class SaarthiBackendApi {
                   labels: ((spec['labels'] as List<dynamic>?) ?? const [])
                       .map((e) => e.toString())
                       .toList(),
-                  viewIdHints: ((spec['view_id_hints'] as List<dynamic>?) ?? const [])
-                      .map((e) => e.toString())
-                      .toList(),
+                  viewIdHints:
+                      ((spec['view_id_hints'] as List<dynamic>?) ?? const [])
+                          .map((e) => e.toString())
+                          .toList(),
                   roles: ((spec['roles'] as List<dynamic>?) ?? const [])
                       .map((e) => e.toString())
                       .toList(),
@@ -207,7 +213,8 @@ class SaarthiBackendApi {
             .timeout(const Duration(seconds: 2));
         if (reg.statusCode == 201) {
           _activeBase = base;
-          _deviceJwt = (jsonDecode(reg.body) as Map<String, dynamic>)['device_token'] as String?;
+          _deviceJwt = (jsonDecode(reg.body)
+              as Map<String, dynamic>)['device_token'] as String?;
           final sess = await http
               .post(
                 Uri.parse('$base/v1/sessions'),
@@ -222,7 +229,8 @@ class SaarthiBackendApi {
               )
               .timeout(const Duration(seconds: 2));
           if (sess.statusCode == 201) {
-            _sessionId = (jsonDecode(sess.body) as Map<String, dynamic>)['session_id'] as String?;
+            _sessionId = (jsonDecode(sess.body)
+                as Map<String, dynamic>)['session_id'] as String?;
             _sessionLang = lang;
           }
           return;
@@ -410,8 +418,20 @@ class SaarthiBackendApi {
           GuidanceStepItem(
             caption: s2,
             speechText: s2,
-            labels: const ['More options', 'Menu', 'More', 'Overflow', 'மேலும் விருப்பங்கள்', 'अधिक विकल्प'],
-            viewIdHints: const ['menuitem_overflow', 'overflow', 'more_options', 'menu'],
+            labels: const [
+              'More options',
+              'Menu',
+              'More',
+              'Overflow',
+              'மேலும் விருப்பங்கள்',
+              'अधिक विकल्प'
+            ],
+            viewIdHints: const [
+              'menuitem_overflow',
+              'overflow',
+              'more_options',
+              'menu'
+            ],
             roles: const ['image_button', 'button', 'image'],
             regionHint: 'top_right',
           ),
@@ -446,10 +466,21 @@ class SaarthiBackendApi {
         ],
       );
     }
-    if (lower.contains('wi-fi') || lower.contains('wifi') || lower.contains('internet')) {
-      final s1 = pickLang(lang, en: 'Tap on Network & internet', ta: 'Network & internet-ஐத் தட்டவும்', hi: 'Network & internet पर दबाएँ');
-      final s2 = pickLang(lang, en: 'Tap on Internet', ta: 'Internet-ஐத் தட்டவும்', hi: 'Internet पर दबाएँ');
-      final s3 = pickLang(lang, en: 'Turn on the Wi-Fi switch', ta: 'Wi-Fi சுவிட்சை இயக்கவும்', hi: 'वाई-फ़ाई स्विच चालू करें');
+    if (lower.contains('wi-fi') ||
+        lower.contains('wifi') ||
+        lower.contains('internet')) {
+      final s1 = pickLang(lang,
+          en: 'Tap on Network & internet',
+          ta: 'Network & internet-ஐத் தட்டவும்',
+          hi: 'Network & internet पर दबाएँ');
+      final s2 = pickLang(lang,
+          en: 'Tap on Internet',
+          ta: 'Internet-ஐத் தட்டவும்',
+          hi: 'Internet पर दबाएँ');
+      final s3 = pickLang(lang,
+          en: 'Turn on the Wi-Fi switch',
+          ta: 'Wi-Fi சுவிட்சை இயக்கவும்',
+          hi: 'वाई-फ़ाई स्विच चालू करें');
       return GuidancePlan(
         replyText: pickLang(
           lang,
@@ -459,17 +490,37 @@ class SaarthiBackendApi {
         ),
         appPackage: 'com.android.settings',
         launchTargetOnStart: true,
-        completionText: pickLang(lang, en: 'Done! Wi-Fi settings ready', ta: 'முடிந்தது! Wi-Fi அமைப்பு தயார்', hi: 'हो गया! वाई-फ़ाई सेटिंग तैयार है'),
+        completionText: pickLang(lang,
+            en: 'Done! Wi-Fi settings ready',
+            ta: 'முடிந்தது! Wi-Fi அமைப்பு தயார்',
+            hi: 'हो गया! वाई-फ़ाई सेटिंग तैयार है'),
         steps: [
-          GuidanceStepItem(caption: s1, speechText: s1, labels: const ['Network & internet', 'Connections', 'Wi-Fi']),
-          GuidanceStepItem(caption: s2, speechText: s2, labels: const ['Internet', 'Wi-Fi']),
-          GuidanceStepItem(caption: s3, speechText: s3, labels: const ['Wi-Fi', 'Use Wi-Fi'], roles: const ['switch', 'text']),
+          GuidanceStepItem(
+              caption: s1,
+              speechText: s1,
+              labels: const ['Network & internet', 'Connections', 'Wi-Fi']),
+          GuidanceStepItem(
+              caption: s2, speechText: s2, labels: const ['Internet', 'Wi-Fi']),
+          GuidanceStepItem(
+              caption: s3,
+              speechText: s3,
+              labels: const ['Wi-Fi', 'Use Wi-Fi'],
+              roles: const ['switch', 'text']),
         ],
       );
     }
-    final d1 = pickLang(lang, en: 'Tap on Display', ta: 'Display-ஐத் தட்டவும்', hi: 'Display पर दबाएँ');
-    final d2 = pickLang(lang, en: 'Tap on Display size and text', ta: 'Display size and text-ஐத் தட்டவும்', hi: 'Display size and text पर दबाएँ');
-    final d3 = pickLang(lang, en: 'Tap on Font size', ta: 'Font size-ஐத் தட்டவும்', hi: 'Font size पर दबाएँ');
+    final d1 = pickLang(lang,
+        en: 'Tap on Display',
+        ta: 'Display-ஐத் தட்டவும்',
+        hi: 'Display पर दबाएँ');
+    final d2 = pickLang(lang,
+        en: 'Tap on Display size and text',
+        ta: 'Display size and text-ஐத் தட்டவும்',
+        hi: 'Display size and text पर दबाएँ');
+    final d3 = pickLang(lang,
+        en: 'Tap on Font size',
+        ta: 'Font size-ஐத் தட்டவும்',
+        hi: 'Font size पर दबाएँ');
     return GuidancePlan(
       replyText: pickLang(
         lang,
@@ -479,11 +530,22 @@ class SaarthiBackendApi {
       ),
       appPackage: 'com.android.settings',
       launchTargetOnStart: true,
-      completionText: pickLang(lang, en: 'Done! Text size updated', ta: 'முடிந்தது! எழுத்து அளவு மாற்றப்பட்டது', hi: 'हो गया! टेक्स्ट का आकार बदल गया'),
+      completionText: pickLang(lang,
+          en: 'Done! Text size updated',
+          ta: 'முடிந்தது! எழுத்து அளவு மாற்றப்பட்டது',
+          hi: 'हो गया! टेक्स्ट का आकार बदल गया'),
       steps: [
-        GuidanceStepItem(caption: d1, speechText: d1, labels: const ['Display', 'Display & touch']),
-        GuidanceStepItem(caption: d2, speechText: d2, labels: const ['Display size and text', 'Font size', 'Font size and style']),
-        GuidanceStepItem(caption: d3, speechText: d3, labels: const ['Font size']),
+        GuidanceStepItem(
+            caption: d1,
+            speechText: d1,
+            labels: const ['Display', 'Display & touch']),
+        GuidanceStepItem(caption: d2, speechText: d2, labels: const [
+          'Display size and text',
+          'Font size',
+          'Font size and style'
+        ]),
+        GuidanceStepItem(
+            caption: d3, speechText: d3, labels: const ['Font size']),
       ],
     );
   }

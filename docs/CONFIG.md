@@ -18,8 +18,14 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 | `JWT_EXPIRE_DAYS` | `30` | No | Device JWT lifetime in days. |
 | `WISPR_BASE_URL` | `https://platform-api.wisprflow.ai` | No | Wispr Flow API base URL for `/v1/token/generate` and `/v1/token/revoke`. |
 | `WISPR_TOKEN_DURATION_SECONDS` | `900` | No | Lifetime (seconds) of minted short-lived Wispr client tokens. |
+| `WISPR_SILENCE_COMMIT_MS` | `800` | No | Silence duration (ms) before client auto-commits Wispr utterance. |
 | `WISPR_DAILY_MINT_CAP` | `60` | No | Per-install daily limit on Wispr token mints. |
 | `WISPR_DAILY_AUDIO_SECONDS_CAP` | `1200` | No | Per-install daily voice audio cap in seconds (20 minutes). |
+| `TTS_PROVIDER` | `google_cloud` | No | Cloud neural TTS backend (`google_cloud` or swappable provider). |
+| `TTS_CDN_BASE_URL` | `http://localhost:8000/v1/voice/tts` | No | CDN / object-storage base URL serving cached `<sha256>.mp3` TTS audio. |
+| `TTS_CACHE_DIR` | `.tts_cache` | No | Local/object cache directory for synthesized TTS audio files. |
+| `TTS_VOICE_EN` / `TA` / `HI` | `en-IN-Neural2-A` / `ta-IN-Neural2-A` / `hi-IN-Neural2-A` | No | Neural voice IDs per language. |
+| `TTS_SPEECH_RATE` | `0.85` | No | Elderly-friendly slower speech rate (`0.5`–`1.5`). |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | No | Gemini model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `labeller.py`). *(Note: audit recommended updating against current Google model docs in later LLM phases.)* |
 | `GEMINI_TEMPERATURE` | `0.1` | No | Sampling temperature for structured JSON Gemini calls. |
 | `GEMINI_PLAN_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) for planning / labelling calls. |

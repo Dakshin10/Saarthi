@@ -20,9 +20,18 @@ class Settings(BaseSettings):
     # Wispr settings
     wispr_base_url: str = "https://platform-api.wisprflow.ai"
     wispr_token_duration_seconds: int = 900
+    wispr_silence_commit_ms: int = 800
     # Rate limits
     wispr_daily_mint_cap: int = 60
     wispr_daily_audio_seconds_cap: int = 1200  # 20 min
+    # Neural TTS & CDN cache
+    tts_provider: str = "google_cloud"
+    tts_cdn_base_url: str = "http://localhost:8000/v1/voice/tts"
+    tts_cache_dir: str = ".tts_cache"
+    tts_voice_en: str = "en-IN-Neural2-A"
+    tts_voice_ta: str = "ta-IN-Neural2-A"
+    tts_voice_hi: str = "hi-IN-Neural2-A"
+    tts_speech_rate: float = 0.85
     # Gemini model & embeddings
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_temperature: float = 0.1

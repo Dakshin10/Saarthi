@@ -3,6 +3,7 @@ package ai.saarthi.bridge
 import ai.saarthi.accessibility.SaarthiAccessibilityService
 import ai.saarthi.overlay.FloatingOverlayService
 import ai.saarthi.session.SessionCoordinator
+import ai.saarthi.voice.OfflinePromptPlayer
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -121,6 +122,26 @@ class SaarthiHostApiImpl(
                 "launchPackage" -> {
                     val pkg = call.argument<String>("package")
                     result.success(if (!pkg.isNullOrBlank()) launchPackage(pkg) else false)
+                }
+                "isOnline" -> {
+                    result.success(OfflinePromptPlayer.isOnline(context))
+                }
+                "playOfflineVoicePrompt" -> {
+                    val lang = call.argument<String>("language") ?: "en"
+                    OfflinePromptPlayer.playOfflineClip(context, lang)
+                    result.success(true)
+                }
+                "startVoiceInput" -> {
+                    val lang = call.argument<String>("language") ?: "en"
+                    if (!OfflinePromptPlayer.isOnline(context)) {
+                        OfflinePromptPlayer.playOfflineClip(context, lang)
+                        result.success(mapOf("online" to false, "error" to "OFFLINE"))
+                    } else {
+                        result.success(mapOf("online" to true))
+                    }
+                }
+                "stopVoiceInput" -> {
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }

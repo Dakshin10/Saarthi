@@ -99,4 +99,59 @@ void main() {
     expect(steps.length, 6);
     expect((steps[4] as Map)['labels'], contains('Wallpaper'));
   });
+
+  testWidgets('Offline voice check shows message, plays clip, and renders tappable offline cards', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(
+          startListening: true,
+          connectivityChecker: () async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(capturedCall?.method, 'playOfflineVoicePrompt');
+    expect(find.byKey(const Key('offline_banner')), findsOneWidget);
+    expect(find.textContaining('I need internet for this'), findsOneWidget);
+    expect(find.byKey(const Key('offline_plan_card_0')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('offline_plan_card_4')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const Key('offline_plan_card_4')), findsOneWidget);
+
+    // Scroll back and tap first offline card to load its plan with Start Guidance
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('offline_plan_card_0')),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('offline_plan_card_0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Start Guidance'), findsOneWidget);
+  });
+
+  testWidgets('Online listening shows visible Done tap target and stops voice input', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(
+          startListening: true,
+          connectivityChecker: () async => true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final doneBtn = find.byKey(const Key('voice_done_button'));
+    expect(doneBtn, findsOneWidget);
+    await tester.tap(doneBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedCall?.method, 'stopVoiceInput');
+    expect(doneBtn, findsNothing);
+  });
 }

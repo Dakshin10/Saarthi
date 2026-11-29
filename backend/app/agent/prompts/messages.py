@@ -182,6 +182,78 @@ MESSAGE_CATALOGUE: dict[str, dict[str, dict[str, str]]] = {
             "caption": "त्वरित गाइड मोड चालू है।",
         },
     },
+    "stop": {
+        "ta_mixed": {
+            "speech": "Sari, nirutharen. Udhavi venumna mic-a thodunga.",
+            "caption": "Stopped. Tap mic when you need help.",
+        },
+        "ta": {
+            "speech": "சரி, நிறுத்துகிறேன். உதவிக்கு மைக்கை தொடவும்.",
+            "caption": "நிறுத்தப்பட்டது. மைக்கை தொடவும்.",
+        },
+        "en": {
+            "speech": "Okay, stopping now. Tap the mic anytime.",
+            "caption": "Stopped. Tap the mic anytime.",
+        },
+        "hi": {
+            "speech": "ठीक है, रुकते हैं। मदद के लिए माइक दबाएँ।",
+            "caption": "रुक गया। माइक दबाएँ।",
+        },
+    },
+    "repeat_fallback": {
+        "ta_mixed": {
+            "speech": "Enna udhavi venum? Thirumba sollunga.",
+            "caption": "Please say that again.",
+        },
+        "ta": {
+            "speech": "என்ன உதவி வேண்டும்? மீண்டும் சொல்லவும்.",
+            "caption": "மீண்டும் சொல்லவும்.",
+        },
+        "en": {
+            "speech": "What would you like help with? Please say again.",
+            "caption": "Please say that again.",
+        },
+        "hi": {
+            "speech": "आपको क्या मदद चाहिए? कृपया फिर से बोलें।",
+            "caption": "कृपया फिर से बोलें।",
+        },
+    },
+    "yes_ack": {
+        "ta_mixed": {
+            "speech": "Sari! Aduthu enna seiyanum sollunga.",
+            "caption": "Okay! Tell me what you want to do.",
+        },
+        "ta": {
+            "speech": "சரி! அடுத்து என்ன செய்ய வேண்டும்?",
+            "caption": "சரி! அடுத்து என்ன செய்ய வேண்டும்?",
+        },
+        "en": {
+            "speech": "Okay! Tell me what you would like to do.",
+            "caption": "Okay! How can I help?",
+        },
+        "hi": {
+            "speech": "ठीक है! बताइए आपको क्या करना है।",
+            "caption": "ठीक है! क्या मदद चाहिए?",
+        },
+    },
+    "no_ack": {
+        "ta_mixed": {
+            "speech": "Sari, vera enna udhavi venum?",
+            "caption": "Okay, what else can I help with?",
+        },
+        "ta": {
+            "speech": "சரி, வேறு என்ன உதவி வேண்டும்?",
+            "caption": "வேறு என்ன உதவி வேண்டும்?",
+        },
+        "en": {
+            "speech": "Okay, what else can I help you with?",
+            "caption": "Okay, what else can I help with?",
+        },
+        "hi": {
+            "speech": "ठीक है, आपको और क्या मदद चाहिए?",
+            "caption": "और क्या मदद चाहिए?",
+        },
+    },
 }
 
 

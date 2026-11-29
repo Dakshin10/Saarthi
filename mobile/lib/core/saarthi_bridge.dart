@@ -86,4 +86,28 @@ class SaarthiBridge {
       await _channel.invokeMethod<void>('openBatteryOptimizationSettings');
     } catch (_) {}
   }
+
+  static Future<bool> isOnline() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('isOnline');
+      return ok ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> playOfflineVoicePrompt(AppLanguage language) async {
+    try {
+      await _channel.invokeMethod<bool>(
+        'playOfflineVoicePrompt',
+        {'language': language.code},
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> stopVoiceInput() async {
+    try {
+      await _channel.invokeMethod<bool>('stopVoiceInput');
+    } catch (_) {}
+  }
 }
