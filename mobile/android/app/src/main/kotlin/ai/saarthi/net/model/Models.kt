@@ -408,3 +408,206 @@ data class NavDestinationDto(
         put("needs_review", needsReview)
     }
 }
+
+data class ScreenDiffDto(
+    val baseSnapshotId: String,
+    val snapshotId: String,
+    val packageName: String,
+    val screenSignature: String? = null,
+    val keyboardVisible: Boolean = false,
+    val sensitive: Boolean = false,
+    val truncated: Boolean = false,
+    val added: List<ElementDto> = emptyList(),
+    val updated: List<ElementDto> = emptyList(),
+    val removedIds: List<String> = emptyList(),
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("base_snapshot_id", baseSnapshotId)
+        put("snapshot_id", snapshotId)
+        put("package", packageName)
+        put("screen_signature", screenSignature ?: JSONObject.NULL)
+        put("keyboard_visible", keyboardVisible)
+        put("sensitive", sensitive)
+        put("truncated", truncated)
+        put("added", JSONArray(added.map { it.toJson() }))
+        put("updated", JSONArray(updated.map { it.toJson() }))
+        put("removed_ids", JSONArray(removedIds))
+    }
+}
+
+sealed class StreamMessageDto {
+    abstract val type: String
+    abstract val seq: Int
+
+    data class Utterance(
+        override val seq: Int,
+        val text: String,
+        val detectedLanguage: String? = null,
+        val sttProvider: String? = null,
+        val sttLatencyMs: Int? = null,
+        val audioSeconds: Double = 0.0,
+        val screen: ScreenSnapshotDto? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "utterance"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("text", text)
+            put("detected_language", detectedLanguage ?: JSONObject.NULL)
+            put("stt_provider", sttProvider ?: JSONObject.NULL)
+            put("stt_latency_ms", sttLatencyMs ?: JSONObject.NULL)
+            put("audio_seconds", audioSeconds)
+            put("screen", screen?.toJson() ?: JSONObject.NULL)
+        }
+    }
+
+    data class ScreenSnapshotMsg(
+        override val seq: Int,
+        val screen: ScreenSnapshotDto,
+        val stepId: String? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "screen_snapshot"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("screen", screen.toJson())
+            put("step_id", stepId ?: JSONObject.NULL)
+        }
+    }
+
+    data class ScreenDiffMsg(
+        override val seq: Int,
+        val diff: ScreenDiffDto,
+        val stepId: String? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "screen_diff"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("diff", diff.toJson())
+            put("step_id", stepId ?: JSONObject.NULL)
+        }
+    }
+
+    data class TapObserved(
+        override val seq: Int,
+        val stepId: String? = null,
+        val elementId: String? = null,
+        val screenSignature: String? = null,
+        val snapshotId: String? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "tap_observed"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("step_id", stepId ?: JSONObject.NULL)
+            put("element_id", elementId ?: JSONObject.NULL)
+            put("screen_signature", screenSignature ?: JSONObject.NULL)
+            put("snapshot_id", snapshotId ?: JSONObject.NULL)
+        }
+    }
+
+    data class StepDirective(
+        override val seq: Int,
+        val directive: DirectiveDto,
+    ) : StreamMessageDto() {
+        override val type: String = "step_directive"
+    }
+
+    data class PlanMsg(
+        override val seq: Int,
+        val planJson: JSONObject,
+        val directive: DirectiveDto? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "plan"
+    }
+
+    data class Speak(
+        override val seq: Int,
+        val speechText: String,
+        val captionText: String,
+        val chips: List<String> = emptyList(),
+    ) : StreamMessageDto() {
+        override val type: String = "speak"
+    }
+
+    data class Halt(
+        override val seq: Int,
+        val reason: String,
+        val speechText: String,
+        val captionText: String,
+    ) : StreamMessageDto() {
+        override val type: String = "halt"
+    }
+
+    data class Ack(
+        override val seq: Int,
+        val ackSeq: Int,
+        val resumed: Boolean = false,
+        val sessionId: String? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "ack"
+    }
+
+    data class Error(
+        override val seq: Int,
+        val code: String,
+        val message: String,
+        val retryable: Boolean = false,
+    ) : StreamMessageDto() {
+        override val type: String = "error"
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): StreamMessageDto {
+            val seq = obj.optInt("seq", 0)
+            return when (obj.getString("type")) {
+                "step_directive" -> StepDirective(
+                    seq = seq,
+                    directive = DirectiveDto.fromJson(obj.getJSONObject("directive")),
+                )
+                "plan" -> PlanMsg(
+                    seq = seq,
+                    planJson = obj.getJSONObject("plan"),
+                    directive = obj.optJSONObject("directive")?.let { DirectiveDto.fromJson(it) },
+                )
+                "speak" -> {
+                    val chipsArr = obj.optJSONArray("chips")
+                    val chips = if (chipsArr != null) {
+                        (0 until chipsArr.length()).map { chipsArr.getString(it) }
+                    } else emptyList()
+                    Speak(
+                        seq = seq,
+                        speechText = obj.getString("speech_text"),
+                        captionText = obj.getString("caption_text"),
+                        chips = chips,
+                    )
+                }
+                "halt" -> Halt(
+                    seq = seq,
+                    reason = obj.getString("reason"),
+                    speechText = obj.getString("speech_text"),
+                    captionText = obj.getString("caption_text"),
+                )
+                "ack" -> Ack(
+                    seq = seq,
+                    ackSeq = obj.optInt("ack_seq", 0),
+                    resumed = obj.optBoolean("resumed", false),
+                    sessionId = obj.optString("session_id").ifBlank { null },
+                )
+                "error" -> Error(
+                    seq = seq,
+                    code = obj.optString("code", "UNKNOWN"),
+                    message = obj.optString("message", ""),
+                    retryable = obj.optBoolean("retryable", false),
+                )
+                else -> Error(
+                    seq = seq,
+                    code = "UNSUPPORTED_MESSAGE",
+                    message = "Unknown stream message type",
+                    retryable = false,
+                )
+            }
+        }
+    }
+}

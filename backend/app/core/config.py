@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     embedding_dim: int = 768
     embedding_version: str = "1"
     embedding_timeout_seconds: float = 5.0
+    # Redis & Session State
+    redis_url: str = "redis://localhost:6379/0"
+    session_state_ttl_seconds: int = 3600
+    # OpenTelemetry
+    otel_enabled: bool = True
+    otel_service_name: str = "saarthi-backend"
+    otel_exporter_otlp_endpoint: str | None = None
     # Misc
     app_env: str = "development"
     log_level: str = "INFO"

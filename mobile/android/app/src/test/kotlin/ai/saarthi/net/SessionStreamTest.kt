@@ -1,0 +1,107 @@
+package ai.saarthi.net
+
+import ai.saarthi.net.model.StreamMessageDto
+import ai.saarthi.screen.RedactedElement
+import ai.saarthi.screen.RedactedSnapshot
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionStreamTest {
+
+    private fun sampleSnap(
+        id: String,
+        pkg: String = "com.whatsapp",
+        sig: String = "sig_chats",
+        label: String = "Font size",
+    ): RedactedSnapshot = RedactedSnapshot(
+        snapshotId = id,
+        packageName = pkg,
+        windowClass = "com.whatsapp.SettingsChats",
+        elements = listOf(
+            RedactedElement(
+                id = "e0",
+                text = label,
+                contentDesc = null,
+                viewId = "com.whatsapp:id/font_size",
+                role = "link_or_row",
+                boundsNorm = listOf(0.05f, 0.30f, 0.95f, 0.38f),
+                region = "middle_center",
+                clickable = true,
+                visible = true,
+            ),
+        ),
+        truncated = false,
+        imeVisible = false,
+        uiLocaleGuess = "en",
+        signature = sig,
+    )
+
+    @Test
+    fun diff_builder_returns_null_on_screen_change_and_diff_on_content_update() {
+        val s1 = sampleSnap("snap_1", sig = "sig_chats", label = "Font size")
+        assertNull(ScreenDiffBuilder.computeDiffOrNull(null, s1))
+
+        // Screen signature changed -> must send full screen_snapshot (diff = null)
+        val sOther = sampleSnap("snap_2", sig = "sig_dialog", label = "Large")
+        assertNull(ScreenDiffBuilder.computeDiffOrNull(s1, sOther))
+
+        // Same package + signature, element text updated -> compact diff
+        val sUpdated = sampleSnap("snap_3", sig = "sig_chats", label = "Font size (Large)")
+        val diff = ScreenDiffBuilder.computeDiffOrNull(s1, sUpdated)
+        assertNotNull(diff)
+        assertEquals("snap_1", diff!!.baseSnapshotId)
+        assertEquals("snap_3", diff.snapshotId)
+        assertEquals(0, diff.added.size)
+        assertEquals(1, diff.updated.size)
+        assertEquals("Font size (Large)", diff.updated[0].text)
+        assertTrue(diff.removedIds.isEmpty())
+    }
+
+    @Test
+    fun stream_client_exponential_backoff_and_resume_url() {
+        assertEquals(500L, SessionStreamClient.computeBackoffMs(0))
+        assertEquals(1000L, SessionStreamClient.computeBackoffMs(1))
+        assertEquals(2000L, SessionStreamClient.computeBackoffMs(2))
+        assertEquals(15_000L, SessionStreamClient.computeBackoffMs(10))
+
+        val wsUrl = SessionStreamClient.buildStreamUrl(
+            baseUrl = "https://saarthi-mumbai.example.run.app/",
+            sessionId = "sess_abc123",
+            resume = true,
+            lastAckSeq = 7,
+        )
+        assertEquals(
+            "wss://saarthi-mumbai.example.run.app/v1/sessions/sess_abc123/stream?resume=true&last_ack_seq=7",
+            wsUrl,
+        )
+    }
+
+    @Test
+    fun stream_message_dto_parses_ack_halt_speak_and_error() {
+        val ack = StreamMessageDto.fromJson(
+            JSONObject("""{"type":"ack","seq":2,"ack_seq":2,"resumed":true,"session_id":"sess_1"}""")
+        ) as StreamMessageDto.Ack
+        assertTrue(ack.resumed)
+        assertEquals(2, ack.ackSeq)
+
+        val halt = StreamMessageDto.fromJson(
+            JSONObject("""{"type":"halt","seq":3,"reason":"upi_app","speech_text":"Stop","caption_text":"Sensitive screen"}""")
+        ) as StreamMessageDto.Halt
+        assertEquals("upi_app", halt.reason)
+
+        val speak = StreamMessageDto.fromJson(
+            JSONObject("""{"type":"speak","seq":4,"speech_text":"Done","caption_text":"Done","chips":["OK"]}""")
+        ) as StreamMessageDto.Speak
+        assertEquals(listOf("OK"), speak.chips)
+
+        val err = StreamMessageDto.fromJson(
+            JSONObject("""{"type":"error","seq":5,"code":"SNAPSHOT_RESYNC_REQUIRED","message":"resync","retryable":true}""")
+        ) as StreamMessageDto.Error
+        assertTrue(err.retryable)
+        assertEquals("SNAPSHOT_RESYNC_REQUIRED", err.code)
+    }
+}

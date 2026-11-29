@@ -14,6 +14,7 @@ from app.api.v1 import devices, health, preferences, sessions, voice
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.logging import configure_logging
+from app.core.tracing import configure_tracing
 from app.db.database import init_db
 
 
@@ -21,6 +22,7 @@ from app.db.database import init_db
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings = get_settings()
     configure_logging(settings.log_level)
+    configure_tracing()
     await init_db()
     yield
 

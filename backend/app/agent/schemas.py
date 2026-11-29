@@ -563,3 +563,134 @@ class NavDestination(BaseModel):
     sensitive: bool = False
     source: NavSource = NavSource.recipe
     needs_review: bool = False
+
+
+class ScreenDiff(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_snapshot_id: str = Field(min_length=1)
+    snapshot_id: str = Field(min_length=1)
+    package: str = Field(min_length=1)
+    screen_signature: str | None = None
+    keyboard_visible: bool = False
+    sensitive: bool = False
+    truncated: bool = False
+    added: list[Element] = Field(default_factory=list)
+    updated: list[Element] = Field(default_factory=list)
+    removed_ids: list[str] = Field(default_factory=list)
+
+
+class StreamUtteranceMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["utterance"] = "utterance"
+    seq: int = Field(ge=1)
+    text: str
+    detected_language: str | None = None
+    stt_provider: str | None = None
+    stt_latency_ms: int | None = None
+    audio_seconds: float = 0.0
+    screen: ScreenSnapshot | None = None
+
+
+class StreamScreenSnapshotMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["screen_snapshot"] = "screen_snapshot"
+    seq: int = Field(ge=1)
+    screen: ScreenSnapshot
+    step_id: str | None = None
+
+
+class StreamScreenDiffMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["screen_diff"] = "screen_diff"
+    seq: int = Field(ge=1)
+    diff: ScreenDiff
+    step_id: str | None = None
+
+
+class StreamTapObservedMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["tap_observed"] = "tap_observed"
+    seq: int = Field(ge=1)
+    step_id: str | None = None
+    element_id: str | None = None
+    screen_signature: str | None = None
+    snapshot_id: str | None = None
+
+
+class StreamStepDirectiveMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["step_directive"] = "step_directive"
+    seq: int = Field(ge=0)
+    directive: Directive
+
+
+class StreamPlanMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["plan"] = "plan"
+    seq: int = Field(ge=0)
+    plan: Plan
+    directive: Directive | None = None
+
+
+class StreamSpeakMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["speak"] = "speak"
+    seq: int = Field(ge=0)
+    speech_text: str
+    caption_text: str
+    chips: list[str] = Field(default_factory=list)
+
+
+class StreamHaltMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["halt"] = "halt"
+    seq: int = Field(ge=0)
+    reason: str
+    speech_text: str
+    caption_text: str
+
+
+class StreamAckMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ack"] = "ack"
+    seq: int = Field(ge=0)
+    ack_seq: int = Field(ge=0)
+    resumed: bool = False
+    session_id: str | None = None
+
+
+class StreamErrorMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["error"] = "error"
+    seq: int = Field(ge=0)
+    code: str
+    message: str
+    retryable: bool = False
+
+
+StreamClientMessage = (
+    StreamUtteranceMsg
+    | StreamScreenSnapshotMsg
+    | StreamScreenDiffMsg
+    | StreamTapObservedMsg
+)
+
+StreamServerMessage = (
+    StreamStepDirectiveMsg
+    | StreamPlanMsg
+    | StreamSpeakMsg
+    | StreamHaltMsg
+    | StreamAckMsg
+    | StreamErrorMsg
+)

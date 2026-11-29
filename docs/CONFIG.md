@@ -28,6 +28,11 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 | `EMBEDDING_DIM` | `768` | No | Embedding vector output dimensionality (`output_dimensionality`, pgvector `VECTOR(dim)`). |
 | `EMBEDDING_VERSION` | `1` | No | Logical embedding schema/corpus version recorded in `nav_destinations.embedding_version` for idempotent re-embedding. |
 | `EMBEDDING_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) per embedding / batch-embedding API call. |
+| `REDIS_URL` | `redis://localhost:6379/0` | No | Redis DSN for `SessionState` persistence across restarts and reconnects (falls back to in-memory TTL store in `test` env). |
+| `SESSION_STATE_TTL_SECONDS` | `3600` | No | TTL (seconds) for Redis-backed `SessionState` entries, refreshed on every session turn. |
+| `OTEL_ENABLED` | `true` | No | Enables OpenTelemetry tracing on session and WebSocket stream paths (no screen text or transcripts in spans). |
+| `OTEL_SERVICE_NAME` | `saarthi-backend` | No | Service name attached to OpenTelemetry spans. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `None` | No | Optional OTLP HTTP/gRPC endpoint for exporting OpenTelemetry spans in staging/production. |
 | `APP_ENV` | `development` | No | Runtime mode (`development`, `test`, `production`). Controls `/docs` exposure, health external probes, and SQLite test fallback. |
 | `LOG_LEVEL` | `INFO` | No | Python / structlog log verbosity. |
 

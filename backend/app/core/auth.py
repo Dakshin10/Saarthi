@@ -56,3 +56,39 @@ async def get_current_install_id(
     if result.scalar_one_or_none() is None:
         raise token_expired("Install not active")
     return install_id
+
+
+async def verify_ws_install_id(
+    authorization: str | None,
+    token: str | None,
+    db: AsyncSession,
+) -> str | None:
+    """Authenticate a WebSocket connection from Bearer header or query token."""
+    raw_token: str | None = None
+    if authorization and authorization.startswith("Bearer "):
+        raw_token = authorization.removeprefix("Bearer ").strip()
+    elif token:
+        raw_token = token.strip()
+    if not raw_token:
+        return None
+
+    settings = get_settings()
+    try:
+        payload = jwt.decode(
+            raw_token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+        )
+        install_id = payload.get("sub")
+        if not isinstance(install_id, str) or not install_id:
+            return None
+    except JWTError:
+        return None
+
+    result = await db.execute(
+        select(Install.install_id).where(
+            Install.install_id == install_id,
+            Install.status == "active",
+        )
+    )
+    return install_id if result.scalar_one_or_none() is not None else None

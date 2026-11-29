@@ -59,3 +59,28 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
   - `call_gemini_structured` in `gemini.py` still uses `google.generativeai` until structured LLM prompt/vision upgrades in later phases (causes 1 deprecation warning in `test_intent.py`).
   - `gemini-3.5-flash-lite` default remains until LLM agent/planner phases verify and upgrade the generative model ID.
 
+---
+
+## Phase 2 — Cloud transport and session state
+- **Date:** 2026-11-29
+- **Summary:**
+  - Defined `ScreenDiff` and all 10 WebSocket stream message types (`utterance`, `screen_snapshot`, `screen_diff`, `tap_observed`, `step_directive`, `plan`, `speak`, `halt`, `ack`, `error`) in [docs/schemas/SessionStream.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/SessionStream.json), updated [scripts/gen_models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/gen_models.py), and regenerated Pydantic v2 (`schemas.py`) and Kotlin (`Models.kt`) models.
+  - Added persistent WebSocket stream endpoint `GET /v1/sessions/{session_id}/stream` in [backend/app/api/v1/sessions.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/sessions.py) with Bearer/token auth (`verify_ws_install_id`), sequence deduplication, `screen_diff` reconstruction + `SNAPSHOT_RESYNC_REQUIRED` fallback, and full compatibility with existing REST endpoints.
+  - Added Redis-backed `SessionStateStore` with sliding TTL (`REDIS_URL`, `SESSION_STATE_TTL_SECONDS`) and in-memory TTL fallback for tests in [backend/app/agent/session_store.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/session_store.py) so sessions survive server restarts and reconnects.
+  - Added Android `ScreenDiffBuilder` and `SessionStreamClient` ([mobile/android/app/src/main/kotlin/ai/saarthi/net/SessionStreamClient.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/net/SessionStreamClient.kt)) sending full `RedactedSnapshot` on screen changes, compact `screen_diff` on content updates, and exponential-backoff WebSocket resume by `session_id`.
+  - Added PII-safe OpenTelemetry tracing (`OTEL_ENABLED`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`) in [backend/app/core/tracing.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/core/tracing.py) with strict attribute allowlisting (zero transcripts or screen text in spans).
+  - Added India-region (`asia-south1`, Mumbai) deployment config in [backend/Dockerfile](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/Dockerfile), [.env.prod.example](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/.env.prod.example), and [docs/DEPLOY.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/DEPLOY.md), and updated [docs/CONFIG.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/CONFIG.md).
+- **Files touched:**
+  - `docs/schemas/SessionStream.json`, `scripts/gen_models.py`, `backend/app/agent/schemas.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/net/model/Models.kt`
+  - `backend/app/core/{config.py,auth.py,tracing.py}`, `backend/app/agent/session_store.py`, `backend/app/api/v1/sessions.py`, `backend/app/main.py`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/net/{ScreenDiffBuilder.kt,SessionStreamClient.kt}`
+  - `backend/Dockerfile`, `.env.example`, `.env.prod.example`, `backend/pyproject.toml`, `docs/{CONFIG.md,DEPLOY.md,PROGRESS.md}`
+  - `backend/tests/contract/test_schemas.py`, `backend/tests/api/test_ws_stream.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/net/SessionStreamTest.kt`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 53 files), `python -m pytest --tb=short -q` (70 passed, including full WhatsApp font-size WebSocket disconnect/resume & OTel span safety test)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (10 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (23 unit tests passed including 3 new `SessionStreamTest` tests, lint PASS)
+- **Open issues:**
+  - `SaarthiAccessibilityService` still keeps its REST recovery path until Plan-Ahead execution (Phase 5) wires `SessionStreamClient` into live guidance events.
+
+

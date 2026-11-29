@@ -5,8 +5,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,14 +27,29 @@ from app.agent.schemas import (
     ScreenSnapshot,
     SpeakDirective,
     StepSpec,
+    StreamAckMsg,
+    StreamClientMessage,
+    StreamErrorMsg,
+    StreamHaltMsg,
+    StreamPlanMsg,
+    StreamScreenDiffMsg,
+    StreamScreenSnapshotMsg,
+    StreamSpeakMsg,
+    StreamStepDirectiveMsg,
+    StreamTapObservedMsg,
+    StreamUtteranceMsg,
     TargetSpec,
+    TaskContext,
+    UtterancePayload,
 )
+from app.agent.session_store import apply_screen_diff, get_session_store
 from app.agent.state import SessionState
-from app.core.auth import get_current_install_id
+from app.core.auth import get_current_install_id, verify_ws_install_id
 from app.core.config import get_settings
 from app.core.errors import session_not_found, stale_event
 from app.core.logging import get_logger
 from app.core.ratelimit import record_voice_usage
+from app.core.tracing import session_span
 from app.db.database import get_db
 from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
 from app.db.models import Session as DbSession
@@ -177,16 +192,19 @@ async def _run_agent(
     cp_row: LangGraphCheckpoint | None,
     db: AsyncSession,
 ) -> EventResponse:
-    """Invoke the LangGraph agent and update the session checkpoint."""
+    """Invoke the LangGraph agent and update Redis SessionState (+ DB checkpoint)."""
     if _GRAPH is None:
         return _canned_response(event)
 
-    raw_cp = cp_row.checkpoint_json if cp_row else "{}"
-    state = (
-        SessionState.model_validate_json(raw_cp)
-        if raw_cp and raw_cp != "{}"
-        else SessionState(session_id=session_id, install_id=install_id)
-    )
+    store = get_session_store()
+    state = await store.get(session_id)
+    if state is None:
+        raw_cp = cp_row.checkpoint_json if cp_row else "{}"
+        state = (
+            SessionState.model_validate_json(raw_cp)
+            if raw_cp and raw_cp != "{}"
+            else SessionState(session_id=session_id, install_id=install_id)
+        )
     inst_res = await db.execute(
         select(Install).where(Install.install_id == install_id)
     )
@@ -227,6 +245,7 @@ async def _run_agent(
             ),
         )
     new_state = SessionState.model_validate(out_dict)
+    await store.save(session_id, new_state)
     if cp_row is not None:
         cp_row.checkpoint_json = new_state.model_dump_json()
 
@@ -285,6 +304,14 @@ async def create_session(
     prefs = _prefs_from_row(pref_row)
 
     await db.commit()
+    with session_span(
+        "session.create",
+        **{"session.id": session_id, "install.id": install_id, "transport": "http"},
+    ):
+        await get_session_store().save(
+            session_id,
+            SessionState(session_id=session_id, install_id=install_id, prefs=prefs),
+        )
     log.info("session_created", session_id=session_id, install_id=install_id)
     return CreateSessionResponse(session_id=session_id, prefs=prefs)
 
@@ -295,24 +322,29 @@ async def end_session(
     install_id: Annotated[str, Depends(get_current_install_id)],
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> EndSessionResponse:
-    res = await db.execute(
-        select(DbSession).where(
-            DbSession.session_id == session_id,
-            DbSession.install_id == install_id,
+    with session_span(
+        "session.end",
+        **{"session.id": session_id, "install.id": install_id, "transport": "http"},
+    ):
+        res = await db.execute(
+            select(DbSession).where(
+                DbSession.session_id == session_id,
+                DbSession.install_id == install_id,
+            )
         )
-    )
-    db_sess = res.scalar_one_or_none()
-    if db_sess is None:
-        raise session_not_found()
+        db_sess = res.scalar_one_or_none()
+        if db_sess is None:
+            raise session_not_found()
 
-    db_sess.ended_at = datetime.now(tz=UTC)
-    db_sess.outcome = db_sess.outcome or "completed"
-    await db.execute(
-        delete(LangGraphCheckpoint).where(LangGraphCheckpoint.session_id == session_id)
-    )
-    await db.commit()
-    log.info("session_ended", session_id=session_id)
-    return EndSessionResponse(ended=True, session_id=session_id)
+        db_sess.ended_at = datetime.now(tz=UTC)
+        db_sess.outcome = db_sess.outcome or "completed"
+        await db.execute(
+            delete(LangGraphCheckpoint).where(LangGraphCheckpoint.session_id == session_id)
+        )
+        await db.commit()
+        await get_session_store().delete(session_id)
+        log.info("session_ended", session_id=session_id)
+        return EndSessionResponse(ended=True, session_id=session_id)
 
 
 @router.post("/{session_id}/events", response_model=EventResponse)
@@ -341,16 +373,26 @@ async def handle_event(
         await record_voice_usage(db, install_id, body.utterance.audio_seconds)
 
     settings = get_settings()
-    if settings.gemini_api_key == "ci-placeholder":
-        response = _canned_response(body)
-    else:
-        cp_res = await db.execute(
-            select(LangGraphCheckpoint).where(
-                LangGraphCheckpoint.session_id == session_id
+    with session_span(
+        "session.event",
+        **{
+            "session.id": session_id,
+            "install.id": install_id,
+            "event.type": body.type,
+            "event.seq": body.event_seq,
+            "transport": "http",
+        },
+    ):
+        if settings.gemini_api_key == "ci-placeholder":
+            response = _canned_response(body)
+        else:
+            cp_res = await db.execute(
+                select(LangGraphCheckpoint).where(
+                    LangGraphCheckpoint.session_id == session_id
+                )
             )
-        )
-        cp_row = cp_res.scalar_one_or_none()
-        response = await _run_agent(session_id, install_id, body, cp_row, db)
+            cp_row = cp_res.scalar_one_or_none()
+            response = await _run_agent(session_id, install_id, body, cp_row, db)
 
     db_sess.last_event_seq = body.event_seq
     db_sess.last_response_json = response.model_dump_json()
@@ -406,12 +448,15 @@ async def recover_missing_target(
         )
     )
     cp_row = cp_res.scalar_one_or_none()
-    raw_cp = cp_row.checkpoint_json if cp_row else "{}"
-    state = (
-        SessionState.model_validate_json(raw_cp)
-        if raw_cp and raw_cp != "{}"
-        else SessionState(session_id=session_id, install_id=install_id)
-    )
+    store = get_session_store()
+    state = await store.get(session_id)
+    if state is None:
+        raw_cp = cp_row.checkpoint_json if cp_row else "{}"
+        state = (
+            SessionState.model_validate_json(raw_cp)
+            if raw_cp and raw_cp != "{}"
+            else SessionState(session_id=session_id, install_id=install_id)
+        )
     state.snapshot = body.screen.model_dump()
     state.directive = None
     state.failures_this_step += 1
@@ -436,6 +481,7 @@ async def recover_missing_target(
 
     updates = await recover_node(state)
     new_state = state.model_copy(update=updates)
+    await store.save(session_id, new_state)
     if cp_row is not None:
         cp_row.checkpoint_json = new_state.model_dump_json()
 
@@ -453,3 +499,256 @@ async def recover_missing_target(
 
     await db.commit()
     return EventResponse(event_seq=body.event_seq, directive=directive)
+
+
+def _directive_to_stream_payload(
+    seq: int, resp: EventResponse
+) -> dict[str, object]:
+    if resp.plan is not None:
+        return StreamPlanMsg(
+            seq=seq, plan=resp.plan, directive=resp.directive
+        ).model_dump()
+    d = resp.directive
+    if isinstance(d, HoldDirective):
+        return StreamHaltMsg(
+            seq=seq,
+            reason=d.reason,
+            speech_text=d.speech_text,
+            caption_text=d.caption_text,
+        ).model_dump()
+    if isinstance(d, SpeakDirective):
+        return StreamSpeakMsg(
+            seq=seq,
+            speech_text=d.speech_text,
+            caption_text=d.caption_text,
+        ).model_dump()
+    return StreamStepDirectiveMsg(seq=seq, directive=d).model_dump()
+
+
+async def _ensure_task_run(db: AsyncSession, session_id: str) -> TaskRun:
+    task_res = await db.execute(select(TaskRun).where(TaskRun.session_id == session_id))
+    task_run = task_res.scalar_one_or_none()
+    if task_run is None:
+        task_run = TaskRun(
+            task_id=f"task_{uuid.uuid4().hex[:12]}",
+            session_id=session_id,
+            outcome="in_progress",
+        )
+        db.add(task_run)
+        await db.flush()
+    return task_run
+
+
+@router.websocket("/{session_id}/stream")
+async def session_stream(
+    websocket: WebSocket,
+    session_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> None:
+    """Persistent bidirectional WebSocket stream for guided sessions."""
+    install_id = await verify_ws_install_id(
+        websocket.headers.get("authorization"),
+        websocket.query_params.get("token"),
+        db,
+    )
+    if install_id is None:
+        await websocket.close(code=4401)
+        return
+
+    res = await db.execute(
+        select(DbSession).where(
+            DbSession.session_id == session_id,
+            DbSession.install_id == install_id,
+        )
+    )
+    db_sess = res.scalar_one_or_none()
+    if db_sess is None:
+        await websocket.close(code=4404)
+        return
+
+    await websocket.accept()
+    store = get_session_store()
+    existing_state = await store.get(session_id)
+    resumed = existing_state is not None
+
+    with session_span(
+        "ws.session",
+        **{
+            "session.id": session_id,
+            "install.id": install_id,
+            "transport": "websocket",
+            "resumed": resumed,
+        },
+    ):
+        await websocket.send_json(
+            StreamAckMsg(
+                seq=0,
+                ack_seq=db_sess.last_event_seq,
+                resumed=resumed,
+                session_id=session_id,
+            ).model_dump()
+        )
+
+        adapter: TypeAdapter[StreamClientMessage] = TypeAdapter(StreamClientMessage)
+        settings = get_settings()
+
+        try:
+            while True:
+                raw = await websocket.receive_json()
+                try:
+                    msg = adapter.validate_python(raw)
+                except ValidationError:
+                    await websocket.send_json(
+                        StreamErrorMsg(
+                            seq=0,
+                            code="INVALID_EVENT",
+                            message="Invalid stream message payload",
+                            retryable=False,
+                        ).model_dump()
+                    )
+                    continue
+
+                if msg.seq <= db_sess.last_event_seq:
+                    await websocket.send_json(
+                        StreamAckMsg(
+                            seq=msg.seq,
+                            ack_seq=db_sess.last_event_seq,
+                            resumed=True,
+                            session_id=session_id,
+                        ).model_dump()
+                    )
+                    continue
+
+                with session_span(
+                    "ws.message",
+                    **{
+                        "session.id": session_id,
+                        "install.id": install_id,
+                        "event.type": msg.type,
+                        "event.seq": msg.seq,
+                        "transport": "websocket",
+                    },
+                ):
+                    if isinstance(msg, StreamTapObservedMsg):
+                        cur_state = await store.get(session_id)
+                        if cur_state is not None:
+                            cur_state.last_clicked_id = msg.element_id
+                            await store.save(session_id, cur_state)
+                        task_run = await _ensure_task_run(db, session_id)
+                        db.add(
+                            StepEvent(
+                                task_id=task_run.task_id,
+                                step_id=msg.step_id,
+                                kind="tap_observed",
+                                path="fast",
+                                latency_ms=0,
+                            )
+                        )
+                        db_sess.last_event_seq = msg.seq
+                        await db.commit()
+                        await websocket.send_json(
+                            StreamAckMsg(
+                                seq=msg.seq,
+                                ack_seq=msg.seq,
+                                session_id=session_id,
+                            ).model_dump()
+                        )
+                        continue
+
+                    event: Event
+                    if isinstance(msg, StreamUtteranceMsg):
+                        if msg.audio_seconds > 0:
+                            await record_voice_usage(db, install_id, msg.audio_seconds)
+                        event = Event(
+                            event_seq=msg.seq,
+                            type="UTTERANCE",
+                            utterance=UtterancePayload(
+                                text=msg.text,
+                                detected_language=msg.detected_language,
+                                stt_provider=msg.stt_provider,
+                                stt_latency_ms=msg.stt_latency_ms,
+                                audio_seconds=msg.audio_seconds,
+                            ),
+                            screen=msg.screen,
+                        )
+                    elif isinstance(msg, StreamScreenSnapshotMsg):
+                        event = Event(
+                            event_seq=msg.seq,
+                            type="SCREEN_CHANGED",
+                            screen=msg.screen,
+                            task_context=(
+                                TaskContext(current_step_id=msg.step_id)
+                                if msg.step_id
+                                else None
+                            ),
+                        )
+                    else:
+                        assert isinstance(msg, StreamScreenDiffMsg)
+                        cur_state = await store.get(session_id)
+                        rebuilt = apply_screen_diff(
+                            cur_state.snapshot if cur_state else None,
+                            msg.diff,
+                        )
+                        if rebuilt is None:
+                            await websocket.send_json(
+                                StreamErrorMsg(
+                                    seq=msg.seq,
+                                    code="SNAPSHOT_RESYNC_REQUIRED",
+                                    message="Full screen_snapshot required before diff",
+                                    retryable=True,
+                                ).model_dump()
+                            )
+                            continue
+                        event = Event(
+                            event_seq=msg.seq,
+                            type="SCREEN_CHANGED",
+                            screen=rebuilt,
+                            task_context=(
+                                TaskContext(current_step_id=msg.step_id)
+                                if msg.step_id
+                                else None
+                            ),
+                        )
+
+                    if settings.gemini_api_key == "ci-placeholder":
+                        resp = _canned_response(event)
+                    else:
+                        cp_res = await db.execute(
+                            select(LangGraphCheckpoint).where(
+                                LangGraphCheckpoint.session_id == session_id
+                            )
+                        )
+                        cp_row = cp_res.scalar_one_or_none()
+                        resp = await _run_agent(session_id, install_id, event, cp_row, db)
+
+                    db_sess.last_event_seq = msg.seq
+                    db_sess.last_response_json = resp.model_dump_json()
+                    task_run = await _ensure_task_run(db, session_id)
+                    db.add(
+                        StepEvent(
+                            task_id=task_run.task_id,
+                            step_id=event.task_context.current_step_id
+                            if event.task_context
+                            else None,
+                            kind=msg.type,
+                            path="slow",
+                            latency_ms=0,
+                        )
+                    )
+                    await db.commit()
+
+                    await websocket.send_json(
+                        StreamAckMsg(
+                            seq=msg.seq,
+                            ack_seq=msg.seq,
+                            session_id=session_id,
+                        ).model_dump()
+                    )
+                    await websocket.send_json(_directive_to_stream_payload(msg.seq, resp))
+                    log.info(
+                        "ws_event_processed",
+                        session_id=session_id,
+                        event_seq=msg.seq,
+                    )
+        except WebSocketDisconnect:
+            log.info("ws_session_disconnected", session_id=session_id)

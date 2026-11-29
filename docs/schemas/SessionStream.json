@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/SessionStream.json",
+  "title": "SessionStream",
+  "description": "WebSocket stream message contracts for /v1/sessions/{id}/stream",
+  "$defs": {
+    "ScreenDiff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base_snapshot_id", "snapshot_id", "package"],
+      "properties": {
+        "base_snapshot_id": { "type": "string", "minLength": 1 },
+        "snapshot_id": { "type": "string", "minLength": 1 },
+        "package": { "type": "string", "minLength": 1 },
+        "screen_signature": { "type": ["string", "null"] },
+        "keyboard_visible": { "type": "boolean", "default": false },
+        "sensitive": { "type": "boolean", "default": false },
+        "truncated": { "type": "boolean", "default": false },
+        "added": {
+          "type": "array",
+          "items": { "$ref": "Element.json" },
+          "default": []
+        },
+        "updated": {
+          "type": "array",
+          "items": { "$ref": "Element.json" },
+          "default": []
+        },
+        "removed_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "title": "StreamUtteranceMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "text"],
+      "properties": {
+        "type": { "const": "utterance" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "text": { "type": "string" },
+        "detected_language": { "type": ["string", "null"] },
+        "stt_provider": { "type": ["string", "null"] },
+        "stt_latency_ms": { "type": ["integer", "null"] },
+        "audio_seconds": { "type": "number", "default": 0.0 },
+        "screen": {
+          "oneOf": [{ "$ref": "ScreenSnapshot.json" }, { "type": "null" }]
+        }
+      }
+    },
+    {
+      "title": "StreamScreenSnapshotMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "screen"],
+      "properties": {
+        "type": { "const": "screen_snapshot" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "screen": { "$ref": "ScreenSnapshot.json" },
+        "step_id": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "StreamScreenDiffMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "diff"],
+      "properties": {
+        "type": { "const": "screen_diff" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "diff": { "$ref": "#/$defs/ScreenDiff" },
+        "step_id": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "StreamTapObservedMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq"],
+      "properties": {
+        "type": { "const": "tap_observed" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "step_id": { "type": ["string", "null"] },
+        "element_id": { "type": ["string", "null"] },
+        "screen_signature": { "type": ["string", "null"] },
+        "snapshot_id": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "StreamStepDirectiveMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "directive"],
+      "properties": {
+        "type": { "const": "step_directive" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "directive": { "$ref": "Directive.json" }
+      }
+    },
+    {
+      "title": "StreamPlanMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "plan"],
+      "properties": {
+        "type": { "const": "plan" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "plan": { "$ref": "Plan.json" },
+        "directive": {
+          "oneOf": [{ "$ref": "Directive.json" }, { "type": "null" }]
+        }
+      }
+    },
+    {
+      "title": "StreamSpeakMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "speak" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" },
+        "chips": { "type": "array", "items": { "type": "string" }, "default": [] }
+      }
+    },
+    {
+      "title": "StreamHaltMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "reason", "speech_text", "caption_text"],
+      "properties": {
+        "type": { "const": "halt" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "reason": { "type": "string" },
+        "speech_text": { "type": "string" },
+        "caption_text": { "type": "string" }
+      }
+    },
+    {
+      "title": "StreamAckMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "ack_seq"],
+      "properties": {
+        "type": { "const": "ack" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "ack_seq": { "type": "integer", "minimum": 0 },
+        "resumed": { "type": "boolean", "default": false },
+        "session_id": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "title": "StreamErrorMsg",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean", "default": false }
+      }
+    }
+  ]
+}
