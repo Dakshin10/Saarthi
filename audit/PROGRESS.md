@@ -20,3 +20,10 @@
 - Tests added: all recipe step labels are non-blocked; bare Accessibility is non-blocked while Accessibility services and Permission grants are blocked; real Tamil `font_size_v2.json` label resolves through the Unicode tokenizer.
 - Commands run: `cd backend && ruff check .` — passed. `cd backend && pytest tests/agent/test_agent_p8.py -q` — 9 passed (one pytest cache permission warning only). Android unit test remains unverified because `mobile/android/local.properties` and Flutter SDK are absent.
 - Leftovers: configure `flutter.sdk` in `mobile/android/local.properties` and run `./gradlew testDebugUnitTest` to verify the Tamil regression on the Kotlin runtime.
+
+## S1a — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/session/SessionCoordinator.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`, `audit/PORT_PLAN.md`.
+- Tests added: `sessionCoordinator_turnId_invalidates_stale_in_flight_work`, `sessionCoordinator_openApp_only_launches_user_named_package`, and updated `sessionCoordinator_enforces_transitions_stale_ids_and_g6_propose_action` to verify package authorization.
+- Commands run: `./gradlew.bat testDebugUnitTest --tests ai.saarthi.resolve.GuidanceAndOverlayTest` — did not complete within wait window (batch mode defers Gradle compile/test to after S3).
+- Leftovers: run `cd mobile/android && ./gradlew testDebugUnitTest --tests ai.saarthi.resolve.GuidanceAndOverlayTest` once `flutter.sdk` is configured in `local.properties`.

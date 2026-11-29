@@ -120,9 +120,10 @@ class GuidanceAndOverlayTest {
         val freshGuide = DirectiveDto.GuideStep("snap_10", "s1", 1, 2, "e0", "Tap", "Tap", 1)
         assertTrue(coord.acceptDirective(1, freshGuide))
 
-        // G6: PROPOSE_ACTION requires local YES and OPEN_APP
+        // G6: PROPOSE_ACTION requires local YES, OPEN_APP, and user-authorized package
         val openApp = DirectiveDto.ProposeAction("OPEN_APP", "com.whatsapp", "Open?", "Open WhatsApp?")
         assertFalse(coord.acceptDirective(2, openApp))
+        coord.authorizePackage("com.whatsapp")
         coord.onLocalYes()
         assertTrue(coord.acceptDirective(2, openApp))
 
@@ -355,5 +356,60 @@ class GuidanceAndOverlayTest {
                 assertTrue("Expected <=15 words for '$s'", s.split(Regex("\\s+")).size <= 15)
             }
         }
+    }
+
+    @Test
+    fun sessionCoordinator_turnId_invalidates_stale_in_flight_work() {
+        val coord = SessionCoordinator()
+        coord.startSession("sess_turn")
+        val t1 = coord.newTurn()
+        assertTrue(coord.isCurrentTurn(t1))
+
+        val t2 = coord.newTurn()
+        assertTrue(t2 > t1)
+        assertFalse(coord.isCurrentTurn(t1))
+        assertTrue(coord.isCurrentTurn(t2))
+
+        // stopGuidedFlow and endSession invalidate any in-flight turn
+        coord.stopGuidedFlow()
+        assertFalse(coord.isCurrentTurn(t2))
+
+        val t3 = coord.newTurn()
+        assertTrue(coord.isCurrentTurn(t3))
+        coord.endSession()
+        assertFalse(coord.isCurrentTurn(t3))
+    }
+
+    @Test
+    fun sessionCoordinator_openApp_only_launches_user_named_package() {
+        val coord = SessionCoordinator()
+        coord.startSession("sess_auth")
+        coord.authorizePackagesForRequest(
+            userRequest = "increase whatsapp font size",
+            aliasToPackage = mapOf(
+                "whatsapp" to "com.whatsapp",
+                "settings" to "com.android.settings",
+            ),
+        )
+
+        // User named WhatsApp -> com.whatsapp is allowed after local YES
+        val allowed = DirectiveDto.ProposeAction("OPEN_APP", "com.whatsapp", "Open?", "Open WhatsApp?")
+        coord.onLocalYes()
+        assertTrue(coord.acceptDirective(1, allowed))
+
+        // User did NOT name Settings or Uber -> rejected even with local YES
+        val unrequestedSettings = DirectiveDto.ProposeAction("OPEN_APP", "com.android.settings", "Open?", "Open Settings?")
+        coord.onLocalYes()
+        assertFalse(coord.acceptDirective(2, unrequestedSettings))
+
+        val unrequestedUber = DirectiveDto.ProposeAction("OPEN_APP", "com.ubercab", "Open?", "Open Uber?")
+        coord.onLocalYes()
+        assertFalse(coord.acceptDirective(3, unrequestedUber))
+
+        // Empty request authorizes nothing
+        coord.startSession("sess_empty")
+        coord.authorizePackagesForRequest("", mapOf("whatsapp" to "com.whatsapp"))
+        coord.onLocalYes()
+        assertFalse(coord.acceptDirective(1, allowed))
     }
 }

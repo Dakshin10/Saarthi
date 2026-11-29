@@ -1,10 +1,12 @@
 package ai.saarthi.session
 
 import ai.saarthi.net.model.DirectiveDto
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * SessionCoordinator — owns the device-side session state machine (01 §7)
- * and enforces directive rules (06 §2.5, G5, G6).
+ * SessionCoordinator — owns the device-side session state machine (01 §7),
+ * monotonic turn ids so stale in-flight work never repaints, and enforces
+ * directive rules (06 §2.5, G5, G6).
  */
 class SessionCoordinator {
 
@@ -28,6 +30,9 @@ class SessionCoordinator {
 
     var localYesConfirmed: Boolean = false
         private set
+
+    private val turnCounter = AtomicInteger(0)
+    private var authorizedPackages: Set<String> = emptySet()
 
     var guidedStepIndex: Int = 0
         private set
@@ -67,9 +72,11 @@ class SessionCoordinator {
     }
 
     fun startSession(sessionId: String) {
+        turnCounter.incrementAndGet()
         currentSessionId = sessionId
         latestSentEventSeq = 0
         localYesConfirmed = false
+        authorizedPackages = emptySet()
         guidedStepIndex = 0
         guidedStepTotal = 0
         strongPulseActive = false
@@ -80,8 +87,10 @@ class SessionCoordinator {
     }
 
     fun endSession() {
+        turnCounter.incrementAndGet()
         currentSessionId = null
         localYesConfirmed = false
+        authorizedPackages = emptySet()
         guidedStepIndex = 0
         guidedStepTotal = 0
         strongPulseActive = false
@@ -90,6 +99,42 @@ class SessionCoordinator {
         idlePromptedForStep = -1
         currentState = State.IDLE
     }
+
+    /** Opens a new monotonic turn; any older in-flight work will fail [isCurrentTurn]. */
+    fun newTurn(): Int = turnCounter.incrementAndGet()
+
+    fun currentTurn(): Int = turnCounter.get()
+
+    fun isCurrentTurn(turn: Int): Boolean = turnCounter.get() == turn
+
+    /** Authorizes a specific package that the user explicitly named or selected. */
+    fun authorizePackage(packageName: String) {
+        if (packageName.isNotBlank()) {
+            authorizedPackages = authorizedPackages + packageName
+        }
+    }
+
+    /**
+     * Authorizes only packages whose user-facing alias appears as a whole word/phrase
+     * in [userRequest]. Prevents OPEN_APP from launching an app the user never named.
+     */
+    fun authorizePackagesForRequest(userRequest: String, aliasToPackage: Map<String, String>) {
+        val norm = userRequest.trim().lowercase()
+        if (norm.isEmpty()) {
+            authorizedPackages = emptySet()
+            return
+        }
+        val matched = aliasToPackage.entries
+            .filter { (alias, _) ->
+                val a = alias.trim().lowercase()
+                a.isNotEmpty() && Regex("(?<![\\p{L}\\p{N}])${Regex.escape(a)}(?![\\p{L}\\p{N}])").containsMatchIn(norm)
+            }
+            .map { it.value }
+            .toSet()
+        authorizedPackages = matched
+    }
+
+    fun isPackageAuthorized(packageName: String): Boolean = packageName in authorizedPackages
 
     fun startGuidedFlow(stepTotal: Int) {
         guidedStepTotal = stepTotal.coerceAtLeast(1)
@@ -178,12 +223,14 @@ class SessionCoordinator {
     }
 
     fun stopGuidedFlow() {
+        turnCounter.incrementAndGet()
         guidedStepIndex = 0
         guidedStepTotal = 0
         strongPulseActive = false
         targetMissingActive = false
         wrongTapCount = 0
         idlePromptedForStep = -1
+        authorizedPackages = emptySet()
         currentState = State.IDLE
     }
 
@@ -213,7 +260,9 @@ class SessionCoordinator {
         return when (directive) {
             is DirectiveDto.GuideStep -> directive.snapshotId == currentSnapshotId
             is DirectiveDto.ProposeAction -> {
-                val ok = directive.actionType in ALLOWED_ASSIST_ACTIONS && localYesConfirmed
+                val ok = directive.actionType in ALLOWED_ASSIST_ACTIONS &&
+                    localYesConfirmed &&
+                    directive.packageName in authorizedPackages
                 if (ok) localYesConfirmed = false
                 ok
             }
