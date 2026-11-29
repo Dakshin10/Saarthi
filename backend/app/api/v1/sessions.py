@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import uuid
 from datetime import UTC, datetime
@@ -904,6 +905,7 @@ class CircleAskRequest(BaseModel):
     target_element_id: str | None = None
     question: str = "What is this and how do I use it?"
     language: str = "en"
+    image_base64: str | None = None
 
 
 class CircleAskResponse(BaseModel):
@@ -944,21 +946,33 @@ async def circle_ask(
             f"Question: {body.question}\n"
             'Return JSON: {"explanation": "<=20 words", "caption_text": "<=16 words"}'
         )
-        llm_res = await call_gemini_structured(
-            prompt,
-            {
-                "type": "object",
-                "properties": {
-                    "explanation": {"type": "string"},
-                    "caption_text": {"type": "string"},
+        llm_res: dict[str, object] | None = None
+        if body.image_base64 and body.perception_mode in ("HYBRID", "VISION_ONLY"):
+            from app.agent.nodes.vision_fallback import call_vision_gemini
+
+            img_bytes = b""
+            with contextlib.suppress(Exception):
+                img_bytes = base64.b64decode(body.image_base64)
+            if img_bytes:
+                llm_res = await call_vision_gemini(prompt, img_bytes, {})
+        if llm_res is None:
+            llm_res = await call_gemini_structured(
+                prompt,
+                {
+                    "type": "object",
+                    "properties": {
+                        "explanation": {"type": "string"},
+                        "caption_text": {"type": "string"},
+                    },
+                    "required": ["explanation", "caption_text"],
                 },
-                "required": ["explanation", "caption_text"],
-            },
-        )
+            )
         if llm_res and str(llm_res.get("explanation", "")).strip():
             return CircleAskResponse(
                 explanation=str(llm_res["explanation"]).strip(),
-                caption_text=str(llm_res.get("caption_text") or llm_res["explanation"]).strip(),
+                caption_text=str(
+                    llm_res.get("caption_text") or llm_res["explanation"]
+                ).strip(),
                 perception_mode=body.perception_mode,
                 target_element_id=body.target_element_id,
             )

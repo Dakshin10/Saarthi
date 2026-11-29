@@ -32,6 +32,7 @@ class LauncherActivity : Activity() {
             FloatingOverlayService.startBubble(this)
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("open_voice", true)
             }
             startActivity(intent)
         }
@@ -42,7 +43,20 @@ class LauncherActivity : Activity() {
         refresh()
     }
 
+    private fun readSavedLanguage(): String {
+        val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        return prefs.getString("flutter.saarthi_language", "en") ?: "en"
+    }
+
     private fun refresh() {
+        val lang = readSavedLanguage()
+        val barTitle = findViewById<TextView>(R.id.launcher_assistant_label)
+        barTitle?.text = when (lang) {
+            "ta" -> "சாரதியிடம் கேளுங்கள் — குரல் உதவிக்குத் தட்டுக"
+            "hi" -> "सारथी से पूछें — आवाज़ से मदद के लिए दबाएँ"
+            else -> getString(R.string.launcher_assistant_hint)
+        }
+
         val snapshot = DeviceContextProvider.snapshot(this)
         val apps = snapshot.apps
             .filter { it.launchable }
@@ -51,7 +65,11 @@ class LauncherActivity : Activity() {
         status.text = when {
             snapshot.discoveryFailed -> getString(R.string.launcher_discovery_failed)
             apps.isEmpty() -> getString(R.string.launcher_no_apps)
-            else -> getString(R.string.launcher_app_count, apps.size)
+            else -> when (lang) {
+                "ta" -> "${apps.size} செயலிகள் தயாராக உள்ளன"
+                "hi" -> "${apps.size} ऐप तैयार हैं"
+                else -> getString(R.string.launcher_app_count, apps.size)
+            }
         }
         grid.adapter = AppGridAdapter(apps) { app -> launch(app) }
     }

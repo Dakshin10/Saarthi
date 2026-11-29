@@ -7,6 +7,7 @@ from app.agent.schemas import AskDirective, HoldDirective, SpeakDirective
 from app.agent.state import SessionState
 from app.safety.policy import (
     RiskTier,
+    blocks_irreversible_jump,
     compute_risk_tier,
     is_refused_intent,
     veto_step_reason,
@@ -112,6 +113,21 @@ async def safety_node(state: SessionState) -> dict[str, Any]:
                 raw_risk = cur_step.get("risk", "none")
                 if raw_risk in ("none", "low", "medium", "high"):
                     model_risk = raw_risk
+                filled_texts = {
+                    str(e.get("view_id") or ""): str(e.get("text") or "")
+                    for e in elements
+                    if e.get("view_id")
+                }
+                if blocks_irreversible_jump(steps, state.current_step, filled_texts):
+                    return {
+                        "directive": HoldDirective(
+                            reason="irreversible_jump_blocked",
+                            speech_text=(
+                                "Mundhaiya thagavalgalai nirappiyadhum idhai thodungal."
+                            ),
+                            caption_text="Please fill the earlier fields before tapping this.",
+                        ).model_dump()
+                    }
                 step_veto = veto_step_reason(
                     labels=list((cur_step.get("target_spec") or {}).get("labels") or []),
                     caption_text=cur_step.get("caption_text"),

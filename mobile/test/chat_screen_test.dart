@@ -268,7 +268,7 @@ void main() {
     final startCalls = calls.where((c) => c.method == 'startGuidance').toList();
     expect(startCalls.length, 1);
     final args = startCalls.single.arguments as Map<dynamic, dynamic>;
-    expect(args['packageName'], 'com.google.android.youtube');
+    expect(args['package'], 'com.google.android.youtube');
     expect(args['launchTargetOnStart'], isTrue);
   });
 
@@ -295,7 +295,7 @@ void main() {
     final startCalls = calls.where((c) => c.method == 'startGuidance').toList();
     expect(startCalls.length, 1);
     final args = startCalls.single.arguments as Map<dynamic, dynamic>;
-    expect(args['packageName'], 'com.whatsapp');
+    expect(args['package'], 'com.whatsapp');
     expect(args['launchTargetOnStart'], isTrue);
   });
 }

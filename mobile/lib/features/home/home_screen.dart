@@ -249,6 +249,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           label: Text(msgLabel, style: const TextStyle(fontSize: 18)),
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: TextButton.icon(
+                          onPressed: () async {
+                            final ok = await SaarthiBridge.startCircleToAsk(lang);
+                            if (!ok && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    pickLang(
+                                      lang,
+                                      en: 'Enable Accessibility to circle and ask about any screen.',
+                                      ta: 'திரையை வட்டமிட்டு கேட்க Accessibility அனுமதியை இயக்கவும்.',
+                                      hi: 'स्क्रीन पर घेरा बनाकर पूछने के लिए Accessibility चालू करें।',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.gesture),
+                          label: Text(
+                            pickLang(
+                              lang,
+                              en: 'Circle & Ask on Screen',
+                              ta: 'திரையை வட்டமிட்டு கேளுங்கள்',
+                              hi: 'स्क्रीन पर घेरा बनाकर पूछें',
+                            ),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),

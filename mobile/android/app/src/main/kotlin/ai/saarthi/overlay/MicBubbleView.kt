@@ -23,6 +23,7 @@ class MicBubbleView(
     private val onTap: () -> Unit,
     private val onDragBy: (dx: Int, dy: Int) -> Unit = { _, _ -> },
     private val onDragEnd: () -> Unit = {},
+    private val onLongPress: (() -> Unit)? = null,
 ) : FrameLayout(context) {
 
     enum class BubbleState { IDLE, LISTENING, THINKING, SPEAKING }
@@ -50,6 +51,14 @@ class MicBubbleView(
     private var lastRawX = 0f
     private var lastRawY = 0f
     private var moved = false
+    private var longPressed = false
+    private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
+    private val longPressRunnable = Runnable {
+        if (!moved && onLongPress != null) {
+            longPressed = true
+            onLongPress.invoke()
+        }
+    }
 
     init {
         layoutParams = LayoutParams(sizePx, sizePx)
@@ -65,11 +74,17 @@ class MicBubbleView(
                     lastRawX = event.rawX
                     lastRawY = event.rawY
                     moved = false
+                    longPressed = false
+                    if (onLongPress != null) {
+                        removeCallbacks(longPressRunnable)
+                        postDelayed(longPressRunnable, longPressTimeoutMs)
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!moved && hypot(event.rawX - downRawX, event.rawY - downRawY) >= touchSlop) {
                         moved = true
+                        removeCallbacks(longPressRunnable)
                     }
                     if (moved) {
                         val dx = (event.rawX - lastRawX).toInt()
@@ -83,14 +98,16 @@ class MicBubbleView(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    removeCallbacks(longPressRunnable)
                     if (moved) {
                         onDragEnd()
-                    } else {
+                    } else if (!longPressed) {
                         onTap()
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(longPressRunnable)
                     if (moved) onDragEnd()
                     true
                 }

@@ -127,6 +127,7 @@ class OverlayManager(private val context: Context) {
     fun showFloatingBubble(
         onTap: () -> Unit,
         state: MicBubbleView.BubbleState = MicBubbleView.BubbleState.IDLE,
+        onLongPress: (() -> Unit)? = null,
     ) {
         if (!canDrawOverlays()) return
         currentUiState = when (state) {
@@ -141,6 +142,7 @@ class OverlayManager(private val context: Context) {
                 onTap = onTap,
                 onDragBy = { dx, dy -> moveBubble(dx, dy) },
                 onDragEnd = { snapBubbleToSafeEdge() },
+                onLongPress = onLongPress,
             ).also { view ->
                 val metrics = readDisplayBoundsAndInsets()
                 val density = context.resources.displayMetrics.density

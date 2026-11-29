@@ -17,6 +17,7 @@ mobile/.dart_tool/
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
 mobile/android/.gradle/
+mobile/android/.kotlin/
 mobile/android/local.properties
 *.iml
 *.apk

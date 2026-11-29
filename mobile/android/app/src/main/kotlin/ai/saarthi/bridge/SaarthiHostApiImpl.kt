@@ -1,8 +1,11 @@
 package ai.saarthi.bridge
 
 import ai.saarthi.accessibility.SaarthiAccessibilityService
+import ai.saarthi.device.DeviceContextProvider
+import ai.saarthi.overlay.AssistantUiState
 import ai.saarthi.overlay.FloatingOverlayService
 import ai.saarthi.resolve.AppLaunchHelper
+import ai.saarthi.safety.SafetyGuard
 import ai.saarthi.session.SessionCoordinator
 import ai.saarthi.voice.OfflinePromptPlayer
 import ai.saarthi.voice.TtsSpeaker
@@ -132,7 +135,8 @@ class SaarthiHostApiImpl(
                 }
                 "launchPackage" -> {
                     val pkg = call.argument<String>("package")
-                    result.success(if (!pkg.isNullOrBlank()) launchPackage(pkg) else false)
+                    val userRequest = call.argument<String>("userRequest")
+                    result.success(if (!pkg.isNullOrBlank()) launchPackage(pkg, userRequest) else false)
                 }
                 "isOnline" -> {
                     result.success(OfflinePromptPlayer.isOnline(context))
@@ -188,21 +192,37 @@ class SaarthiHostApiImpl(
                         OfflinePromptPlayer.playOfflineClip(context, lang)
                         result.success(mapOf("online" to false, "error" to "OFFLINE"))
                     } else {
+                        SaarthiAccessibilityService.instance?.setVoiceUiState(AssistantUiState.LISTENING)
                         result.success(mapOf("online" to true))
                     }
                 }
                 "stopVoiceInput" -> {
+                    SaarthiAccessibilityService.instance?.setVoiceUiState(AssistantUiState.COLLAPSED)
                     result.success(true)
                 }
                 "startCircleToAsk" -> {
                     val lang = call.argument<String>("language") ?: "en"
+                    val backendUrl = call.argument<String>("backendUrl")
+                    val sessionId = call.argument<String>("sessionId")
+                    val deviceJwt = call.argument<String>("deviceJwt")
                     val svc = SaarthiAccessibilityService.instance
                     if (svc != null) {
-                        svc.startCircleToAsk(lang)
+                        svc.startCircleToAsk(lang, backendUrl, sessionId, deviceJwt)
                         result.success(true)
                     } else {
                         result.success(false)
                     }
+                }
+                "setVoiceUiState" -> {
+                    val stateName = call.argument<String>("state") ?: "COLLAPSED"
+                    val parsed = runCatching { AssistantUiState.valueOf(stateName) }.getOrDefault(AssistantUiState.COLLAPSED)
+                    SaarthiAccessibilityService.instance?.setVoiceUiState(parsed)
+                    result.success(true)
+                }
+                "pushVoiceRms" -> {
+                    val rms = (call.argument<Double>("rms") ?: 0.0).toFloat()
+                    SaarthiAccessibilityService.instance?.pushVoiceRms(rms)
+                    result.success(true)
                 }
                 "openSimpleLauncher" -> {
                     val intent = Intent(context, ai.saarthi.launcher.LauncherActivity::class.java).apply {
@@ -235,7 +255,14 @@ class SaarthiHostApiImpl(
         return obj
     }
 
-    private fun launchPackage(pkgOrName: String): Boolean {
+    private fun launchPackage(pkgOrName: String, userRequest: String? = null): Boolean {
+        if (!userRequest.isNullOrBlank()) {
+            val deviceCtx = DeviceContextProvider.snapshot(context)
+            val resolution = deviceCtx.resolveApp(pkgOrName)
+            if (SafetyGuard.validateLaunchAuthorization(userRequest, resolution, userSelectedPackage = pkgOrName) is SafetyGuard.Verdict.Block) {
+                return false
+            }
+        }
         val pm = context.packageManager
         val direct = pm.getLaunchIntentForPackage(pkgOrName)
             ?: if (pkgOrName == "com.whatsapp") pm.getLaunchIntentForPackage("com.whatsapp.w4b") else null

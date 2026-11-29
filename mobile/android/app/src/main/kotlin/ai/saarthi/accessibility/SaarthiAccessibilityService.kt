@@ -1,18 +1,22 @@
 package ai.saarthi.accessibility
 
 import ai.saarthi.MainActivity
+import ai.saarthi.ai.ModelRouter
 import ai.saarthi.ai.PerceptionStrategy
 import ai.saarthi.circle.CircleSession
 import ai.saarthi.net.BackendClient
 import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.TargetSpecDto
+import ai.saarthi.overlay.AssistantUiState
 import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
 import ai.saarthi.resolve.PlanAheadExecutor
+import ai.saarthi.resolve.StepEngine
 import ai.saarthi.resolve.StepResolver
 import ai.saarthi.safety.SafetyConfigCache
+import ai.saarthi.safety.SafetyGuard
 import ai.saarthi.safety.ScamGuard
 import ai.saarthi.safety.SensitiveScreenDetector
 import ai.saarthi.screen.RedactedSnapshot
@@ -33,10 +37,12 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -102,10 +108,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var cardVisible = true
     private var isTransitioningStep = false
     private var steps: List<GuidedStepSpec> = emptyList()
+    private var stepEngine: StepEngine<GuidedStepSpec> = StepEngine(emptyList())
     private var currentStep = 0
     private var language = "en"
     private var completionText = ""
     private var lastMatchedBounds: RectF? = null
+    private var lastWindowClass: String? = null
     private var lastStepAdvanceMs: Long = 0L
     private var lastWrongTapMs: Long = 0L
     private var lastSpokenStepIndex: Int = -1
@@ -238,7 +246,20 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 }
             },
             state = MicBubbleView.BubbleState.IDLE,
+            onLongPress = {
+                startCircleToAsk(language)
+            },
         )
+    }
+
+    fun setVoiceUiState(state: AssistantUiState) {
+        if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
+        overlayManager.setUiState(state)
+    }
+
+    fun pushVoiceRms(level: Float) {
+        if (!::overlayManager.isInitialized) return
+        overlayManager.setRmsLevel(level)
     }
 
     fun startGuidance(
@@ -257,8 +278,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         this.language = GuidedStrings.normalizeLang(language)
         this.completionText = completionText.ifBlank { GuidedStrings.defaultDone(this.language) }
         steps = parseSteps(stepsJson)
+        stepEngine = StepEngine(steps)
         currentStep = 0
         lastMatchedBounds = null
+        lastWindowClass = null
         lastStepAdvanceMs = 0L
         lastWrongTapMs = 0L
         lastSpokenStepIndex = -1
@@ -411,10 +434,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val isWin = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (isWin && lastMatchedBounds != null && !isTransitioningStep) {
             val prevPkg = latestRedactedSnapshot?.packageName
-            if (prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg) {
+            val curWinClass = event.className?.toString()
+            val pkgChanged = prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg
+            val winChanged = curWinClass != null && lastWindowClass != null && curWinClass != lastWindowClass
+            if (pkgChanged || winChanged) {
                 overlayManager.clearHighlightInstant()
                 lastMatchedBounds = null
             }
+            if (curWinClass != null) lastWindowClass = curWinClass
         }
         if (debouncer.shouldProcess(pkg, isWin)) {
             if (!isTransitioningStep) {
@@ -516,8 +543,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
         isTransitioningStep = false
         lastMatchedBounds = null
         val hasNext = coordinator.advanceGuidedStep()
-        if (hasNext && currentStep < steps.lastIndex) {
-            currentStep++
+        if (hasNext && stepEngine.advance()) {
+            currentStep = stepEngine.currentIndex
             lastSpokenStepIndex = -1
             missingTargetStepIndex = -1
             recoveryTriggeredForStep = -1
@@ -557,7 +584,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
         missingTargetStepIndex = -1
         recoveryTriggeredForStep = -1
         coordinator.goBackGuidedStep()
+        stepEngine.goBack()
         currentStep = coordinator.guidedStepIndex.coerceIn(0, steps.lastIndex)
+        stepEngine.jumpToIndex(currentStep)
         updateOverlayFromLiveTree(allowSkipAhead = false)
         scheduleFollowUpScans()
     }
@@ -742,6 +771,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 )
                 if (snap != null && latestSnap == null) {
                     latestSnap = snap
+                    if (snap.windowClass != null) lastWindowClass = snap.windowClass
                 }
                 if (snap != null) {
                     val matchCurrent = findBoundsForStep(steps[idx], snap, pxBoundsList)
@@ -751,10 +781,27 @@ class SaarthiAccessibilityService : AccessibilityService() {
                         break
                     }
                     if (allowSkipAhead && idx + 1 < steps.size) {
-                        val matchNext = findBoundsForStep(steps[idx + 1], snap, pxBoundsList)
+                        val nextSpec = steps[idx + 1]
+                        val stepSummaries = steps.mapIndexed { sIdx, s ->
+                            SafetyGuard.StepSummary(
+                                stepId = s.stepId ?: "step_$sIdx",
+                                resourceId = s.viewIdHints.firstOrNull().orEmpty(),
+                                irreversible = s.labels.any { lbl ->
+                                    lbl.lowercase() in setOf("pay", "send", "submit", "confirm", "delete")
+                                },
+                            )
+                        }
+                        val nextId = nextSpec.stepId ?: "step_${idx + 1}"
+                        val jumpBlocked = SafetyGuard.blocksIrreversibleJump(stepSummaries, nextId) { hint ->
+                            snap.elements.firstOrNull { el ->
+                                el.viewId?.contains(hint, ignoreCase = true) == true
+                            }?.text
+                        }
+                        val matchNext = if (!jumpBlocked) findBoundsForStep(nextSpec, snap, pxBoundsList) else null
                         if (matchNext != null) {
                             currentStep = idx + 1
                             idx = currentStep
+                            stepEngine.jumpToIndex(idx)
                             coordinator.jumpToGuidedStep(idx)
                             lastStepAdvanceMs = System.currentTimeMillis()
                             lastSpokenStepIndex = -1
@@ -1026,12 +1073,23 @@ class SaarthiAccessibilityService : AccessibilityService() {
     /**
      * Launches Circle-to-Ask over the current foreground app:
      * resolves circled controls against RedactedSnapshot first (ACCESSIBILITY_ONLY)
-     * and escalates to HYBRID / VISION_ONLY only when visualFallbackEnabled is true.
+     * and escalates to HYBRID / VISION_ONLY with blurred crops and backend /circle-ask
+     * only when visualFallbackEnabled is true.
      */
-    fun startCircleToAsk(lang: String = this.language) {
+    fun startCircleToAsk(
+        lang: String = this.language,
+        backendUrl: String? = null,
+        sessionId: String? = null,
+        deviceJwt: String? = null,
+    ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         ensureTtsInitialized()
         this.language = GuidedStrings.normalizeLang(lang)
+
+        if (!backendUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
+            backendClient = BackendClient(backendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
+            backendSessionId = sessionId
+        }
 
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels.coerceAtLeast(1)
@@ -1043,6 +1101,35 @@ class SaarthiAccessibilityService : AccessibilityService() {
             else -> "Circle or tap anything on screen to ask"
         }
 
+        val pixelCapturer: (((Result<Bitmap>) -> Unit) -> Unit)? =
+            if (visualFallbackEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                { cb ->
+                    takeScreenshot(
+                        Display.DEFAULT_DISPLAY,
+                        mainExecutor,
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(screenshot: ScreenshotResult) {
+                                val hw = screenshot.hardwareBuffer
+                                val swBmp = Bitmap.wrapHardwareBuffer(hw, screenshot.colorSpace)
+                                    ?.copy(Bitmap.Config.ARGB_8888, false)
+                                hw.close()
+                                if (swBmp != null) {
+                                    cb(Result.success(swBmp))
+                                } else {
+                                    cb(Result.failure(IllegalStateException("empty screenshot")))
+                                }
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                cb(Result.failure(IllegalStateException("screenshot_error_$errorCode")))
+                            }
+                        },
+                    )
+                }
+            } else {
+                null
+            }
+
         overlayManager.showCircleSelection(
             hintText = hint,
             onSelectionComplete = { pts, shape ->
@@ -1053,13 +1140,21 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     screenWidthPx = screenW,
                     screenHeightPx = screenH,
                     languageCode = this.language,
+                    capturePixels = pixelCapturer,
                 ) { ctx ->
                     val el = ctx.target.element
                     val label = el?.text?.takeIf { it.isNotBlank() }
                         ?: el?.contentDesc?.takeIf { it.isNotBlank() }
                         ?: ctx.target.selectedText
-                    val msg = when {
-                        ctx.strategy.mode == PerceptionStrategy.Mode.VISION_ONLY && !visualFallbackEnabled ->
+                    val route = ModelRouter.route(
+                        ModelRouter.Task.SCREEN_REASONING,
+                        ModelRouter.Requirements(
+                            needsVision = ctx.strategy.needsPixels,
+                            visualFallbackEnabled = visualFallbackEnabled,
+                        ),
+                    )
+                    val localMsg = when {
+                        route is ModelRouter.Route.Unavailable ->
                             when (this.language) {
                                 "ta" -> "இதில் எழுத்து இல்லை. அமைப்புகளில் காட்சி உதவியை இயக்கவும்."
                                 "hi" -> "इस हिस्से में कोई पाठ नहीं मिला। सेटिंग्स में विज़ुअल सहायता चालू करें।"
@@ -1078,24 +1173,63 @@ class SaarthiAccessibilityService : AccessibilityService() {
                                 else -> "Couldn't identify anything readable in that area."
                             }
                     }
-                    speakInLanguage(msg)
+
                     val targetBounds = el?.boundsNorm?.takeIf { it.size >= 4 }?.let { b ->
                         RectF(b[0] * screenW, b[1] * screenH, b[2] * screenW, b[3] * screenH)
                     }
-                    overlayManager.showStep(
-                        stepIndex = 1,
-                        stepTotal = 1,
-                        captionText = msg,
-                        targetBoundsPx = targetBounds,
-                        language = this.language,
-                        isCompletion = targetBounds == null,
-                        onRepeat = { speakInLanguage(msg) },
-                        onBack = {},
-                        onStop = {
-                            circleSession.clear()
-                            overlayManager.stopGuidanceAndRestoreBubble { launchMainScreen() }
-                        },
-                    )
+                    fun renderCircleReply(text: String) {
+                        speakInLanguage(text)
+                        overlayManager.showStep(
+                            stepIndex = 1,
+                            stepTotal = 1,
+                            captionText = text,
+                            targetBoundsPx = targetBounds,
+                            language = this.language,
+                            isCompletion = targetBounds == null,
+                            onRepeat = { speakInLanguage(text) },
+                            onBack = {},
+                            onStop = {
+                                circleSession.clear()
+                                overlayManager.stopGuidanceAndRestoreBubble { launchMainScreen() }
+                            },
+                        )
+                    }
+
+                    // Render fast on-device explanation immediately if pixels aren't still arriving
+                    if (ctx.bitmap == null) {
+                        renderCircleReply(localMsg)
+                    }
+
+                    // Escalate to backend /circle-ask when connected and either text or blurred pixels are ready
+                    val client = backendClient
+                    val sid = backendSessionId
+                    if (client != null && sid != null && snapshot != null && route !is ModelRouter.Route.Unavailable) {
+                        val imgB64 = if (ctx.strategy.needsPixels && visualFallbackEnabled && ctx.bitmap != null) {
+                            val marks = VisionFallbackHelper.assignNumberedMarks(snapshot.elements)
+                            val bytes = VisionFallbackHelper.blurAndAnnotateForUpload(ctx.bitmap, snapshot.elements, marks)
+                            Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        } else {
+                            null
+                        }
+                        if (!ctx.strategy.needsPixels || imgB64 != null) {
+                            val gen = circleSession.generation
+                            serviceScope.launch {
+                                val remote = client.circleAsk(
+                                    sessionId = sid,
+                                    snapshot = snapshot,
+                                    selectedText = label,
+                                    surroundingContext = ctx.target.surroundingContext,
+                                    perceptionMode = ctx.strategy.mode.name,
+                                    targetElementId = el?.id,
+                                    language = this@SaarthiAccessibilityService.language,
+                                    imageBase64 = imgB64,
+                                )
+                                if (remote != null && circleSession.generation == gen) {
+                                    renderCircleReply(remote.captionText)
+                                }
+                            }
+                        }
+                    }
                 }
             },
             onCancel = {

@@ -152,6 +152,49 @@ class BackendClient(
         }.getOrNull()
     }
 
+    data class CircleAskResult(
+        val explanation: String,
+        val captionText: String,
+        val perceptionMode: String,
+    )
+
+    suspend fun circleAsk(
+        sessionId: String,
+        snapshot: RedactedSnapshot, // G3: RedactedSnapshot only
+        selectedText: String,
+        surroundingContext: String,
+        perceptionMode: String,
+        targetElementId: String?,
+        language: String = "en",
+        imageBase64: String? = null,
+    ): CircleAskResult? = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("screen", snapshotToJson(snapshot))
+            put("selected_text", selectedText)
+            put("surrounding_context", surroundingContext)
+            put("perception_mode", perceptionMode)
+            if (targetElementId != null) put("target_element_id", targetElementId)
+            put("language", language)
+            if (!imageBase64.isNullOrBlank()) put("image_base64", imageBase64)
+        }
+        val req = authBuilder("$baseUrl/v1/sessions/$sessionId/circle-ask")
+            .post(payload.toString().toRequestBody(jsonMedia))
+            .build()
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = JSONObject(resp.body?.string() ?: "{}")
+                val exp = body.optString("explanation", "").trim()
+                if (exp.isEmpty()) return@use null
+                CircleAskResult(
+                    explanation = exp,
+                    captionText = body.optString("caption_text", exp).ifBlank { exp },
+                    perceptionMode = body.optString("perception_mode", perceptionMode),
+                )
+            }
+        }.getOrNull()
+    }
+
     suspend fun endSession(sessionId: String) = withContext(Dispatchers.IO) {
         val req = authBuilder("$baseUrl/v1/sessions/$sessionId/end")
             .post("{}".toRequestBody(jsonMedia))

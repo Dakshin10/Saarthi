@@ -132,16 +132,38 @@ class SaarthiBridge {
     }
   }
 
-  static Future<bool> startCircleToAsk(AppLanguage language) async {
+  static Future<bool> startCircleToAsk(
+    AppLanguage language, {
+    String? backendUrl,
+    String? sessionId,
+    String? deviceJwt,
+  }) async {
     try {
       final ok = await _channel.invokeMethod<bool>(
         'startCircleToAsk',
-        {'language': language.code},
+        {
+          'language': language.code,
+          if (backendUrl != null) 'backendUrl': backendUrl,
+          if (sessionId != null) 'sessionId': sessionId,
+          if (deviceJwt != null) 'deviceJwt': deviceJwt,
+        },
       );
       return ok ?? false;
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<void> setVoiceUiState(String state) async {
+    try {
+      await _channel.invokeMethod<bool>('setVoiceUiState', {'state': state});
+    } catch (_) {}
+  }
+
+  static Future<void> pushVoiceRms(double rms) async {
+    try {
+      await _channel.invokeMethod<bool>('pushVoiceRms', {'rms': rms});
+    } catch (_) {}
   }
 
   static Future<bool> openSimpleLauncher() async {
