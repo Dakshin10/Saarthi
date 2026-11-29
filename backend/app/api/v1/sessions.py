@@ -301,8 +301,9 @@ async def handle_event(
     if db_sess is None:
         raise session_not_found()
 
-    if body.event_seq == db_sess.last_event_seq and db_sess.last_response_json:
-        return EventResponse.model_validate_json(db_sess.last_response_json)
+    last_response_json = db_sess.last_response_json
+    if body.event_seq == db_sess.last_event_seq and last_response_json:
+        return EventResponse.model_validate_json(last_response_json)
     if body.event_seq < db_sess.last_event_seq:
         raise stale_event()
 
