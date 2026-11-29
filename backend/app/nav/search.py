@@ -200,6 +200,8 @@ def _row_to_destination(dr: NavDestinationRow, app_row: NavAppRow) -> NavDestina
         sensitive=dr.sensitive,
         source=NavSource(dr.source),
         needs_review=dr.needs_review,
+        status=dr.status,
+        evidence=dr.evidence,
     )
 
 
@@ -222,17 +224,23 @@ async def search_destinations(
     system_lang: str | None = None,
     top_k: int = 5,
     fallback_on_rate_limit: bool = True,
+    include_seed: bool = False,
 ) -> list[DestinationSearchResult]:
     """
     Semantic top-k search over nav_destinations with language filtering.
-    Uses configured embeddings (handling 429 identically to structured LLM calls)
-    with cosine distance on Postgres+pgvector or in-memory cosine/lexical scoring on SQLite.
+    By default (`include_seed=False`), `web_seed` / `status='seed'` entries are excluded
+    so unverified seed paths are never served as Layer-1 Plan-Ahead guides.
     """
     lang = normalize_search_lang(language, query)
 
     stmt = select(NavDestinationRow, NavAppRow).join(
         NavAppRow, NavDestinationRow.app_id == NavAppRow.id
     )
+    if not include_seed:
+        stmt = stmt.where(
+            NavDestinationRow.status != "seed",
+            NavDestinationRow.source != "web_seed",
+        )
     if app_package:
         stmt = stmt.where(NavDestinationRow.package == app_package)
     if version_range and version_range != "*":

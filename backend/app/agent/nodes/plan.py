@@ -27,6 +27,11 @@ from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.db.database import get_session_factory
 from app.integrations.groq_client import call_groq_structured
+from app.nav.fallbacks import (
+    get_quick_settings_tile_hints,
+    get_seed_hints_for_live_agent,
+    get_settings_search_fallback_hints,
+)
 from app.nav.memory import (
     plan_from_subtask_graph,
     search_task_memory,
@@ -315,6 +320,8 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
         }
 
     # Layer 3: Sub-task graph planner (FAST LLM over compact <=1.5k token summary)
+    # Also enrich live-agent hints from unverified web_seed or universal fallbacks
+    # (never Plan-Ahead).
     subtask_hints: list[str] = []
     if app_pkg is not None and goal_text:
         try:
@@ -339,8 +346,22 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                     }
                 if sg_outcome.high_level_hints:
                     subtask_hints = sg_outcome.high_level_hints
+                else:
+                    subtask_hints = await get_seed_hints_for_live_agent(
+                        db,
+                        query=goal_text,
+                        app_package=app_pkg,
+                        language=state.prefs.language,
+                        oem=state.oem,
+                    )
         except Exception:
             subtask_hints = []
+    if not subtask_hints:
+        tile_hints = get_quick_settings_tile_hints(goal_text, oem=state.oem)
+        if tile_hints:
+            subtask_hints = tile_hints
+        elif app_pkg == "com.android.settings":
+            subtask_hints = get_settings_search_fallback_hints(goal_text)
 
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)

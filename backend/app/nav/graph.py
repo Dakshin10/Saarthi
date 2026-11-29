@@ -227,6 +227,8 @@ async def load_app_graph(
     edge_res = await db.execute(select(NavEdgeRow).where(NavEdgeRow.app_id == app_row.id))
     edges_by_from: dict[str, list[NavEdge]] = {}
     for er in edge_res.scalars().all():
+        if er.status == NavEdgeStatus.seed.value or er.source == NavSource.web_seed.value:
+            continue
         edge = NavEdge(
             app=app,
             from_signature=er.from_signature,
@@ -303,7 +305,7 @@ def dijkstra_path(
         if cur_sig == target_sig:
             break
         for edge in graph.edges_by_from.get(cur_sig, ()):
-            if edge.status == NavEdgeStatus.stale:
+            if edge.status in (NavEdgeStatus.stale, NavEdgeStatus.seed):
                 continue
             cand_cost = cur_cost + edge_cost(edge)
             if cand_cost < dist.get(edge.to_signature, float("inf")):

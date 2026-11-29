@@ -451,6 +451,8 @@ class NavSource(StrEnum):
     recipe = "recipe"
     crawl = "crawl"
     live_trace = "live_trace"
+    web_seed = "web_seed"
+    human = "human"
 
 
 class NavAction(StrEnum):
@@ -462,6 +464,7 @@ class NavEdgeStatus(StrEnum):
     active = "active"
     stale = "stale"
     candidate = "candidate"
+    seed = "seed"
 
 
 class NavApp(BaseModel):
@@ -600,6 +603,8 @@ class NavDestination(BaseModel):
     sensitive: bool = False
     source: NavSource = NavSource.recipe
     needs_review: bool = False
+    status: str = "active"
+    evidence: str = "recipe"
 
 
 class ScreenDiff(BaseModel):

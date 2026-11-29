@@ -401,6 +401,10 @@ class NavEdgeRow(Base):
     status: Mapped[str] = mapped_column(String(16), default="active")
     step_caption: Mapped[str | None] = mapped_column(Text, nullable=True)
     speech_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    step_type: Mapped[str] = mapped_column(String(32), default="tap")
+    expected_after_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    locale_independent: Mapped[bool] = mapped_column(Boolean, default=False)
+    label_variants_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     app: Mapped[NavAppRow] = relationship(back_populates="edges")
 
@@ -434,6 +438,21 @@ class NavDestinationRow(Base):
     sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(16), default="recipe")
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    evidence: Mapped[str] = mapped_column(String(32), default="recipe")
+    seed_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    sources_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    done_when_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    teach_recordings_count: Mapped[int] = mapped_column(Integer, default=0)
+    replay_pass_count: Mapped[int] = mapped_column(Integer, default=0)
+    replay_fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_replay_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_app_version_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    verified_os_build: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    recent_outcomes_json: Mapped[str] = mapped_column(Text, default="[]")
+    synthetic_utterances_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -550,5 +569,52 @@ class NavTaskMemoryRow(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
     last_verified: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class NavTeachRecordingRow(Base):
+    __tablename__ = "nav_teach_recordings"
+    __table_args__ = (
+        Index("idx_nav_teach_task_oem", "seed_task_id", "oem_family"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    seed_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    destination_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    oem_family: Mapped[str] = mapped_column(String(64), nullable=False)
+    os_skin: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    os_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ui_locale: Mapped[str] = mapped_column(String(32), default="en")
+    app_version_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    os_build: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    path_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    steps_json: Mapped[str] = mapped_column(Text, nullable=False)
+    done_when_json: Mapped[str] = mapped_column(Text, default="[]")
+    teacher_id: Mapped[str] = mapped_column(String(64), default="admin")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class NavVerifyRunRow(Base):
+    __tablename__ = "nav_verify_runs"
+    __table_args__ = (
+        Index("idx_nav_verify_dest_oem", "destination_id", "oem_family"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    destination_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    oem_family: Mapped[str] = mapped_column(String(64), nullable=False)
+    ui_locale: Mapped[str] = mapped_column(String(32), default="en")
+    app_version_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    os_build: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    total_duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    step_results_json: Mapped[str] = mapped_column(Text, default="[]")
+    error_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ran_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

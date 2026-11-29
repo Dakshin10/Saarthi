@@ -44,6 +44,7 @@ object DeviceContextProvider {
         listOf("date", "time zone", "timezone") to Settings.ACTION_DATE_SETTINGS,
         listOf("language", "keyboard", "input method") to Settings.ACTION_LOCALE_SETTINGS,
         listOf("default apps", "manage apps", "uninstall", "app info", "clear cache", "app permissions", "force stop") to Settings.ACTION_APPLICATION_SETTINGS,
+        listOf("subtitle", "subtitles", "caption", "captions", "closed caption") to Settings.ACTION_CAPTIONING_SETTINGS,
         listOf("notification") to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS
         } else {
@@ -51,8 +52,82 @@ object DeviceContextProvider {
         },
     )
 
+    private val PANEL_FAST_PATHS: List<Triple<List<String>, String, String>> = listOf(
+        Triple(listOf("wi-fi", "wifi"), "android.settings.panel.action.WIFI", Settings.ACTION_WIFI_SETTINGS),
+        Triple(listOf("volume", "ringtone", "sound"), "android.settings.panel.action.VOLUME", Settings.ACTION_SOUND_SETTINGS),
+        Triple(
+            listOf("mobile data", "internet"),
+            "android.settings.panel.action.INTERNET_CONNECTIVITY",
+            Settings.ACTION_WIRELESS_SETTINGS,
+        ),
+    )
+
     fun invalidateCache() {
         cachedContext = null
+    }
+
+    data class FastPathSpec(
+        val action: String,
+        val fallbackAction: String = Settings.ACTION_SETTINGS,
+        val extras: Map<String, String> = emptyMap(),
+    )
+
+    /**
+     * Pure-Kotlin fast-path specification resolver (unit-testable without Robolectric).
+     */
+    fun resolveFastPathSpec(
+        query: String,
+        targetPackage: String? = null,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): FastPathSpec? {
+        val lower = query.trim().lowercase()
+        if (lower.isEmpty()) return null
+
+        if ("notification" in lower && !targetPackage.isNullOrBlank() && sdkInt >= Build.VERSION_CODES.O) {
+            return FastPathSpec(
+                action = Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                fallbackAction = Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS,
+                extras = mapOf(Settings.EXTRA_APP_PACKAGE to targetPackage),
+            )
+        }
+
+        val panelMatch = PANEL_FAST_PATHS.firstOrNull { (kws, _, _) ->
+            kws.any { kw ->
+                Regex("(^|[^a-z0-9])${Regex.escape(kw)}([^a-z0-9]|\$)").containsMatchIn(lower)
+            }
+        }
+        if (panelMatch != null) {
+            val primaryAction = if (sdkInt >= Build.VERSION_CODES.Q) panelMatch.second else panelMatch.third
+            return FastPathSpec(action = primaryAction, fallbackAction = panelMatch.third)
+        }
+
+        val action = resolveSettingsAction(query, null) ?: return null
+        return FastPathSpec(action = action, fallbackAction = Settings.ACTION_SETTINGS)
+    }
+
+    /**
+     * Maps system-feature queries to a verified Intent (supporting API 29+ Settings Panels
+     * and APP_NOTIFICATION_SETTINGS extras), falling back to ACTION_SETTINGS when unresolvable.
+     */
+    fun resolveFastPathIntent(
+        query: String,
+        targetPackage: String? = null,
+        packageManager: PackageManager? = null,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): Intent? {
+        val spec = resolveFastPathSpec(query, targetPackage, sdkInt) ?: return null
+        val intent = Intent(spec.action)
+        for ((k, v) in spec.extras) {
+            intent.putExtra(k, v)
+        }
+        if (packageManager == null || packageManager.resolveActivity(intent, 0) != null) {
+            return intent
+        }
+        val fallback = Intent(spec.fallbackAction)
+        if (packageManager.resolveActivity(fallback, 0) != null) {
+            return fallback
+        }
+        return Intent(Settings.ACTION_SETTINGS)
     }
 
     /**
