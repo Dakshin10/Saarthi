@@ -12,7 +12,8 @@ class Settings(BaseSettings):
     database_url: str = Field(description="Async Postgres DSN, e.g. postgresql+asyncpg://...")
     # Secrets
     wispr_org_key: str = Field(description="Wispr org-level API key — from Secret Manager in prod")
-    gemini_api_key: str = Field(description="Google Gemini API key — from Secret Manager in prod")
+    groq_api_key: str = ""
+    tts_api_key: str = ""
     # JWT
     jwt_secret: str = Field(description="HMAC secret for device JWTs")
     jwt_algorithm: str = "HS256"
@@ -32,21 +33,24 @@ class Settings(BaseSettings):
     tts_voice_ta: str = "ta-IN-Neural2-A"
     tts_voice_hi: str = "hi-IN-Neural2-A"
     tts_speech_rate: float = 0.85
-    # Gemini model & embeddings
-    gemini_model: str = "gemini-3.8-flash"
-    gemini_temperature: float = 0.1
-    gemini_plan_timeout_seconds: float = 5.0
-    gemini_resolve_timeout_seconds: float = 3.0
+    # Groq model & embeddings
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_model: str = "llama-3.3-70b-versatile"
+    groq_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    groq_temperature: float = 0.1
+    groq_plan_timeout_seconds: float = 5.0
+    groq_resolve_timeout_seconds: float = 3.0
     live_agent_kb_threshold: float = 0.45
     live_agent_confidence_threshold: float = 0.55
     live_agent_cache_ttl_seconds: int = 3600
     fuzzy_fingerprint_threshold: float = 0.8
     vision_min_labeled_clickables: int = 3
-    embedding_model: str = "gemini-embedding-2"
+    embedding_model: str = "local-hash-v1"
     embedding_dim: int = 768
     embedding_version: str = "1"
     embedding_timeout_seconds: float = 5.0
     # Redis & Session State
+    redis_enabled: bool = False
     redis_url: str = "redis://localhost:6379/0"
     session_state_ttl_seconds: int = 3600
     # OpenTelemetry

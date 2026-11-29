@@ -35,7 +35,7 @@ from app.db.models import (
     NavScreenRow,
 )
 from app.integrations.embedder import get_embedder
-from app.integrations.gemini import GeminiRateLimitedError, embed_text
+from app.integrations.groq_client import GroqRateLimitedError, embed_text
 from app.nav.fingerprint import compute_fuzzy_fingerprint
 from app.nav.search import destination_embedding_text
 from app.recipes.loader import load_all_recipes
@@ -584,7 +584,7 @@ async def import_all_recipes(
                 embedding = await embed_text(
                     destination_embedding_text(dest), task_type="RETRIEVAL_DOCUMENT"
                 )
-            except GeminiRateLimitedError:
+            except GroqRateLimitedError:
                 embedding = None
 
         await upsert_nav_destination(db, app_row, dest, embedding)

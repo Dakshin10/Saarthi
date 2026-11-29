@@ -202,7 +202,7 @@ async def test_label_screens_generates_short_linted_descriptions_with_needs_revi
     async with get_session_factory()() as db:
         await ingest_crawl_records(db, _sample_trace())
 
-        mock_gemini = {
+        mock_llm = {
             "breadcrumb": "Settings > Display",
             "destinations": [
                 {
@@ -230,8 +230,8 @@ async def test_label_screens_generates_short_linted_descriptions_with_needs_revi
         }
         with (
             patch(
-                "app.nav.labeller.call_gemini_structured",
-                new=AsyncMock(return_value=mock_gemini),
+                "app.nav.labeller.call_groq_structured",
+                new=AsyncMock(return_value=mock_llm),
             ),
             patch(
                 "app.nav.labeller.embed_text",
@@ -242,7 +242,7 @@ async def test_label_screens_generates_short_linted_descriptions_with_needs_revi
                 db,
                 app_package="com.android.settings",
                 compute_embeddings=True,
-                use_gemini=True,
+                use_llm=True,
             )
             assert res.destinations_saved >= 1
 

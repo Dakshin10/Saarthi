@@ -1,7 +1,7 @@
 package ai.saarthi.ai
 
 /**
- * Routes tasks across on-device deterministic resolution vs. Saarthi's Gemini + Wispr backend.
+ * Routes tasks across on-device deterministic resolution vs. Saarthi's Groq + Wispr backend.
  */
 object ModelRouter {
 
@@ -22,7 +22,7 @@ object ModelRouter {
 
     sealed interface Route {
         data class OnDevice(val reason: String) : Route
-        data class BackendGemini(val reason: String) : Route
+        data class BackendGroq(val reason: String) : Route
         data class WisprFlow(val reason: String) : Route
         data class Unavailable(val reason: String) : Route
     }
@@ -42,7 +42,7 @@ object ModelRouter {
                 Route.WisprFlow("Wispr Flow streaming STT + Android fallback")
             Task.VISUAL_IDENTIFICATION ->
                 if (req.visualFallbackEnabled) {
-                    Route.BackendGemini("blurred screenshot + numbered marks via Gemini vision")
+                    Route.BackendGroq("blurred screenshot + numbered marks via Groq vision")
                 } else {
                     Route.Unavailable("visual fallback is off in Preferences")
                 }
@@ -50,10 +50,10 @@ object ModelRouter {
                 if (req.needsVision && !req.visualFallbackEnabled) {
                     Route.Unavailable("selection requires vision and visual fallback is off")
                 } else {
-                    Route.BackendGemini("Gemini reasoning over redacted snapshot" + if (req.needsVision) " + blurred crop" else "")
+                    Route.BackendGroq("Groq reasoning over redacted snapshot" + if (req.needsVision) " + blurred crop" else "")
                 }
             Task.AGENT_PLANNING ->
-                Route.BackendGemini("LangGraph + Gemini planning over RedactedSnapshot")
+                Route.BackendGroq("LangGraph + Groq planning over RedactedSnapshot")
         }
     }
 }

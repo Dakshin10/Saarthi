@@ -1,11 +1,10 @@
-"""Phase 7: Gemini Google-Search-grounded high-level plan for uncrawled tasks."""
+"""Phase 7: Groq-powered high-level plan for uncrawled tasks."""
 from __future__ import annotations
 
-import asyncio
 import re
 
-from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.integrations.groq_client import call_groq_text
 
 log = get_logger(__name__)
 
@@ -13,7 +12,7 @@ _STEP_PREFIX_RE = re.compile(r"^\s*(?:\d+[\.\)]\s*|[-*•]\s*)")
 
 
 def parse_grounded_steps(raw_text: str) -> list[str]:
-    """Extract 3-7 clean, concise step lines from grounded model output."""
+    """Extract 3-7 clean, concise step lines from model output."""
     lines: list[str] = []
     for raw_line in (raw_text or "").splitlines():
         cleaned = _STEP_PREFIX_RE.sub("", raw_line).strip()
@@ -29,47 +28,13 @@ def parse_grounded_steps(raw_text: str) -> list[str]:
     return lines
 
 
-async def call_gemini_search_grounded(
+async def call_groq_grounded_plan(
     prompt: str,
     timeout_seconds: float | None = None,
 ) -> tuple[str, list[str]]:
-    """Call Gemini with Google Search grounding enabled, returning (text, source_urls)."""
-    settings = get_settings()
-    if not settings.gemini_api_key:
-        return "", []
-    timeout = timeout_seconds or settings.gemini_resolve_timeout_seconds
-    try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=settings.gemini_api_key)
-
-        def _invoke() -> tuple[str, list[str]]:
-            resp = client.models.generate_content(
-                model=settings.gemini_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.2,
-                ),
-            )
-            text = (getattr(resp, "text", None) or "").strip()
-            urls: list[str] = []
-            candidates = getattr(resp, "candidates", None) or []
-            if candidates:
-                meta = getattr(candidates[0], "grounding_metadata", None)
-                chunks = getattr(meta, "grounding_chunks", None) or []
-                for ch in chunks:
-                    web = getattr(ch, "web", None)
-                    uri = getattr(web, "uri", None) if web else None
-                    if isinstance(uri, str) and uri.startswith("http"):
-                        urls.append(uri)
-            return text, urls
-
-        return await asyncio.wait_for(asyncio.to_thread(_invoke), timeout=timeout)
-    except Exception as exc:
-        log.warning("grounded_plan_failed", error=type(exc).__name__)
-        return "", []
+    """Call Groq LLM for high-level navigation steps, returning (text, source_urls)."""
+    text = await call_groq_text(prompt, timeout_seconds=timeout_seconds, temperature=0.2)
+    return text, []
 
 
 async def fetch_grounded_high_level_plan(
@@ -77,7 +42,7 @@ async def fetch_grounded_high_level_plan(
     app: str | None = None,
     language: str = "en",
 ) -> tuple[list[str], list[str]]:
-    """Return (3-7 high-level steps, grounding_source_urls) for an uncrawled task."""
+    """Return (3-7 high-level steps, source_urls) for an uncrawled task."""
     clean_goal = (goal or "").strip()
     if not clean_goal:
         return [], []
@@ -87,7 +52,7 @@ async def fetch_grounded_high_level_plan(
         f"Give a short 3 to 6 step guide for an Android user to: {clean_goal}{app_hint}.\n"
         f"Language: {language}. Plain simple words, one step per line, no URLs."
     )
-    raw_text, urls = await call_gemini_search_grounded(prompt)
+    raw_text, urls = await call_groq_grounded_plan(prompt)
     steps = parse_grounded_steps(raw_text)
     if len(steps) < 3:
         return [], urls

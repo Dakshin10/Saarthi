@@ -1,23 +1,21 @@
-"""Swappable embedding provider interface and Google Gemini Embedding 2 client."""
+"""Swappable embedding provider interface and deterministic local hash embedder."""
 from __future__ import annotations
 
-import asyncio
+import hashlib
 import math
+import re
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Protocol
 
 from app.core.config import get_settings
-from app.core.logging import get_logger
-
-log = get_logger(__name__)
 
 
-class GeminiRateLimitedError(Exception):
-    """Raised when Gemini returns HTTP 429 / ResourceExhausted (H5)."""
+class GroqRateLimitedError(Exception):
+    """Raised when Groq returns HTTP 429 / rate limit exceeded (H5)."""
 
 
 class Embedder(Protocol):
-    """Swappable embedding provider contract (cloud now, on-device later)."""
+    """Swappable embedding provider contract (cloud or deterministic local)."""
 
     @property
     def model_name(self) -> str: ...
@@ -57,32 +55,35 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     if code == 429:
         return True
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) == 429:
+        return True
     msg = str(exc).lower()
     return (
         "429" in msg
-        or "resourceexhausted" in msg
-        or "resource_exhausted" in msg
+        or "rate limit" in msg
+        or "rate_limit" in msg
+        or "too many requests" in msg
         or "quota" in msg
     )
 
 
-class GeminiEmbedder:
-    """Google Gemini embeddings client built on the official google-genai SDK."""
+_TOKEN_RE = re.compile(r"[\w\u0900-\u097F\u0B80-\u0BFF]+")
+
+
+class LocalHashEmbedder:
+    """Fast L2-normalized hashing embedder over tokens and character trigrams."""
 
     def __init__(
         self,
         *,
-        api_key: str,
-        model_name: str = "gemini-embedding-2",
+        model_name: str = "local-hash-v1",
         dimension: int = 768,
         version: str = "1",
-        timeout_seconds: float = 5.0,
     ) -> None:
-        self._api_key = api_key
         self._model_name = model_name
-        self._dimension = dimension
+        self._dimension = max(8, dimension)
         self._version = version
-        self._timeout_seconds = timeout_seconds
 
     @property
     def model_name(self) -> str:
@@ -96,35 +97,28 @@ class GeminiEmbedder:
     def version(self) -> str:
         return self._version
 
-    def _extract_vectors(self, response: Any) -> list[list[float] | None]:
-        embeddings = getattr(response, "embeddings", None)
-        if embeddings is None and isinstance(response, dict):
-            embeddings = response.get("embeddings")
-        if not embeddings:
-            # Handle singular dict/response shapes safely for mocks
-            single = (
-                response.get("embedding")
-                if isinstance(response, dict)
-                else getattr(response, "embedding", None)
-            )
-            if single is not None:
-                embeddings = [single]
-        if not embeddings:
-            return []
+    def _encode_one(self, text: str) -> list[float] | None:
+        clean = text.strip().lower()
+        if not clean:
+            return None
+        vec = [0.0] * self._dimension
+        tokens = _TOKEN_RE.findall(clean)
+        features: list[tuple[str, float]] = []
+        for tok in tokens:
+            features.append((f"w:{tok}", 2.0))
+            if len(tok) >= 3:
+                for i in range(len(tok) - 2):
+                    features.append((f"c:{tok[i:i+3]}", 1.0))
+        if not features:
+            features.append((f"raw:{clean}", 1.0))
 
-        vectors: list[list[float] | None] = []
-        for item in embeddings:
-            raw = (
-                item.get("values")
-                if isinstance(item, dict)
-                else getattr(item, "values", item)
-            )
-            if not raw:
-                vectors.append(None)
-                continue
-            floats = [float(x) for x in raw][: self._dimension]
-            vectors.append(_l2_normalize(floats) if floats else None)
-        return vectors
+        for feat, weight in features:
+            digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
+            val = int.from_bytes(digest, "little")
+            idx = (val >> 1) % self._dimension
+            sign = 1.0 if (val & 1) == 0 else -1.0
+            vec[idx] += sign * weight
+        return _l2_normalize(vec)
 
     async def embed(
         self,
@@ -133,13 +127,8 @@ class GeminiEmbedder:
         task_type: str = "RETRIEVAL_QUERY",
         timeout_seconds: float | None = None,
     ) -> list[float] | None:
-        clean = text.strip()
-        if not clean:
-            return None
-        batch = await self.embed_batch(
-            [clean], task_type=task_type, timeout_seconds=timeout_seconds
-        )
-        return batch[0] if batch else None
+        _ = task_type, timeout_seconds
+        return self._encode_one(text)
 
     async def embed_batch(
         self,
@@ -148,70 +137,17 @@ class GeminiEmbedder:
         task_type: str = "RETRIEVAL_DOCUMENT",
         timeout_seconds: float | None = None,
     ) -> list[list[float] | None]:
-        indexed_clean = [
-            (idx, t.strip()) for idx, t in enumerate(texts) if t.strip()
-        ]
-        if not indexed_clean:
-            return [None for _ in texts]
-
-        timeout = (
-            timeout_seconds
-            if timeout_seconds is not None
-            else self._timeout_seconds
-        )
-
-        try:
-            from google import genai
-            from google.genai import types
-
-            client = genai.Client(api_key=self._api_key)
-            cfg = types.EmbedContentConfig(
-                task_type=task_type,
-                output_dimensionality=self._dimension,
-            )
-            if len(indexed_clean) == 1:
-                contents: Any = indexed_clean[0][1]
-            else:
-                # Wrap each item in UserContent so google-genai keeps batch items separate.
-                contents = [
-                    types.UserContent(parts=[types.Part.from_text(text=txt)])
-                    for _, txt in indexed_clean
-                ]
-
-            async def _call() -> list[list[float] | None]:
-                res = await asyncio.to_thread(
-                    client.models.embed_content,
-                    model=self._model_name,
-                    contents=contents,
-                    config=cfg,
-                )
-                return self._extract_vectors(res)
-
-            raw_vecs = await asyncio.wait_for(_call(), timeout=timeout)
-            out: list[list[float] | None] = [None for _ in texts]
-            for pos, (orig_idx, _) in enumerate(indexed_clean):
-                if pos < len(raw_vecs):
-                    out[orig_idx] = raw_vecs[pos]
-            return out
-
-        except TimeoutError:
-            log.warning("gemini_embed_timeout", timeout_seconds=timeout)
-            return [None for _ in texts]
-        except Exception as exc:
-            if _is_rate_limit_error(exc):
-                log.warning("gemini_rate_limited")
-                raise GeminiRateLimitedError("Gemini 429") from exc
-            log.error("gemini_embed_error", error_type=type(exc).__name__)
-            return [None for _ in texts]
+        _ = task_type, timeout_seconds
+        return [self._encode_one(t) for t in texts]
 
 
 _override_embedder: Embedder | None = None
-_cached_embedder: GeminiEmbedder | None = None
-_cached_key: tuple[str, str, int, str, float] | None = None
+_cached_embedder: LocalHashEmbedder | None = None
+_cached_key: tuple[str, int, str] | None = None
 
 
 def set_embedder(embedder: Embedder | None) -> None:
-    """Override the process-wide Embedder instance (useful in tests or local swaps)."""
+    """Override the process-wide Embedder instance (useful in tests or swaps)."""
     global _override_embedder
     _override_embedder = embedder
 
@@ -224,19 +160,15 @@ def get_embedder() -> Embedder:
 
     settings = get_settings()
     key = (
-        settings.gemini_api_key,
         settings.embedding_model,
         settings.embedding_dim,
         settings.embedding_version,
-        settings.embedding_timeout_seconds,
     )
     if _cached_embedder is None or _cached_key != key:
-        _cached_embedder = GeminiEmbedder(
-            api_key=settings.gemini_api_key,
+        _cached_embedder = LocalHashEmbedder(
             model_name=settings.embedding_model,
             dimension=settings.embedding_dim,
             version=settings.embedding_version,
-            timeout_seconds=settings.embedding_timeout_seconds,
         )
         _cached_key = key
     return _cached_embedder

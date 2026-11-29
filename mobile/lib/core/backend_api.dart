@@ -77,6 +77,8 @@ class SaarthiBackendApi {
   static const String _prefBackendUrlKey = 'saarthi_backend_url';
   static const String _envBackendUrl = String.fromEnvironment('SAARTHI_BACKEND_URL');
   static const List<String> _defaultCandidates = [
+    'http://10.0.2.2:8010',
+    'http://localhost:8010',
     'http://10.0.2.2:8000',
     'http://localhost:8000',
   ];

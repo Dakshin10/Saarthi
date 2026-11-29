@@ -1,11 +1,10 @@
 """Layer 2 Live Screen Agent — one grounded element-id step at a time (Phase 6)."""
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import time
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from app.agent.nodes.respond import lint_speech_text
 from app.agent.schemas import (
@@ -21,7 +20,8 @@ from app.agent.schemas import (
 from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.integrations.embedder import GeminiRateLimitedError, _is_rate_limit_error
+from app.integrations.embedder import GroqRateLimitedError
+from app.integrations.groq_client import call_groq_structured
 from app.safety.policy import veto_step_reason
 
 log = get_logger(__name__)
@@ -98,46 +98,22 @@ async def call_live_agent_model(
     prompt: str,
     timeout_seconds: float | None = None,
 ) -> dict[str, Any] | None:
-    """Call Gemini Flash-class model with structured JSON output and low temperature."""
+    """Call Groq model with structured JSON output and low temperature."""
     settings = get_settings()
     timeout = (
         timeout_seconds
         if timeout_seconds is not None
-        else settings.gemini_resolve_timeout_seconds
+        else settings.groq_resolve_timeout_seconds
     )
     try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=settings.gemini_api_key)
-        cfg = types.GenerateContentConfig(
-            temperature=settings.gemini_temperature,
-            response_mime_type="application/json",
-            response_schema=LiveAgentDecision.model_json_schema(),
+        return await call_groq_structured(
+            prompt,
+            LiveAgentDecision.model_json_schema(),
+            timeout_seconds=timeout,
         )
-
-        async def _call() -> dict[str, Any] | None:
-            resp = await asyncio.to_thread(
-                client.models.generate_content,
-                model=settings.gemini_model,
-                contents=prompt,
-                config=cfg,
-            )
-            text = getattr(resp, "text", None)
-            if not text:
-                return None
-            return cast(dict[str, Any], json.loads(str(text)))
-
-        return await asyncio.wait_for(_call(), timeout=timeout)
-    except TimeoutError:
-        log.warning("live_agent_timeout", timeout_seconds=timeout)
-        return None
-    except json.JSONDecodeError as exc:
-        log.warning("live_agent_invalid_json", error=str(exc))
-        return None
+    except GroqRateLimitedError:
+        raise
     except Exception as exc:
-        if _is_rate_limit_error(exc):
-            raise GeminiRateLimitedError("Gemini 429") from exc
         log.error("live_agent_error", error_type=type(exc).__name__)
         return None
 

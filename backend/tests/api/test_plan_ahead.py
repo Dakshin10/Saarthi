@@ -71,7 +71,7 @@ def test_fake_phone_completes_known_task_without_waiting_on_2s_delayed_server(
 ) -> None:
     _ = seeded_kb
     set_session_store(InMemorySessionStore(ttl_seconds=3600))
-    monkeypatch.setenv("GEMINI_API_KEY", "test-live-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-live-key")
     old_settings = app_config._settings
     app_config._settings = None
 
@@ -89,7 +89,7 @@ def test_fake_phone_completes_known_task_without_waiting_on_2s_delayed_server(
 
     try:
         with (
-            patch("app.agent.nodes.intent.call_gemini_structured", new=intent_mock),
+            patch("app.agent.nodes.intent.call_groq_structured", new=intent_mock),
             patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),
             patch("app.api.v1.sessions.verify_node", new=_delayed_verify),
             TestClient(app) as client,
@@ -175,7 +175,7 @@ def test_plan_ahead_deviation_triggers_async_recover_directive(
 ) -> None:
     _ = seeded_kb
     set_session_store(InMemorySessionStore(ttl_seconds=3600))
-    monkeypatch.setenv("GEMINI_API_KEY", "test-live-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-live-key")
     old_settings = app_config._settings
     app_config._settings = None
 
@@ -189,7 +189,7 @@ def test_plan_ahead_deviation_triggers_async_recover_directive(
 
     try:
         with (
-            patch("app.agent.nodes.intent.call_gemini_structured", new=intent_mock),
+            patch("app.agent.nodes.intent.call_groq_structured", new=intent_mock),
             patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),
             TestClient(app) as client,
         ):

@@ -441,7 +441,7 @@ async def test_mid_screen_replanning_and_oem_fallback() -> None:
 
 
 @pytest.mark.asyncio
-async def test_plan_node_kb_fast_path_skips_gemini_and_preserves_h3_fallback() -> None:
+async def test_plan_node_kb_fast_path_skips_llm_and_preserves_h3_fallback() -> None:
     async with get_session_factory()() as db:
         await import_all_recipes(db, compute_embeddings=False)
 
@@ -456,8 +456,8 @@ async def test_plan_node_kb_fast_path_skips_gemini_and_preserves_h3_fallback() -
     with (
         patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),
         patch(
-            "app.agent.nodes.plan.call_gemini_structured",
-            new=AsyncMock(side_effect=AssertionError("Gemini must not be called on KB hit")),
+            "app.agent.nodes.plan.call_groq_structured",
+            new=AsyncMock(side_effect=AssertionError("Groq must not be called on KB hit")),
         ),
     ):
         updates = await plan_node(kb_state)
@@ -467,7 +467,7 @@ async def test_plan_node_kb_fast_path_skips_gemini_and_preserves_h3_fallback() -
     assert updates["plan"]["app_package"] == "com.whatsapp"
     assert len(updates["plan"]["steps"]) == 5
 
-    # Unknown app/goal still falls back to Gemini & handles None timeout gracefully (H3)
+    # Unknown app/goal still falls back to Groq & handles None timeout gracefully (H3)
     miss_state = SessionState(
         intent_class="task",
         app="MusicApp",
@@ -477,7 +477,7 @@ async def test_plan_node_kb_fast_path_skips_gemini_and_preserves_h3_fallback() -
     )
     with (
         patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),
-        patch("app.agent.nodes.plan.call_gemini_structured", new=AsyncMock(return_value=None)),
+        patch("app.agent.nodes.plan.call_groq_structured", new=AsyncMock(return_value=None)),
     ):
         fallback_updates = await plan_node(miss_state)
 
@@ -489,7 +489,7 @@ async def test_plan_node_kb_fast_path_skips_gemini_and_preserves_h3_fallback() -
 async def test_e2e_events_endpoint_wires_device_oem_and_ui_locale_into_nav_kb(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("GEMINI_API_KEY", "test-nav-kb-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-nav-kb-key")
     monkeypatch.setattr(app_config, "_settings", None)
 
     aosp_records, aosp_dest = _aosp_settings_trace()
@@ -536,10 +536,10 @@ async def test_e2e_events_endpoint_wires_device_oem_and_ui_locale_into_nav_kb(
 
             with (
                 patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),
-                patch("app.agent.nodes.intent.call_gemini_structured", new=intent_mock),
+                patch("app.agent.nodes.intent.call_groq_structured", new=intent_mock),
                 patch(
-                    "app.agent.nodes.plan.call_gemini_structured",
-                    new=AsyncMock(side_effect=AssertionError("Plan Gemini must stay skipped")),
+                    "app.agent.nodes.plan.call_groq_structured",
+                    new=AsyncMock(side_effect=AssertionError("Plan Groq must stay skipped")),
                 ),
             ):
                 ev = await client.post(

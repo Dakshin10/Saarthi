@@ -26,8 +26,8 @@ async def test_events_endpoint_runs_real_langgraph_agent() -> None:
     """
     await init_db()
     settings = get_settings()
-    orig_key = settings.gemini_api_key
-    settings.gemini_api_key = "live-test-mocked"
+    orig_key = settings.groq_api_key
+    settings.groq_api_key = "live-test-mocked"
 
     try:
         async with AsyncClient(
@@ -68,11 +68,11 @@ async def test_events_endpoint_runs_real_langgraph_agent() -> None:
 
             with (
                 patch(
-                    "app.agent.nodes.intent.call_gemini_structured",
+                    "app.agent.nodes.intent.call_groq_structured",
                     new=AsyncMock(return_value=mock_intent),
                 ),
                 patch(
-                    "app.agent.nodes.plan.call_gemini_structured",
+                    "app.agent.nodes.plan.call_groq_structured",
                     new=AsyncMock(return_value=mock_plan),
                 ),
             ):
@@ -120,4 +120,4 @@ async def test_events_endpoint_runs_real_langgraph_agent() -> None:
                 )
                 assert cp_count == 0
     finally:
-        settings.gemini_api_key = orig_key
+        settings.groq_api_key = orig_key

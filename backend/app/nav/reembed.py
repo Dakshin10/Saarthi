@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.db.models import NavAppRow, NavDestinationRow
-from app.integrations.embedder import Embedder, GeminiRateLimitedError, get_embedder
+from app.integrations.embedder import Embedder, GroqRateLimitedError, get_embedder
 from app.nav.search import _row_to_destination, destination_embedding_text
 
 log = get_logger(__name__)
@@ -65,7 +65,7 @@ async def _embed_with_backoff(
     while True:
         try:
             return await embedder.embed_batch(texts, task_type="RETRIEVAL_DOCUMENT")
-        except GeminiRateLimitedError:
+        except GroqRateLimitedError:
             if attempt >= max_retries:
                 log.warning("reembed_rate_limit_exhausted", retries=attempt)
                 summary.rate_limited_stopped = True

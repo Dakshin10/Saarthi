@@ -29,7 +29,7 @@ from app.db.models import (
     NavElementRow,
     NavScreenRow,
 )
-from app.integrations.gemini import GeminiRateLimitedError
+from app.integrations.groq_client import GroqRateLimitedError
 from app.nav.graph import AppNavGraph, dijkstra_path, edge_cost, find_path
 from app.nav.importer import import_all_recipes
 from app.nav.search import search_destinations
@@ -234,9 +234,9 @@ async def test_semantic_search_uses_embeddings_filters_language_and_handles_429(
         # 429 behavior: raise when fallback disabled, lexical fallback when enabled
         with patch(
             "app.nav.search.embed_text",
-            new=AsyncMock(side_effect=GeminiRateLimitedError("Gemini 429")),
+            new=AsyncMock(side_effect=GroqRateLimitedError("Groq 429")),
         ):
-            with pytest.raises(GeminiRateLimitedError):
+            with pytest.raises(GroqRateLimitedError):
                 await search_destinations(
                     db,
                     "எழுத்து பெரிதாக்கு",

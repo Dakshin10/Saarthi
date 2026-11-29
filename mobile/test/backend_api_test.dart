@@ -24,7 +24,7 @@ void main() {
     expect(firstPlan.steps, isNotEmpty);
     expect(api.isInUnreachableCooldown, isTrue);
     final initialRequests = requestCount;
-    expect(initialRequests, equals(2)); // Both base candidates probed once in parallel.
+    expect(initialRequests, equals(4)); // All candidate URLs probed once in parallel.
 
     final sw = Stopwatch()..start();
     final secondPlan = await api.sendUtterance('mute whatsapp group', AppLanguage.en);
@@ -83,7 +83,7 @@ void main() {
     final plan = await api.sendUtterance('mute group', AppLanguage.en);
     sw.stop();
 
-    expect(api.activeBase, equals('http://localhost:8000'));
+    expect(api.activeBase, equals('http://localhost:8010'));
     expect(api.sessionId, equals('sess_fast'));
     expect(api.isInUnreachableCooldown, isFalse);
     expect(plan.replyText, equals('Ready to guide'));

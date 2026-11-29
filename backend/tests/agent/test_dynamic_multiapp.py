@@ -50,7 +50,7 @@ async def test_intent_routes_system_settings_and_answer_node_returns_dynamic_rep
         device_apps=[{"label": "Instagram", "package_name": "com.instagram.android"}],
     )
     with patch(
-        "app.agent.nodes.intent.call_gemini_structured",
+        "app.agent.nodes.intent.call_groq_structured",
         new=AsyncMock(return_value=None),
     ):
         out = await intent_node(state)

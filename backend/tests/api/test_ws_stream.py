@@ -130,7 +130,7 @@ def test_whatsapp_font_size_full_session_websocket_disconnect_resume_and_otel(
     provider = configure_tracing(test_exporter=exporter)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
 
-    monkeypatch.setenv("GEMINI_API_KEY", "test-live-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-live-key")
     old_settings = app_config._settings
     app_config._settings = None
 
@@ -211,10 +211,10 @@ def test_whatsapp_font_size_full_session_websocket_disconnect_resume_and_otel(
 
     try:
         with (
-            patch("app.agent.nodes.intent.call_gemini_structured", new=intent_mock),
+            patch("app.agent.nodes.intent.call_groq_structured", new=intent_mock),
             patch("app.agent.nodes.plan.plan_from_nav_kb", new=AsyncMock(return_value=None)),
-            patch("app.agent.nodes.plan.call_gemini_structured", new=plan_mock),
-            patch("app.agent.nodes.resolve.call_gemini_structured", new=resolve_mock),
+            patch("app.agent.nodes.plan.call_groq_structured", new=plan_mock),
+            patch("app.agent.nodes.resolve.call_groq_structured", new=resolve_mock),
             patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),
             TestClient(app) as client,
         ):

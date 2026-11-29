@@ -1,4 +1,4 @@
-"""Gemini-assisted screen breadcrumb & natural description labeller + style lint (Phase 2)."""
+"""Groq-assisted screen breadcrumb & natural description labeller + style lint (Phase 2)."""
 from __future__ import annotations
 
 import json
@@ -25,9 +25,9 @@ from app.db.models import (
     NavElementRow,
     NavScreenRow,
 )
-from app.integrations.gemini import (
-    GeminiRateLimitedError,
-    call_gemini_structured,
+from app.integrations.groq_client import (
+    GroqRateLimitedError,
+    call_groq_structured,
     embed_text,
 )
 from app.nav.importer import upsert_nav_destination
@@ -226,7 +226,7 @@ async def label_crawled_screens(
     *,
     app_package: str | None = None,
     compute_embeddings: bool = True,
-    use_gemini: bool = True,
+    use_llm: bool = True,
 ) -> LabelSummary:
     """
     Label crawled NavScreens with breadcrumbs and multilingual natural descriptions
@@ -301,8 +301,8 @@ async def label_crawled_screens(
                 and (e.text_en or e.content_desc or e.text_ta or e.text_hi)
             ]
 
-            gemini_out: dict[str, Any] | None = None
-            if use_gemini:
+            llm_out: dict[str, Any] | None = None
+            if use_llm:
                 prompt = (
                     "You help elderly first-time smartphone users navigate Android.\n"
                     f"App: {app.display_name} ({app.package})\n"
@@ -317,20 +317,20 @@ async def label_crawled_screens(
                     "not the raw menu title."
                 )
                 try:
-                    gemini_out = await call_gemini_structured(prompt, LABEL_SCHEMA)
-                except GeminiRateLimitedError:
+                    llm_out = await call_groq_structured(prompt, LABEL_SCHEMA)
+                except GroqRateLimitedError:
                     summary.rate_limited = True
-                    gemini_out = None
+                    llm_out = None
 
             final_crumb = str(
-                (gemini_out or {}).get("breadcrumb") or crumb
+                (llm_out or {}).get("breadcrumb") or crumb
             ).strip()
             scr.breadcrumb = final_crumb
             summary.screens_labelled += 1
 
             dest_specs: list[dict[str, Any]] = []
-            if gemini_out and isinstance(gemini_out.get("destinations"), list):
-                dest_specs = [d for d in gemini_out["destinations"] if isinstance(d, dict)]
+            if llm_out and isinstance(llm_out.get("destinations"), list):
+                dest_specs = [d for d in llm_out["destinations"] if isinstance(d, dict)]
 
             if not dest_specs:
                 leaf = final_crumb.rsplit(">", 1)[-1].strip()
@@ -402,7 +402,7 @@ async def label_crawled_screens(
                             destination_embedding_text(dest),
                             task_type="RETRIEVAL_DOCUMENT",
                         )
-                    except GeminiRateLimitedError:
+                    except GroqRateLimitedError:
                         summary.rate_limited = True
                         vec = None
                 await upsert_nav_destination(db, app_row, dest, vec)

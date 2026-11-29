@@ -20,7 +20,7 @@ from app.agent.schemas import (
 )
 from app.db.models import NavAppRow, NavDestinationRow
 from app.integrations.embedder import get_embedder
-from app.integrations.gemini import GeminiRateLimitedError, embed_text
+from app.integrations.groq_client import GroqRateLimitedError, embed_text
 
 
 @dataclass
@@ -146,7 +146,7 @@ async def search_destinations(
 ) -> list[DestinationSearchResult]:
     """
     Semantic top-k search over nav_destinations with language filtering.
-    Uses Gemini embeddings (handling 429 identically to Gemini structured calls)
+    Uses configured embeddings (handling 429 identically to structured LLM calls)
     with cosine distance on Postgres+pgvector or in-memory cosine/lexical scoring on SQLite.
     """
     lang = normalize_search_lang(language, query)
@@ -183,7 +183,7 @@ async def search_destinations(
     try:
         for form in variants:
             q_vecs.append(await embed_text(form, task_type="RETRIEVAL_QUERY"))
-    except GeminiRateLimitedError:
+    except GroqRateLimitedError:
         if not fallback_on_rate_limit:
             raise
         rate_limited = True

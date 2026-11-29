@@ -203,5 +203,5 @@ def get_tts_service() -> CloudNeuralTtsService:
         Path(settings.tts_cache_dir),
         settings.tts_cdn_base_url,
     )
-    provider = GoogleCloudTtsProvider(settings.gemini_api_key)
+    provider = GoogleCloudTtsProvider(settings.tts_api_key)
     return CloudNeuralTtsService(provider=provider, cache=cache)

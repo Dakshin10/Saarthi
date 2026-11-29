@@ -14,7 +14,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import create_graph
-from app.agent.nodes.plan import _app_to_package, _resolve_installed_package
+from app.agent.nodes.plan import _resolve_installed_package
 from app.agent.nodes.recover import recover_node
 from app.agent.nodes.verify import verify_node
 from app.agent.prompts.messages import get_message
@@ -24,7 +24,6 @@ from app.agent.schemas import (
     Directive,
     Event,
     EventResponse,
-    GuideStepDirective,
     HoldDirective,
     Plan,
     PostconditionPackage,
@@ -58,7 +57,7 @@ from app.core.tracing import session_span
 from app.db.database import get_db
 from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
 from app.db.models import Session as DbSession
-from app.integrations.gemini import GeminiRateLimitedError, call_gemini_structured
+from app.integrations.groq_client import GroqRateLimitedError, call_groq_structured
 from app.nav.planner import infer_oem_from_device_model
 from app.nav.promote import record_successful_trace
 
@@ -227,7 +226,7 @@ async def _run_agent(
 
     try:
         out_dict = await _GRAPH.ainvoke(state)
-    except GeminiRateLimitedError:
+    except GroqRateLimitedError:
         msg = get_message("fast_path_only", state.prefs.language)
         return EventResponse(
             event_seq=event.event_seq,
@@ -419,7 +418,7 @@ async def handle_event(
             "transport": "http",
         },
     ):
-        if settings.gemini_api_key == "ci-placeholder":
+        if settings.groq_api_key == "ci-placeholder":
             response = _canned_response(body)
         else:
             cp_res = await db.execute(
@@ -840,7 +839,7 @@ async def session_stream(
                         task.add_done_callback(bg_tasks.discard)
                         continue
 
-                    if settings.gemini_api_key == "ci-placeholder":
+                    if settings.groq_api_key == "ci-placeholder":
                         resp = _canned_response(event)
                     else:
                         cp_res = await db.execute(
@@ -926,7 +925,7 @@ async def circle_ask(
     selected = body.selected_text.strip()
     context = body.surrounding_context.strip()
 
-    if settings.gemini_api_key and settings.gemini_api_key != "ci-placeholder":
+    if settings.groq_api_key and settings.groq_api_key != "ci-placeholder":
         prompt = (
             "You are Saarthi, a calm mobile companion for elderly users.\n"
             f"Language: {body.language}\n"
@@ -938,15 +937,15 @@ async def circle_ask(
         )
         llm_res: dict[str, object] | None = None
         if body.image_base64 and body.perception_mode in ("HYBRID", "VISION_ONLY"):
-            from app.agent.nodes.vision_fallback import call_vision_gemini
+            from app.agent.nodes.vision_fallback import call_vision_groq
 
             img_bytes = b""
             with contextlib.suppress(Exception):
                 img_bytes = base64.b64decode(body.image_base64)
             if img_bytes:
-                llm_res = await call_vision_gemini(prompt, img_bytes, {})
+                llm_res = await call_vision_groq(prompt, img_bytes, {})
         if llm_res is None:
-            llm_res = await call_gemini_structured(
+            llm_res = await call_groq_structured(
                 prompt,
                 {
                     "type": "object",

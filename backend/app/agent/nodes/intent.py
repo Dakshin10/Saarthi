@@ -12,7 +12,7 @@ from app.agent.prompts.messages import get_message
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import AskDirective, EndDirective, GuideStepDirective, Plan, SpeakDirective
 from app.agent.state import SessionState
-from app.integrations.gemini import call_gemini_structured
+from app.integrations.groq_client import call_groq_structured
 from app.safety.policy import is_refused_intent
 
 _QUICK_REPLY_MAP: dict[str, tuple[str, ...]] = {
@@ -151,7 +151,7 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             ).model_dump(),
         }
 
-    # Fast path for local/cloud quick replies (yes/no/repeat/stop) — skip Gemini LLM
+    # Fast path for local/cloud quick replies (yes/no/repeat/stop) — skip LLM
     quick_cmd = match_quick_reply(transcript)
     if quick_cmd is not None:
         lang = state.prefs.language
@@ -231,9 +231,12 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"
         f"Classify this user utterance and extract app and goal.\n"
-        f"- Pick `app` matching an installed app on the phone when applicable.\n"
-        f"- For phone/OS settings (Bluetooth, Wi-Fi, brightness, dark mode, battery, volume, storage, accessibility, date/time), set intent_class='task', app='Settings', ambiguous_app=false.\n"
-        f"- For `how_to_question`, `explain_screen`, or `chitchat`, populate `answer_speech` and `answer_caption`.\n"
+        "- Pick `app` matching an installed app on the phone when applicable.\n"
+        "- For phone/OS settings (Bluetooth, Wi-Fi, brightness, dark mode, battery, "
+        "volume, storage, accessibility, date/time), set intent_class='task', "
+        "app='Settings', ambiguous_app=false.\n"
+        "- For `how_to_question`, `explain_screen`, or `chitchat`, populate "
+        "`answer_speech` and `answer_caption`.\n"
         f"Code-mixed examples:\n"
         f"- 'WhatsApp-la font size perusa maathanum' -> "
         f"task, app='WhatsApp', goal='increase font size'\n"
@@ -248,7 +251,7 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         f"answer_speech, answer_caption."
     )
 
-    raw = await call_gemini_structured(
+    raw = await call_groq_structured(
         prompt, IntentResult.model_json_schema()
     )
     gemini_calls = state.gemini_calls + 1

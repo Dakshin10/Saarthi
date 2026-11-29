@@ -1,11 +1,10 @@
-"""Phase 1 tests: gemini-embedding-2 migration, model versioning, Alembic, and re-embedding."""
+"""Phase 1 tests: local hash embedder, model versioning, Alembic, and re-embedding."""
 from __future__ import annotations
 
 import math
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -18,8 +17,8 @@ from app.core import config as app_config
 from app.db.database import get_session_factory
 from app.db.models import EmbeddingVector, NavDestinationRow
 from app.integrations.embedder import (
-    GeminiEmbedder,
-    GeminiRateLimitedError,
+    GroqRateLimitedError,
+    LocalHashEmbedder,
     get_embedder,
     set_embedder,
 )
@@ -35,7 +34,7 @@ class _FakeEmbedder:
     def __init__(
         self,
         *,
-        model_name: str = "gemini-embedding-2",
+        model_name: str = "local-hash-v1",
         dimension: int = 768,
         version: str = "1",
         rate_limit_failures_before_ok: int = 0,
@@ -72,10 +71,10 @@ class _FakeEmbedder:
             self._fail_always_after_calls is not None
             and len(self.calls) > self._fail_always_after_calls
         ):
-            raise GeminiRateLimitedError("Gemini 429 persistent")
+            raise GroqRateLimitedError("Groq 429 persistent")
         if self._remaining_429 > 0:
             self._remaining_429 -= 1
-            raise GeminiRateLimitedError("Gemini 429 transient")
+            raise GroqRateLimitedError("Groq 429 transient")
         out: list[list[float] | None] = []
         for idx, txt in enumerate(texts):
             vec = [0.0] * self.dimension
@@ -87,61 +86,39 @@ class _FakeEmbedder:
 
 
 @pytest.mark.asyncio
-async def test_gemini_embedder_uses_google_genai_768_and_normalizes() -> None:
-    captured: list[dict[str, object]] = []
-
-    def _fake_embed_content(**kwargs: object) -> object:
-        captured.append(dict(kwargs))
-        contents = kwargs["contents"]
-        count = len(contents) if isinstance(contents, list) else 1
-        embs = [SimpleNamespace(values=[3.0, 4.0] + [0.0] * 766) for _ in range(count)]
-        return SimpleNamespace(embeddings=embs)
-
-    fake_client = SimpleNamespace(models=SimpleNamespace(embed_content=_fake_embed_content))
-    with patch("google.genai.Client", return_value=fake_client):
-        embedder = GeminiEmbedder(
-            api_key="ci-test",
-            model_name="gemini-embedding-2",
-            dimension=768,
-            version="1",
-        )
-        single = await embedder.embed("change font size", task_type="RETRIEVAL_QUERY")
-        batch = await embedder.embed_batch(
-            ["first screen", "   ", "second screen"],
-            task_type="RETRIEVAL_DOCUMENT",
-        )
+async def test_local_hash_embedder_768_and_normalizes() -> None:
+    embedder = LocalHashEmbedder(
+        model_name="local-hash-v1",
+        dimension=768,
+        version="1",
+    )
+    single = await embedder.embed("change font size", task_type="RETRIEVAL_QUERY")
+    batch = await embedder.embed_batch(
+        ["first screen", "   ", "second screen"],
+        task_type="RETRIEVAL_DOCUMENT",
+    )
 
     assert single is not None
     assert len(single) == 768
     norm = math.sqrt(sum(v * v for v in single))
     assert norm == pytest.approx(1.0, abs=1e-6)
-    assert single[0] == pytest.approx(0.6, abs=1e-6)
-    assert single[1] == pytest.approx(0.8, abs=1e-6)
 
-    assert captured[0]["model"] == "gemini-embedding-2"
-    cfg0: object = captured[0]["config"]
-    assert cfg0.output_dimensionality == 768  # type: ignore[attr-defined]
-    assert cfg0.task_type == "RETRIEVAL_QUERY"  # type: ignore[attr-defined]
-
-    # Batch preserves None slot for blank text and wraps multi-text items cleanly.
     assert len(batch) == 3
     assert batch[0] is not None and len(batch[0]) == 768
     assert batch[1] is None
     assert batch[2] is not None and len(batch[2]) == 768
-    assert isinstance(captured[1]["contents"], list)
-    assert len(captured[1]["contents"]) == 2
 
 
 @pytest.mark.asyncio
-async def test_gemini_embedder_raises_on_429_rate_limit() -> None:
-    def _boom(**_kwargs: object) -> object:
-        raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
-
-    fake_client = SimpleNamespace(models=SimpleNamespace(embed_content=_boom))
-    with patch("google.genai.Client", return_value=fake_client):
-        embedder = GeminiEmbedder(api_key="ci-test")
-        with pytest.raises(GeminiRateLimitedError):
-            await embedder.embed("hello")
+async def test_local_hash_embedder_ranks_matching_query_higher() -> None:
+    embedder = LocalHashEmbedder(dimension=768)
+    q = await embedder.embed("increase font size whatsapp")
+    match = await embedder.embed("WhatsApp Settings Chats Font size")
+    unrelated = await embedder.embed("airplane mode bluetooth wifi")
+    assert q is not None and match is not None and unrelated is not None
+    sim_match = sum(a * b for a, b in zip(q, match, strict=True))
+    sim_unrelated = sum(a * b for a, b in zip(q, unrelated, strict=True))
+    assert sim_match > sim_unrelated
 
 
 def test_embedding_vector_sqlite_and_postgres_dialects(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -217,7 +194,7 @@ async def test_search_ignores_vectors_from_other_embedding_models() -> None:
 
 @pytest.mark.asyncio
 async def test_reembed_idempotent_batches_backoff_and_resume() -> None:
-    fake_embedder = _FakeEmbedder(model_name="gemini-embedding-2", dimension=768, version="1")
+    fake_embedder = _FakeEmbedder(model_name="local-hash-v1", dimension=768, version="1")
     try:
         set_embedder(fake_embedder)
         async with get_session_factory()() as db:
@@ -230,7 +207,7 @@ async def test_reembed_idempotent_batches_backoff_and_resume() -> None:
             assert len(rows) >= 4
             # Mark first row as already up-to-date, second row with stale model, others NULL
             rows[0].embedding = [1.0] + [0.0] * 767
-            rows[0].embedding_model = "gemini-embedding-2"
+            rows[0].embedding_model = "local-hash-v1"
             rows[0].embedding_version = "1"
             rows[1].embedding = [1.0, 0.0, 0.0, 0.0]
             rows[1].embedding_model = "old-model"

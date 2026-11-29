@@ -73,7 +73,7 @@ async def test_vision_fallback_requires_opt_in_and_maps_numbered_marks() -> None
     snap = _sparse_snap()
 
     # 1. Default visual_fallback=False blocks vision call
-    with patch("app.agent.nodes.vision_fallback.call_vision_gemini") as mock_call:
+    with patch("app.agent.nodes.vision_fallback.call_vision_groq") as mock_call:
         out_off = await vision_fallback_node(
             SessionState(
                 session_id="s-v1",
@@ -88,7 +88,7 @@ async def test_vision_fallback_requires_opt_in_and_maps_numbered_marks() -> None
 
     # 2. Opt-in visual_fallback=True maps mark_number -> element_id and discards bytes
     with patch(
-        "app.agent.nodes.vision_fallback.call_vision_gemini",
+        "app.agent.nodes.vision_fallback.call_vision_groq",
         return_value={
             "action": "tap",
             "mark_number": 2,

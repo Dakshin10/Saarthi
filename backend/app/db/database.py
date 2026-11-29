@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -54,9 +54,18 @@ async def init_db(*, drop_first: bool = False) -> None:
     """Create all tables. Pass drop_first=True in tests to wipe state between runs."""
     engine = get_engine()
     async with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         if drop_first:
             await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        if engine.dialect.name == "postgresql":
+            await conn.execute(
+                text(
+                    "ALTER TABLE preferences ADD COLUMN IF NOT EXISTS "
+                    "consent_trace BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

@@ -22,10 +22,9 @@ from app.agent.schemas import (
 from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.db.database import get_session_factory
-from app.integrations.gemini import call_gemini_structured
+from app.integrations.groq_client import call_groq_structured
 from app.nav.planner import plan_from_nav_kb
 from app.recipes.loader import find_recipe
-
 
 _SYSTEM_SETTING_KEYWORDS: tuple[str, ...] = (
     "bluetooth",
@@ -78,7 +77,7 @@ def _resolve_installed_package(
     transcript: str | None = None,
     device_apps: list[dict[str, str]] | None = None,
 ) -> str | None:
-    """Resolve package dynamically from phone's installed apps, common AOSP defaults, or system Settings."""
+    """Resolve package from phone's installed apps, common AOSP defaults, or system Settings."""
     candidates = [c.strip().lower() for c in (app, transcript) if c and c.strip()]
     if device_apps and candidates:
         sorted_apps = sorted(
@@ -143,7 +142,7 @@ def _app_to_package(app: str | None) -> str | None:
 
 async def plan_node(state: SessionState) -> dict[str, Any]:
     """
-    Generate a validated Plan using Navigation KB fast path, else recipe prior + Gemini.
+    Generate a validated Plan using Navigation KB fast path, else recipe prior + Groq.
     """
     if state.directive is not None:
         return {}
@@ -191,6 +190,15 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)
     if recipe is None:
+        if state.snapshot is not None:
+            return {
+                "live_agent_active": True,
+                "plan": None,
+                "high_level_plan": list(state.high_level_plan),
+                "grounding_source_urls": list(state.grounding_source_urls),
+                "gemini_calls": state.gemini_calls,
+            }
+
         grounded_steps = list(state.high_level_plan)
         grounded_urls = list(state.grounding_source_urls)
         gemini_calls = state.gemini_calls
@@ -203,15 +211,6 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             )
             if grounded_steps or grounded_urls:
                 gemini_calls += 1
-
-        if state.snapshot is not None:
-            return {
-                "live_agent_active": True,
-                "plan": None,
-                "high_level_plan": grounded_steps,
-                "grounding_source_urls": grounded_urls,
-                "gemini_calls": gemini_calls,
-            }
 
         if grounded_steps:
             goal_text = (state.goal or state.transcript or "Task").strip()
@@ -232,6 +231,33 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                 ).model_dump(),
             }
 
+        # When the target app/Settings package is known and no recipe/LLM plan came back,
+        # start live screen mode right away instead of burning a second timeout call.
+        goal_text = (state.goal or state.transcript or "").strip()
+        if state.current_step == 0 and app_pkg is not None and goal_text:
+            target_label = state.app or (
+                "Settings" if app_pkg == "com.android.settings" else "the app"
+            )
+            dynamic_steps = [
+                f"Open {target_label}",
+                f"Look for {goal_text}",
+            ]
+            speech_txt, cap_txt = build_grounded_confirm_speech(
+                goal_text, len(dynamic_steps), state.prefs.language
+            )
+            return {
+                "phase": "confirming",
+                "live_agent_active": True,
+                "plan": None,
+                "high_level_plan": dynamic_steps,
+                "gemini_calls": gemini_calls,
+                "directive": ConfirmIntentDirective(
+                    speech_text=speech_txt,
+                    caption_text=cap_txt,
+                    chips=build_grounded_confirm_chips(state.prefs.language),
+                ).model_dump(),
+            }
+
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"
         f"Create a step-by-step Plan JSON for the user's task.\n"
@@ -242,7 +268,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
         f"Return valid Plan JSON."
     )
 
-    raw = await call_gemini_structured(prompt, Plan.model_json_schema())
+    raw = await call_groq_structured(prompt, Plan.model_json_schema())
     gemini_calls = state.gemini_calls + 1
 
     if raw is None:
@@ -256,7 +282,9 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             and app_pkg is not None
             and goal_text
         ):
-            target_label = state.app or ("Settings" if app_pkg == "com.android.settings" else "the app")
+            target_label = state.app or (
+                "Settings" if app_pkg == "com.android.settings" else "the app"
+            )
             dynamic_steps = [
                 f"Open {target_label}",
                 f"Look for {goal_text}",

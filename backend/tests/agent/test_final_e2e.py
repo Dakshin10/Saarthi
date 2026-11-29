@@ -18,7 +18,7 @@ from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.db.database import init_db
 from app.db.models import Install, NavDestinationRow, NavScreenRow, TraceLogRow
-from app.integrations.embedder import GeminiRateLimitedError
+from app.integrations.embedder import GroqRateLimitedError
 from app.main import create_app
 from app.nav.importer import import_all_recipes
 from app.nav.ingest import ingest_crawl_records
@@ -94,7 +94,7 @@ async def test_final_fake_phone_e2e_all_paths(tmp_path) -> None:
 
         # 3. Layer 3 Vision fallback (opt-in visual_fallback=True)
         with patch(
-            "app.agent.nodes.vision_fallback.call_vision_gemini",
+            "app.agent.nodes.vision_fallback.call_vision_groq",
             return_value={
                 "action": "tap",
                 "mark_number": 1,
@@ -187,7 +187,7 @@ async def test_final_fake_phone_e2e_all_paths(tmp_path) -> None:
             ],
         }
         with patch(
-            "app.agent.nodes.vision_fallback.call_vision_gemini",
+            "app.agent.nodes.vision_fallback.call_vision_groq",
             return_value={
                 "action": "tap",
                 "mark_number": 1,
@@ -242,12 +242,12 @@ async def test_final_fake_phone_e2e_all_paths(tmp_path) -> None:
             # Offline / rate-limit fallback returns graceful SPEAK fast-path message
             sess_r = client.post("/v1/sessions", headers=headers, json={"entry_point": "chat"})
             sid = sess_r.json()["session_id"]
-            orig_key = get_settings().gemini_api_key
-            get_settings().gemini_api_key = "test-e2e-key"
+            orig_key = get_settings().groq_api_key
+            get_settings().groq_api_key = "test-e2e-key"
             try:
                 with patch(
-                    "app.agent.nodes.intent.call_gemini_structured",
-                    side_effect=GeminiRateLimitedError("429"),
+                    "app.agent.nodes.intent.call_groq_structured",
+                    side_effect=GroqRateLimitedError("429"),
                 ):
                     off_r = client.post(
                         f"/v1/sessions/{sid}/events",
@@ -261,7 +261,7 @@ async def test_final_fake_phone_e2e_all_paths(tmp_path) -> None:
                 assert off_r.status_code == 200
                 assert off_r.json()["directive"]["type"] == "SPEAK"
             finally:
-                get_settings().gemini_api_key = orig_key
+                get_settings().groq_api_key = orig_key
 
             # Verify per-device deletion cleans install + traces
             del_resp = client.delete("/v1/devices/me/data", headers=headers)
@@ -326,7 +326,7 @@ async def test_final_fake_phone_e2e_all_paths(tmp_path) -> None:
             promoted = await promote_ready_traces(db, min_occurrences=3)
             assert len(promoted) == 1
             with patch(
-                "app.integrations.gemini.embed_text",
+                "app.integrations.groq_client.embed_text",
                 new=AsyncMock(return_value=[0.1] * 4),
             ):
                 approved = await approve_candidate_destination(db, promoted[0])

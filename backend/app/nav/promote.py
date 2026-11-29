@@ -243,7 +243,7 @@ async def approve_candidate_destination(
     """Approve candidate destination, label EN/TA/HI via labeller.py, embed, and activate edges."""
     from app.agent.schemas import NavApp, NavDestination, NavSource
     from app.integrations.embedder import get_embedder
-    from app.integrations.gemini import embed_text
+    from app.integrations.groq_client import embed_text
     from app.nav.labeller import _fallback_descriptions, lint_descriptions_dict
     from app.nav.search import destination_embedding_text
 

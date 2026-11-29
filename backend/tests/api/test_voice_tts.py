@@ -141,7 +141,7 @@ async def test_voice_token_returns_client_auth_wispr_ws_url() -> None:
 async def test_quick_replies_skip_llm(utterance: str, expected_cmd: str) -> None:
     assert match_quick_reply(utterance) == expected_cmd
     llm_mock = AsyncMock()
-    with patch("app.agent.nodes.intent.call_gemini_structured", new=llm_mock):
+    with patch("app.agent.nodes.intent.call_groq_structured", new=llm_mock):
         out = await intent_node(SessionState(session_id="s1", transcript=utterance))
     assert out["control_command"] == expected_cmd
     assert llm_mock.await_count == 0

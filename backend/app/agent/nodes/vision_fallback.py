@@ -1,7 +1,6 @@
 """Phase 11: Layer 3 Vision Fallback with numbered marks and zero screenshot persistence."""
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
@@ -11,6 +10,7 @@ from app.agent.schemas import AskDirective, ScreenSnapshot
 from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.integrations.groq_client import call_vision_groq as _groq_vision_call
 
 log = get_logger(__name__)
 
@@ -33,51 +33,16 @@ def is_tree_sparse(
     return labeled_clickables < threshold
 
 
-async def call_vision_gemini(
+async def call_vision_groq(
     prompt: str,
     image_bytes: bytes,
     mark_to_element_id: dict[int, str],
     timeout_seconds: float | None = None,
 ) -> dict[str, Any] | None:
-    """Call Gemini multimodal with a blurred, numbered screenshot and return LiveAgentDecision."""
-    settings = get_settings()
-    if not settings.gemini_api_key or not image_bytes:
-        return None
-    timeout = timeout_seconds or settings.gemini_resolve_timeout_seconds
-    try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=settings.gemini_api_key)
-
-        def _invoke() -> dict[str, Any] | None:
-            resp = client.models.generate_content(
-                model=settings.gemini_model,
-                contents=types.Content(
-                    parts=[
-                        types.Part.from_text(text=prompt),
-                        types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
-                    ]
-                ),
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.1,
-                ),
-            )
-            raw_text = (getattr(resp, "text", None) or "").strip()
-            if not raw_text:
-                return None
-            parsed = json.loads(raw_text)
-            if isinstance(parsed, dict) and "mark_number" in parsed and "element_id" not in parsed:
-                mark = parsed.pop("mark_number")
-                if isinstance(mark, int) and mark in mark_to_element_id:
-                    parsed["element_id"] = mark_to_element_id[mark]
-            return parsed if isinstance(parsed, dict) else None
-
-        return await asyncio.wait_for(asyncio.to_thread(_invoke), timeout=timeout)
-    except Exception as exc:
-        log.warning("vision_fallback_call_failed", error=type(exc).__name__)
-        return None
+    """Call Groq multimodal vision with a blurred, numbered screenshot."""
+    return await _groq_vision_call(
+        prompt, image_bytes, mark_to_element_id, timeout_seconds=timeout_seconds
+    )
 
 
 async def vision_fallback_node(
@@ -119,7 +84,7 @@ async def vision_fallback_node(
     )
 
     try:
-        raw = await call_vision_gemini(prompt, img, marks)
+        raw = await call_vision_groq(prompt, img, marks)
     finally:
         # Never persist or forward screenshot bytes
         img = b""

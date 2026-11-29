@@ -176,7 +176,7 @@ def apply_screen_diff(
 
 _override_store: SessionStateStore | None = None
 _cached_store: SessionStateStore | None = None
-_cached_key: tuple[str, int, str] | None = None
+_cached_key: tuple[str, int, str, bool] | None = None
 
 
 def set_session_store(store: SessionStateStore | None) -> None:
@@ -186,18 +186,23 @@ def set_session_store(store: SessionStateStore | None) -> None:
 
 
 def get_session_store() -> SessionStateStore:
-    """Return the active SessionStateStore (Redis in dev/prod, TTL in-memory in test)."""
+    """Return the active SessionStateStore (Redis when enabled, TTL in-memory otherwise)."""
     global _cached_store, _cached_key
     if _override_store is not None:
         return _override_store
 
     settings = get_settings()
-    key = (settings.redis_url, settings.session_state_ttl_seconds, settings.app_env)
+    key = (
+        settings.redis_url,
+        settings.session_state_ttl_seconds,
+        settings.app_env,
+        settings.redis_enabled,
+    )
     if _cached_store is not None and _cached_key == key:
         return _cached_store
 
     fallback = InMemorySessionStore(ttl_seconds=settings.session_state_ttl_seconds)
-    if settings.app_env == "test":
+    if settings.app_env == "test" or not settings.redis_enabled:
         _cached_store = fallback
     else:
         import redis.asyncio as aioredis

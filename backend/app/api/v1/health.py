@@ -1,4 +1,4 @@
-"""Health check endpoint — checks DB, Gemini, and Wispr reachability."""
+"""Health check endpoint — checks DB, Groq, and Wispr reachability."""
 from __future__ import annotations
 
 import httpx
@@ -36,10 +36,10 @@ async def health() -> JSONResponse:
 
     # Skip external network probes in test env
     if settings.app_env == "test":
-        checks["gemini"] = "skipped_test"
+        checks["groq"] = "skipped_test"
         checks["wispr"] = "skipped_test"
     else:
-        checks["gemini"] = await _check_url("https://generativelanguage.googleapis.com")
+        checks["groq"] = await _check_url("https://api.groq.com/openai/v1/models")
         checks["wispr"] = await _check_url(settings.wispr_base_url)
 
     db_ok = checks["db"] == "ok"
