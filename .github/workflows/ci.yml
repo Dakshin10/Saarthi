@@ -56,10 +56,14 @@ jobs:
         run: ruff check .
 
       - name: Mypy type check
-        run: mypy app || true   # non-blocking until P2 stubs land
+        run: mypy --strict app
 
       - name: Pytest
         run: pytest --tb=short -q
+
+      - name: Offline Eval Regression Gate
+        working-directory: .
+        run: python eval/report.py --mode offline --gate
 
   secrets-scan:
     name: Secrets scan (G1)

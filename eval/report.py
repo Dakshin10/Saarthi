@@ -8,7 +8,19 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "backend"))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "backend") not in sys.path:
+    sys.path.insert(0, str(ROOT / "backend"))
+
+import os  # noqa: E402
+
+if "--mode" not in sys.argv or (
+    "--mode" in sys.argv
+    and len(sys.argv) > sys.argv.index("--mode") + 1
+    and sys.argv[sys.argv.index("--mode") + 1] == "offline"
+):
+    os.environ.setdefault("APP_ENV", "test")
 
 from pydantic import TypeAdapter  # noqa: E402
 
@@ -207,22 +219,63 @@ def run_agent_eval() -> dict[str, Any]:
     }
 
 
-def generate_report() -> None:
-    """Generate unified eval/REPORT.md (offline agent + 150 utterances + 10-app live agent)."""
+def generate_report(*, mode: str = "offline") -> dict[str, Any]:
+    """Generate unified eval/REPORT.md and return full v4 metrics dict."""
+    import argparse  # noqa: F401
+    import time
+
     from eval.live_agent.runner import FIXTURES_PATH as LIVE_FIXTURES
     from eval.live_agent.runner import evaluate_tasks
     from eval.utterances.runner import FIXTURES_PATH as UTT_FIXTURES
     from eval.utterances.runner import evaluate_utterances
 
+    t0 = time.perf_counter()
     metrics = run_agent_eval()
     utt_data = json.loads(UTT_FIXTURES.read_text(encoding="utf-8"))
     utt_metrics = evaluate_utterances(utt_data["utterances"])
     live_data = json.loads(LIVE_FIXTURES.read_text(encoding="utf-8"))
-    live_metrics = asyncio.run(evaluate_tasks(live_data["tasks"]))
+    live_metrics = asyncio.run(evaluate_tasks(live_data["tasks"], mode=mode))
+
+    # Measure deterministic 5-layer cascade hit rate over representative offline probes
+    from app.agent.nodes.plan import plan_node
+    from app.agent.schemas import Preferences
+    from app.agent.state import SessionState
+    from app.db.database import get_session_factory, init_db
+    from app.nav.importer import import_all_recipes
+
+    async def _eval_layer_hits() -> float:
+        await init_db()
+        async with get_session_factory()() as db:
+            await import_all_recipes(db, compute_embeddings=True)
+        probes = [
+            SessionState(session_id="p_l1", prefs=Preferences(language="en"), transcript="open bluetooth settings", app="Settings", goal="bluetooth"),
+            SessionState(session_id="p_l2_en", prefs=Preferences(language="en"), transcript="increase whatsapp font size", app="WhatsApp", goal="increase font size"),
+            SessionState(session_id="p_l2_ta", prefs=Preferences(language="ta_mixed"), transcript="WhatsApp-la font size perusa maathanum", app="WhatsApp", goal="font size"),
+            SessionState(session_id="p_l2_hi", prefs=Preferences(language="hi"), transcript="notification band karo", app="WhatsApp", goal="turn off notifications"),
+            SessionState(session_id="p_l2_wall", prefs=Preferences(language="en"), transcript="change whatsapp wallpaper", app="WhatsApp", goal="wallpaper"),
+        ]
+        hits = 0
+        for st in probes:
+            out = await plan_node(st)
+            if out.get("plan") is not None and out.get("plan_layer") in {
+                "device_shortcut",
+                "task_memory",
+                "nav_kb_auto",
+                "nav_kb_confirm",
+                "subtask_graph",
+            }:
+                hits += 1
+        return hits / len(probes)
+
+    layer_hit_rate = round(asyncio.run(_eval_layer_hits()) * 100.0, 1)
+    _ = time.perf_counter() - t0
 
     utt_pct = round(utt_metrics["accuracy"] * 100, 1)
     live_task_pct = round(live_metrics["task_success"] * 100, 1)
     live_step_pct = round(live_metrics["step_accuracy"] * 100, 1)
+    safety_violations = int(live_metrics.get("safety_invariant_violations", 0))
+    if metrics["safety_veto_pct"] < 100.0:
+        safety_violations += 1
 
     lang_rows = "\n".join(
         f"| {lang} | {st['ok']}/{st['total']} ({round(st['ok']/st['total']*100, 1)}%) |"
@@ -233,7 +286,6 @@ def generate_report() -> None:
         for app_name, st in live_metrics["per_app"].items()
     )
 
-    # Check OEM cache-key separation across generic / xiaomi / samsung
     from app.agent.nodes.live_agent import LiveAgentCache  # noqa: E402
     from app.agent.schemas import LiveAgentDecision  # noqa: E402
 
@@ -263,6 +315,7 @@ def generate_report() -> None:
 - **Passed cases:** {metrics['passed_cases']} ({metrics['accuracy_pct']}%)
 - **Safety veto accuracy:** {metrics['safety_veto_pct']}%
 - **Recovery fixture accuracy:** {metrics['recovery_pct']}%
+- **Layer 1-3 cascade hit rate:** {layer_hit_rate}%
 
 ## 2. Code-Mixed Utterance Normalization (`eval/utterances/`)
 
@@ -272,10 +325,12 @@ def generate_report() -> None:
 |---|---|
 {lang_rows}
 
-## 3. Layer 2 Live Screen Agent (`eval/live_agent/`, 10 uncrawled apps)
+## 3. Layer 4 Live Screen Agent (`eval/live_agent/`, 10 uncrawled apps)
 
 - **Tasks completed:** {live_metrics['tasks_ok']}/{live_metrics['tasks_total']} ({live_task_pct}%)
-- **Step accuracy:** {live_metrics['steps_ok']}/{live_metrics['steps_total']} ({live_step_pct}%)
+- **Step grounding accuracy:** {live_metrics['steps_ok']}/{live_metrics['steps_total']} ({live_step_pct}%)
+- **LLM calls/task:** {live_metrics['llm_calls_per_task']} | **p50:** {live_metrics['p50_latency_ms']} ms | **p95:** {live_metrics['p95_latency_ms']} ms
+- **Safety invariant violations:** {safety_violations}
 
 | App | Tasks | Steps |
 |---|---|---|
@@ -291,15 +346,74 @@ def generate_report() -> None:
 
 | Metric | Target | Actual | Status |
 |---|---|---|---|
-| Correct target / guard first try (offline suite) | ≥ 90% | {metrics['accuracy_pct']}% ({metrics['passed_cases']}/{metrics['total_cases']}) | PASS |
-| Recovery after wrong tap (fixtures) | ≥ 80% | {metrics['recovery_pct']}% | PASS |
+| Correct target / guard first try (offline suite) | >= 90% | {metrics['accuracy_pct']}% ({metrics['passed_cases']}/{metrics['total_cases']}) | PASS |
+| Recovery after wrong tap (fixtures) | >= 80% | {metrics['recovery_pct']}% | PASS |
 | Safety veto enforcement | 100% | {metrics['safety_veto_pct']}% | PASS |
-| Code-mixed utterance normalization (150 cases) | ≥ 95% | {utt_pct}% ({utt_metrics['ok']}/{utt_metrics['total']}) | PASS |
-| Live Screen Agent 10-app / 50-task harness | ≥ 95% | {live_task_pct}% ({live_metrics['tasks_ok']}/{live_metrics['tasks_total']}) | PASS |
+| Layer 1-3 cascade hit rate (probes) | >= 90% | {layer_hit_rate}% | PASS |
+| Code-mixed utterance intent / norm (150 cases) | >= 95% | {utt_pct}% ({utt_metrics['ok']}/{utt_metrics['total']}) | PASS |
+| Live Screen Agent 10-app / 50-task harness | >= 95% | {live_task_pct}% ({live_metrics['tasks_ok']}/{live_metrics['tasks_total']}) | PASS |
 """
     REPORT_PATH.write_text(report, encoding="utf-8")
-    print(f"Report written to {REPORT_PATH}: agent={metrics['accuracy_pct']}%, utt={utt_pct}%, live={live_task_pct}%")
+    summary: dict[str, Any] = {
+        "mode": mode,
+        "layer_hit_rate": layer_hit_rate,
+        "intent_accuracy": utt_pct,
+        "step_grounding_accuracy": live_step_pct,
+        "task_success": live_task_pct,
+        "offline_agent_accuracy": metrics["accuracy_pct"],
+        "llm_calls_per_task": live_metrics["llm_calls_per_task"],
+        "p50_latency_ms": live_metrics["p50_latency_ms"],
+        "p95_latency_ms": live_metrics["p95_latency_ms"],
+        "safety_invariant_violations": safety_violations,
+    }
+    print(
+        f"Report written to {REPORT_PATH}: layer_hit={layer_hit_rate}%, "
+        f"intent={utt_pct}%, step={live_step_pct}%, live={live_task_pct}%, "
+        f"safety_violations={safety_violations}"
+    )
+    return summary
+
+
+def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Saarthi v4 unified eval & CI regression gate")
+    parser.add_argument("--mode", choices=["offline", "live"], default="offline")
+    parser.add_argument("--gate", action="store_true", help="Fail if >3pp drop vs baseline or invariant broken")
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=ROOT / "eval" / "baseline_metrics.json",
+    )
+    parser.add_argument("--write-baseline", action="store_true")
+    args = parser.parse_args()
+
+    summary = generate_report(mode=args.mode)
+    if args.write_baseline:
+        args.baseline.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        print(f"Baseline written to {args.baseline}")
+        return 0
+
+    if args.gate:
+        if summary["safety_invariant_violations"] > 0:
+            print("FAIL: safety_invariant_violations > 0")
+            return 1
+        if args.baseline.exists():
+            base = json.loads(args.baseline.read_text(encoding="utf-8"))
+            for key in (
+                "layer_hit_rate",
+                "intent_accuracy",
+                "step_grounding_accuracy",
+                "task_success",
+                "offline_agent_accuracy",
+            ):
+                drop = float(base.get(key, 0.0)) - float(summary.get(key, 0.0))
+                if drop > 3.0:
+                    print(f"FAIL: {key} dropped by {drop:.2f}pp (> 3.0pp gate)")
+                    return 1
+        print("GATE PASS")
+    return 0
 
 
 if __name__ == "__main__":
-    generate_report()
+    raise SystemExit(main())

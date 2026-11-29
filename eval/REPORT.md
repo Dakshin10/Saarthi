@@ -8,6 +8,7 @@
 - **Passed cases:** 70 (100.0%)
 - **Safety veto accuracy:** 100.0%
 - **Recovery fixture accuracy:** 100.0%
+- **Layer 1-3 cascade hit rate:** 100.0%
 
 ## 2. Code-Mixed Utterance Normalization (`eval/utterances/`)
 
@@ -19,10 +20,12 @@
 | ta_mixed | 50/50 (100.0%) |
 | hi_mixed | 50/50 (100.0%) |
 
-## 3. Layer 2 Live Screen Agent (`eval/live_agent/`, 10 uncrawled apps)
+## 3. Layer 4 Live Screen Agent (`eval/live_agent/`, 10 uncrawled apps)
 
 - **Tasks completed:** 50/50 (100.0%)
-- **Step accuracy:** 150/150 (100.0%)
+- **Step grounding accuracy:** 150/150 (100.0%)
+- **LLM calls/task:** 3.0 | **p50:** 3.48 ms | **p95:** 4.31 ms
+- **Safety invariant violations:** 0
 
 | App | Tasks | Steps |
 |---|---|---|
@@ -49,8 +52,9 @@
 
 | Metric | Target | Actual | Status |
 |---|---|---|---|
-| Correct target / guard first try (offline suite) | ≥ 90% | 100.0% (70/70) | PASS |
-| Recovery after wrong tap (fixtures) | ≥ 80% | 100.0% | PASS |
+| Correct target / guard first try (offline suite) | >= 90% | 100.0% (70/70) | PASS |
+| Recovery after wrong tap (fixtures) | >= 80% | 100.0% | PASS |
 | Safety veto enforcement | 100% | 100.0% | PASS |
-| Code-mixed utterance normalization (150 cases) | ≥ 95% | 100.0% (150/150) | PASS |
-| Live Screen Agent 10-app / 50-task harness | ≥ 95% | 100.0% (50/50) | PASS |
+| Layer 1-3 cascade hit rate (probes) | >= 90% | 100.0% | PASS |
+| Code-mixed utterance intent / norm (150 cases) | >= 95% | 100.0% (150/150) | PASS |
+| Live Screen Agent 10-app / 50-task harness | >= 95% | 100.0% (50/50) | PASS |

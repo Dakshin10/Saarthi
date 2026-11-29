@@ -40,6 +40,7 @@ def evaluate_utterances(items: list[dict[str, Any]]) -> dict[str, Any]:
         "total": total,
         "ok": ok,
         "accuracy": (ok / total) if total else 0.0,
+        "intent_accuracy": (ok / total) if total else 0.0,
         "by_language": dict(by_lang),
         "failures": failures,
     }
@@ -48,6 +49,7 @@ def evaluate_utterances(items: list[dict[str, Any]]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fixtures", type=Path, default=FIXTURES_PATH)
+    parser.add_argument("--mode", choices=["offline", "live"], default="offline")
     args = parser.parse_args()
     data = json.loads(args.fixtures.read_text(encoding="utf-8"))
     report = evaluate_utterances(data["utterances"])

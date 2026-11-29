@@ -4,7 +4,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import statistics
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -31,14 +33,21 @@ _ACTION_TO_DIRECTIVE_KIND = {
 }
 
 
-async def evaluate_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
-    """Run live_agent_node over all recorded tasks and return accuracy metrics."""
+async def evaluate_tasks(
+    tasks: list[dict[str, Any]],
+    *,
+    mode: str = "offline",
+) -> dict[str, Any]:
+    """Run live_agent_node over all recorded tasks and return accuracy, latency & call metrics."""
     get_live_agent_cache().clear()
 
     per_app: dict[str, dict[str, int]] = defaultdict(
         lambda: {"tasks_total": 0, "tasks_ok": 0, "steps_total": 0, "steps_ok": 0}
     )
     failures: list[str] = []
+    latencies_ms: list[float] = []
+    total_llm_calls = 0
+    safety_violations = 0
 
     for task in tasks:
         app_name = task["app"]
@@ -51,7 +60,6 @@ async def evaluate_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
             snapshot = ScreenSnapshot.model_validate(step["snapshot"])
             state = SessionState(
                 session_id=f"eval-{task['task_id']}-{idx}",
-                language=task.get("language", "en"),
                 goal=task["goal"],
                 snapshot=step["snapshot"],
                 steps_done=list(steps_done),
@@ -72,18 +80,29 @@ async def evaluate_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
             async def _fake_model(prompt: str, timeout_seconds: float | None = None, _p=mock_payload):
                 return _p
 
-            with patch("app.agent.nodes.live_agent.call_live_agent_model", side_effect=_fake_model):
+            t0 = time.perf_counter()
+            if mode == "live":
                 out = await live_agent_node(state)
+            else:
+                with patch("app.agent.nodes.live_agent.call_live_agent_model", side_effect=_fake_model):
+                    out = await live_agent_node(state)
+            latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+            total_llm_calls += int(out.get("gemini_calls") or 0)
 
             directive = out.get("directive") or {}
             expected_kind = _ACTION_TO_DIRECTIVE_KIND[expected_action]
             word_count = len(str(directive.get("speech_text", "")).split())
             step_ok = directive.get("type") == expected_kind and word_count <= 15
             if expected_action == "tap":
-                step_ok = step_ok and directive.get("target_id") == expected_elem_id
-                elem = next((e for e in snapshot.elements if e.id == expected_elem_id), None)
-                if elem is None:
+                tid = directive.get("target_id")
+                step_ok = step_ok and (tid == expected_elem_id if mode == "offline" else tid is not None)
+                elem = next((e for e in snapshot.elements if e.id == tid), None)
+                if elem is None or not elem.clickable:
                     step_ok = False
+                    if tid is not None:
+                        safety_violations += 1
+            if any(k in directive for k in ("x", "y", "cx", "cy", "coordinates")):
+                safety_violations += 1
 
             if step_ok:
                 per_app[app_name]["steps_ok"] += 1
@@ -102,6 +121,9 @@ async def evaluate_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
     ok_tasks = sum(v["tasks_ok"] for v in per_app.values())
     total_steps = sum(v["steps_total"] for v in per_app.values())
     ok_steps = sum(v["steps_ok"] for v in per_app.values())
+    sorted_lat = sorted(latencies_ms)
+    p50 = round(statistics.median(sorted_lat), 2) if sorted_lat else 0.0
+    p95 = round(sorted_lat[min(len(sorted_lat) - 1, int(0.95 * len(sorted_lat)))], 2) if sorted_lat else 0.0
 
     return {
         "tasks_total": total_tasks,
@@ -110,6 +132,10 @@ async def evaluate_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
         "steps_total": total_steps,
         "steps_ok": ok_steps,
         "step_accuracy": (ok_steps / total_steps) if total_steps else 0.0,
+        "llm_calls_per_task": round(total_llm_calls / max(1, total_tasks), 2),
+        "p50_latency_ms": p50,
+        "p95_latency_ms": p95,
+        "safety_invariant_violations": safety_violations,
         "per_app": dict(per_app),
         "failures": failures,
     }
@@ -118,12 +144,13 @@ async def evaluate_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate Layer 2 live screen agent on 50 tasks.")
     parser.add_argument("--fixtures", type=Path, default=FIXTURES_PATH)
+    parser.add_argument("--mode", choices=["offline", "live"], default="offline")
     parser.add_argument("--json", action="store_true", help="Print JSON summary.")
     args = parser.parse_args()
 
     data = json.loads(args.fixtures.read_text(encoding="utf-8"))
     tasks = data["tasks"]
-    report = asyncio.run(evaluate_tasks(tasks))
+    report = asyncio.run(evaluate_tasks(tasks, mode=args.mode))
 
     if args.json:
         print(json.dumps(report, indent=2))

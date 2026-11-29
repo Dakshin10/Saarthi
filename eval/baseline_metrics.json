@@ -1,0 +1,12 @@
+{
+  "mode": "offline",
+  "layer_hit_rate": 100.0,
+  "intent_accuracy": 100.0,
+  "step_grounding_accuracy": 100.0,
+  "task_success": 100.0,
+  "offline_agent_accuracy": 100.0,
+  "llm_calls_per_task": 3.0,
+  "p50_latency_ms": 3.85,
+  "p95_latency_ms": 6.73,
+  "safety_invariant_violations": 0
+}
