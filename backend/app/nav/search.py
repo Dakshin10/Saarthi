@@ -271,6 +271,7 @@ async def search_destinations(
     stmt = select(NavDestinationRow, NavAppRow).join(
         NavAppRow, NavDestinationRow.app_id == NavAppRow.id
     )
+    stmt = stmt.where(NavDestinationRow.status != "rejected")
     if not include_seed:
         stmt = stmt.where(
             NavDestinationRow.status != "seed",

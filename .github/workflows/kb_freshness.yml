@@ -1,0 +1,29 @@
+name: KB Freshness & Retrieval Verification
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  kb-freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run 5-bucket KB retrieval eval
+        run: python eval/kb_retrieval_eval.py
+
+      - name: Run host-side KB replay verification (mock suite + coverage matrix)
+        run: PYTHONPATH=. python -m tools.kb_verify.cli --mock --out-matrix eval/kb_coverage.md

@@ -24,7 +24,7 @@
 
 - **Tasks completed:** 50/50 (100.0%)
 - **Step grounding accuracy:** 150/150 (100.0%)
-- **LLM calls/task:** 3.0 | **p50:** 3.48 ms | **p95:** 4.31 ms
+- **LLM calls/task:** 3.0 | **p50:** 3.52 ms | **p95:** 5.19 ms
 - **Safety invariant violations:** 0
 
 | App | Tasks | Steps |

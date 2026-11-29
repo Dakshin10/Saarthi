@@ -58,6 +58,7 @@ from app.db.database import get_db
 from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
 from app.db.models import Session as DbSession
 from app.integrations.groq_client import GroqRateLimitedError, call_groq_structured
+from app.nav.freshness import check_version_staleness, record_consented_field_outcome
 from app.nav.memory import (
     enqueue_explore_page,
     record_completed_task,
@@ -308,6 +309,31 @@ async def _run_agent(
                     observed_app_version=new_state.app_version,
                     oem=new_state.oem or "generic",
                 )
+
+    observed_pkg = (new_state.snapshot or {}).get("package") or new_state.app or ""
+    if observed_pkg and (new_state.target_app_version_code or new_state.os_build):
+        with contextlib.suppress(Exception):
+            await check_version_staleness(
+                db,
+                package=observed_pkg,
+                oem=new_state.oem,
+                observed_app_version_code=new_state.target_app_version_code,
+                observed_os_build=new_state.os_build,
+            )
+
+    if (
+        new_state.nav_destination_id
+        and not new_state.nav_destination_id.startswith("mem.")
+        and new_state.prefs.consent_trace
+        and (new_state.phase == "done" or new_state.failures_this_step >= 2)
+    ):
+        with contextlib.suppress(Exception):
+            await record_consented_field_outcome(
+                db,
+                destination_id=new_state.nav_destination_id,
+                success=(new_state.phase == "done"),
+                consent_trace=new_state.prefs.consent_trace,
+            )
 
     if new_state.directive is None:
         return _canned_response(event)

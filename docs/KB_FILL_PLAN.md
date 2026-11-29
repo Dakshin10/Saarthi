@@ -49,5 +49,16 @@ Branch: `saarthi-v3` (one clean commit per phase: `feat(kb-phaseN): ...`)
 - Tests: `backend/tests/nav/test_kb_utterances_eval.py`
 
 ### Phase 7: Freshness, Consented Telemetry Decay & Weekly Digest
-- Freshness engine & stale fallback: `backend/app/nav/freshness.py`, `backend/app/nav/planner.py`, `backend/app/api/v1/sessions.py`
+- Freshness engine & stale fallback: `backend/app/nav/freshness.py`, `backend/app/nav/search.py`, `backend/app/nav/planner.py`, `backend/app/api/v1/sessions.py`
 - Nightly schedule & tests: `.github/workflows/kb_freshness.yml`, `backend/tests/nav/test_kb_freshness.py`
+
+---
+
+## Execution Status (Completed on `saarthi-v3`)
+- **Phase 1 (`1544556`)**: Validated 35 tasks / 82 OEM variants from `saarthi_kb_seed_v1.json`, added `0006_kb_fill.py`, isolated `web_seed`/`seed` rows from Layer-1 Plan-Ahead, added API 29+ Settings panels + `ACTION_CAPTIONING_SETTINGS` + `ACTION_APP_NOTIFICATION_SETTINGS` fast paths, and added Settings-search / quick-tile universal hints.
+- **Phase 2 (`3319a1e`)**: Added OEM/OS-skin/`uiLocale`/`osBuild`/app `versionCode` detection across Android/Dart/FastAPI, Unicode NFKC + Indic-safe normalization + bounded Levenshtein matching in `StepResolver.kt`, and OEM/locale KB lookup allowing cross-locale fallback only when every path edge is `locale_independent=True`.
+- **Phase 3 (`484b36e`)**: Added debug-only Teach Mode (`src/debug/kotlin/ai/saarthi/teach/`) enforcing redaction, sensitive-screen halt, and zero typed content on `user_types`, guarded by Gradle `:app:verifyNoTeachModeInRelease`, plus admin JWT (`scope="admin"`) and `POST /v1/nav/teach`.
+- **Phase 4 (`923af60`)**: Added host-side verifier `tools/kb_verify/` (`MockDeviceDriver` + `UiAutomator2Driver`), `scripts/verify_all.*`, `eval/kb_coverage.md` (`35/35` mock destinations across `82` seed rows), and admin-JWT `POST /v1/nav/verify-results`.
+- **Phase 5 (`d0a4715`)**: Added 4-gate promotion enforcement (`check_promotion_gates`), admin review queue endpoints (`GET /v1/nav/candidates`, `PATCH`, `/split`, `/reject`, `/approve`, non-prod `GET /v1/nav/admin-ui`), and `reconcile.py` for legacy recipes.
+- **Phase 6 (`cb46f8d`)**: Added deterministic 5-bucket utterance expansion (`utterance_expand.py`: >=10 synthetic phrasings/task/bucket, zero UI-label mutation, zero held-out leakage) and `eval/kb_retrieval_eval.py` (`eval/kb_retrieval_report.json`: 193 held-out queries, overall top-1 `0.8031`, top-3 `0.9119`).
+- **Phase 7**: Added version staleness (`check_version_staleness`), consented field decay (`record_consented_field_outcome` gated on `consent_trace=True`, <0.70 over last-20 -> `needs_review=True` + `stale`), weekly freshness digest, `.github/workflows/kb_freshness.yml`, and `test_kb_freshness.py`.
