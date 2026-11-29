@@ -320,6 +320,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         sessionActive = true
         cardVisible = true
         debouncer.reset()
+        coordinator.nextTurn()
         coordinator.startGuidedFlow(steps.size)
         updateOverlayFromLiveTree(allowSkipAhead = true)
         scheduleFollowUpScans()
@@ -350,6 +351,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     fun stopGuidance() {
+        coordinator.nextTurn()
         sessionActive = false
         isTransitioningStep = false
         steps = emptyList()
@@ -935,6 +937,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val snap = latestRedactedSnapshot
         val stepSpec = steps[idx]
         if (client != null && sessId != null && snap != null) {
+            val capturedTurn = coordinator.turnId
             recoveryJob?.cancel()
             recoveryJob = serviceScope.launch {
                 val directive = runCatching {
@@ -947,7 +950,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                         language = language,
                     )
                 }.getOrNull()
-                if (!sessionActive || isTransitioningStep || currentStep != idx) return@launch
+                if (!sessionActive || isTransitioningStep || currentStep != idx || !coordinator.isCurrentTurn(capturedTurn)) return@launch
                 if (directive != null && directive.captionText.isNotBlank() && language == "en") {
                     recoveryNotice = directive.captionText
                     updateOverlayFromLiveTree(allowSkipAhead = false)

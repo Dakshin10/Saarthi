@@ -44,7 +44,18 @@ class SessionCoordinator {
     var wrongTapCount: Int = 0
         private set
 
+    @Volatile
+    var turnId: Long = 0L
+        private set
+
     private var idlePromptedForStep: Int = -1
+
+    fun nextTurn(): Long {
+        turnId += 1L
+        return turnId
+    }
+
+    fun isCurrentTurn(expectedTurnId: Long): Boolean = turnId == expectedTurnId
 
     companion object {
         private val ALLOWED_ASSIST_ACTIONS = setOf("OPEN_APP")

@@ -47,6 +47,13 @@ SENSITIVE_KEYWORDS = frozenset([
 ])
 
 
+def _contains_label_term(text: str, term: str) -> bool:
+    """Match ASCII terms on word boundaries so 'pay'/'call' never hit 'display'/'recall'."""
+    if term.isascii():
+        return re.search(rf"\b{re.escape(term)}\b", text) is not None
+    return term in text
+
+
 def veto_step_reason(
     *,
     labels: list[str] | None = None,
@@ -63,9 +70,33 @@ def veto_step_reason(
     if instruction_key:
         texts.append(instruction_key.lower().replace("_", " "))
     for txt in texts:
-        if any(h in txt for h in _HIGH_RISK_LABELS):
+        if any(_contains_label_term(txt, h) for h in _HIGH_RISK_LABELS):
             return "vetoed_high_risk_control"
     return None
+
+
+def blocks_irreversible_jump(
+    steps: list[dict[str, object]],
+    target_step_index: int,
+    filled_element_texts: dict[str, str],
+) -> bool:
+    """Block jumping ahead to a high-risk step while earlier input steps remain blank."""
+    if target_step_index <= 0 or target_step_index >= len(steps):
+        return False
+    target = steps[target_step_index]
+    target_risk = str(target.get("risk", "none"))
+    if target_risk != "high":
+        return False
+    for prior in steps[:target_step_index]:
+        spec = prior.get("target_spec")
+        if not isinstance(spec, dict):
+            continue
+        roles = spec.get("roles") or []
+        if "edit_text" in roles:
+            hints = [str(h) for h in (spec.get("view_id_hints") or [])]
+            if hints and all(not (filled_element_texts.get(h) or "").strip() for h in hints):
+                return True
+    return False
 
 
 def compute_risk_tier(
@@ -84,7 +115,7 @@ def compute_risk_tier(
 
     if target_label:
         lower = target_label.lower()
-        if any(h in lower for h in _HIGH_RISK_LABELS):
+        if any(_contains_label_term(lower, h) for h in _HIGH_RISK_LABELS):
             effective = "high"
 
     # Escalate order: none < low < medium < high
