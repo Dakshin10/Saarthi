@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -21,6 +22,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
+import kotlin.math.abs
 
 /**
  * OverlayManager — manages Guided Mode's strictly TWO TYPE_ACCESSIBILITY_OVERLAY windows:
@@ -46,6 +49,22 @@ class OverlayManager(private val context: Context) {
             val minSize = 48f * density
             return Pair(maxOf(paddedWidthPx, minSize), maxOf(paddedHeightPx, minSize))
         }
+
+        /**
+         * Returns true when two target rects match within a small pixel jitter tolerance
+         * so scroll settling does not restart the cursor flight animation.
+         */
+        fun isSameTargetRect(
+            a: CardPlacement.RectF?,
+            b: CardPlacement.RectF?,
+            tolerancePx: Float = 1.5f,
+        ): Boolean {
+            if (a == null || b == null) return false
+            return abs(a.left - b.left) <= tolerancePx &&
+                abs(a.top - b.top) <= tolerancePx &&
+                abs(a.right - b.right) <= tolerancePx &&
+                abs(a.bottom - b.bottom) <= tolerancePx
+        }
     }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -60,6 +79,34 @@ class OverlayManager(private val context: Context) {
     private var lastBannerPosition: CardPlacement.Position? = null
     private var userManualFlip: CardPlacement.Position? = null
     private var lastFlipStepIndex: Int = -1
+    private var currentUiState: AssistantUiState = AssistantUiState.COLLAPSED
+    private var currentRmsLevel: Float = 0f
+    private var lastHomeScreenX: Float? = null
+    private var lastHomeScreenY: Float? = null
+
+    fun uiState(): AssistantUiState = currentUiState
+
+    fun setUiState(state: AssistantUiState) {
+        currentUiState = state
+        mainHandler.post {
+            stepCardView?.setVoiceUiState(state, currentRmsLevel)
+            val bubbleState = when (state) {
+                AssistantUiState.LISTENING -> MicBubbleView.BubbleState.LISTENING
+                AssistantUiState.THINKING -> MicBubbleView.BubbleState.THINKING
+                AssistantUiState.SPEAKING -> MicBubbleView.BubbleState.SPEAKING
+                else -> MicBubbleView.BubbleState.IDLE
+            }
+            micBubbleView?.setState(bubbleState)
+        }
+    }
+
+    fun setRmsLevel(level: Float) {
+        currentRmsLevel = level.coerceIn(0f, 1f)
+        mainHandler.post {
+            micBubbleView?.setRmsLevel(currentRmsLevel)
+            stepCardView?.setVoiceUiState(currentUiState, currentRmsLevel)
+        }
+    }
 
     private fun overlayWindowType(): Int {
         return if (context is AccessibilityService) {
@@ -78,11 +125,18 @@ class OverlayManager(private val context: Context) {
         state: MicBubbleView.BubbleState = MicBubbleView.BubbleState.IDLE,
     ) {
         if (!canDrawOverlays()) return
+        currentUiState = when (state) {
+            MicBubbleView.BubbleState.LISTENING -> AssistantUiState.LISTENING
+            MicBubbleView.BubbleState.THINKING -> AssistantUiState.THINKING
+            MicBubbleView.BubbleState.SPEAKING -> AssistantUiState.SPEAKING
+            MicBubbleView.BubbleState.IDLE -> AssistantUiState.COLLAPSED
+        }
         mainHandler.post {
             val bubble = micBubbleView ?: MicBubbleView(
                 context = context,
                 onTap = onTap,
                 onDragBy = { dx, dy -> moveBubble(dx, dy) },
+                onDragEnd = { snapBubbleToSafeEdge() },
             ).also { view ->
                 val metrics = readDisplayBoundsAndInsets()
                 val density = context.resources.displayMetrics.density
@@ -99,6 +153,8 @@ class OverlayManager(private val context: Context) {
                     x = (metrics.screenWidth - metrics.insets.cutoutRight - sizePx - 16f * density).toInt()
                     y = (metrics.screenHeight * 0.42f).toInt()
                 }
+                lastHomeScreenX = params.x + sizePx / 2f
+                lastHomeScreenY = params.y + sizePx / 2f
                 runCatching {
                     windowManager.addView(view, params)
                     micBubbleView = view
@@ -122,9 +178,47 @@ class OverlayManager(private val context: Context) {
     private fun moveBubble(dx: Int, dy: Int) {
         val view = micBubbleView ?: return
         val params = micBubbleParams ?: return
+        currentUiState = AssistantUiState.DRAGGING
         val metrics = readDisplayBoundsAndInsets()
-        params.x = (params.x + dx).coerceIn(0, (metrics.screenWidth - view.width).toInt().coerceAtLeast(0))
-        params.y = (params.y + dy).coerceIn(0, (metrics.screenHeight - view.height).toInt().coerceAtLeast(0))
+        val safe = CardPlacement.computeSafeBounds(
+            screenWidth = metrics.screenWidth,
+            screenHeight = metrics.screenHeight,
+            overlayOriginX = 0f,
+            overlayOriginY = 0f,
+            insets = metrics.insets,
+        )
+        val (clampedX, clampedY) = AssistantPlacement.clamp(
+            x = params.x + dx,
+            y = params.y + dy,
+            w = view.width.coerceAtLeast(1),
+            h = view.height.coerceAtLeast(1),
+            safe = safe,
+        )
+        params.x = clampedX
+        params.y = clampedY
+        lastHomeScreenX = params.x + view.width / 2f
+        lastHomeScreenY = params.y + view.height / 2f
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun snapBubbleToSafeEdge() {
+        val view = micBubbleView ?: return
+        val params = micBubbleParams ?: return
+        val metrics = readDisplayBoundsAndInsets()
+        val density = context.resources.displayMetrics.density
+        val safe = CardPlacement.computeSafeBounds(
+            screenWidth = metrics.screenWidth,
+            screenHeight = metrics.screenHeight,
+            overlayOriginX = 0f,
+            overlayOriginY = 0f,
+            insets = metrics.insets,
+        )
+        params.x = AssistantPlacement.snapX(params.x, view.width.coerceAtLeast(1), safe, density)
+        val (_, clampedY) = AssistantPlacement.clamp(params.x, params.y, view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), safe)
+        params.y = clampedY
+        lastHomeScreenX = params.x + view.width / 2f
+        lastHomeScreenY = params.y + view.height / 2f
+        currentUiState = AssistantUiState.COLLAPSED
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
@@ -152,6 +246,7 @@ class OverlayManager(private val context: Context) {
         targetRegionHint: String? = null,
     ) {
         if (!canDrawOverlays()) return
+        currentUiState = if (isHold || isCompletion) AssistantUiState.EXPANDED else AssistantUiState.GUIDING
         mainHandler.post {
             // Strictly two windows in Guided Mode: remove floating orb if present.
             removeFloatingBubbleNow()
@@ -353,6 +448,9 @@ class OverlayManager(private val context: Context) {
                         highlightView = v
                     }
                 }
+                val homeX = lastHomeScreenX ?: ((finalBannerRect.left + finalBannerRect.right) / 2f)
+                val homeY = lastHomeScreenY ?: finalBannerRect.bottom
+                hv.setHome(homeX, homeY)
                 hv.updateState(
                     screenTarget = targetBoundsPx,
                     screenWidth = screenW,
@@ -510,9 +608,40 @@ class OverlayManager(private val context: Context) {
 
         private var pulseScale: Float = 1f
         private var bounceFraction: Float = 0f
+        private var ringReveal: Float = 1f
         private var pulseAnimator: ValueAnimator? = null
         private var bounceAnimator: ValueAnimator? = null
+        private var flightAnimator: ValueAnimator? = null
         private var activeStrongPulse: Boolean = false
+        private var lastTargetForFlight: CardPlacement.RectF? = null
+
+        private val cursor = PointF()
+        private val flightStart = PointF()
+        private val flightControl = PointF()
+        private val flightEnd = PointF()
+        private val home = PointF()
+        private var hasHome = false
+        private var cursorVisible = false
+        private val trail = ArrayDeque<PointF>()
+        private val flightInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+        private val cursorCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+        private val cursorHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#CCFFB300")
+        }
+        private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#88FFB300")
+        }
+        private val tetherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor("#44FFB300")
+            strokeWidth = 1.5f * density
+        }
 
         private val scrimPaint = Paint().apply {
             style = Paint.Style.FILL
@@ -560,6 +689,15 @@ class OverlayManager(private val context: Context) {
             setLayerType(LAYER_TYPE_HARDWARE, null)
         }
 
+        fun setHome(screenX: Float, screenY: Float) {
+            getLocationOnScreen(locationBuf)
+            home.set(screenX - locationBuf[0], screenY - locationBuf[1])
+            if (!hasHome) {
+                cursor.set(home)
+                hasHome = true
+            }
+        }
+
         fun updateState(
             screenTarget: RectF?,
             screenWidth: Float,
@@ -574,6 +712,9 @@ class OverlayManager(private val context: Context) {
             keyboardVisible: Boolean,
             keyboardTopScreenY: Float,
         ) {
+            val prevTarget = lastTargetForFlight
+            val nextTarget = screenTarget?.let { CardPlacement.RectF(it.left, it.top, it.right, it.bottom) }
+            val sameTarget = isSameTargetRect(prevTarget, nextTarget)
             this.screenTarget = screenTarget?.let { RectF(it) }
             this.screenWidth = screenWidth
             this.screenHeight = screenHeight
@@ -585,12 +726,67 @@ class OverlayManager(private val context: Context) {
             this.showTick = showTick
             this.keyboardVisible = keyboardVisible
             this.keyboardTopScreenY = keyboardTopScreenY
+            if (!sameTarget && nextTarget != null && !showTick) {
+                lastTargetForFlight = nextTarget
+                startCursorFlight(nextTarget, animationsEnabled)
+            } else if (nextTarget == null) {
+                lastTargetForFlight = null
+                cursorVisible = false
+                trail.clear()
+                ringReveal = 1f
+            }
             ensureAnimators()
             invalidate()
         }
 
+        private fun startCursorFlight(targetInScreen: CardPlacement.RectF, animationsEnabled: Boolean) {
+            getLocationOnScreen(locationBuf)
+            val ox = locationBuf[0].toFloat()
+            val oy = locationBuf[1].toFloat()
+            val localLeft = targetInScreen.left - ox
+            val localTop = targetInScreen.top - oy
+            val localBottom = targetInScreen.bottom - oy
+            val edgeGuard = 18f * density
+            val destX = (localLeft - 14f * density).coerceAtLeast(edgeGuard)
+            val destY = ((localTop + localBottom) / 2f).coerceIn(edgeGuard, (height - edgeGuard).coerceAtLeast(edgeGuard))
+            flightEnd.set(destX, destY)
+            flightStart.set(if (cursorVisible) cursor else if (hasHome) home else flightEnd)
+            flightControl.set(
+                (flightStart.x + flightEnd.x) / 2f,
+                (flightStart.y + flightEnd.y) / 2f - 56f * density,
+            )
+            cursorVisible = true
+            trail.clear()
+            flightAnimator?.cancel()
+            if (!animationsEnabled) {
+                cursor.set(flightEnd)
+                ringReveal = 1f
+                return
+            }
+            ringReveal = 0f
+            flightAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 480L
+                interpolator = flightInterpolator
+                addUpdateListener { a ->
+                    val f = a.animatedValue as Float
+                    val u = 1f - f
+                    cursor.set(
+                        u * u * flightStart.x + 2f * u * f * flightControl.x + f * f * flightEnd.x,
+                        u * u * flightStart.y + 2f * u * f * flightControl.y + f * f * flightEnd.y,
+                    )
+                    trail.addLast(PointF(cursor.x, cursor.y))
+                    while (trail.size > 10) trail.removeFirst()
+                    ringReveal = ((f - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                    invalidate()
+                }
+                start()
+            }
+        }
+
         fun showTickMode() {
             showTick = true
+            ringReveal = 1f
+            flightAnimator?.cancel()
             pulseAnimator?.cancel()
             bounceAnimator?.cancel()
             pulseScale = 1f
@@ -599,6 +795,8 @@ class OverlayManager(private val context: Context) {
         }
 
         fun cancelAnimations() {
+            flightAnimator?.cancel()
+            flightAnimator = null
             pulseAnimator?.cancel()
             pulseAnimator = null
             bounceAnimator?.cancel()
@@ -693,25 +891,48 @@ class OverlayManager(private val context: Context) {
             val cy = (mapped.top + mapped.bottom) / 2f
 
             val baseBox = RectF(cx - boxW / 2f, cy - boxH / 2f, cx + boxW / 2f, cy + boxH / 2f)
-            val pulsedHalfW = (baseBox.width() * pulseScale) / 2f
-            val pulsedHalfH = (baseBox.height() * pulseScale) / 2f
+            val bloomScale = 0.85f + 0.15f * ringReveal
+            val pulsedHalfW = (baseBox.width() * pulseScale * bloomScale) / 2f
+            val pulsedHalfH = (baseBox.height() * pulseScale * bloomScale) / 2f
             val pulsedBox = RectF(cx - pulsedHalfW, cy - pulsedHalfH, cx + pulsedHalfW, cy + pulsedHalfH)
             val radius = 12f * density
 
             // 1. 40% dimmed spotlight scrim with clear target cut-out
             val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-            canvas.drawRoundRect(pulsedBox, radius, radius, clearPaint)
+            if (ringReveal > 0.05f) {
+                canvas.drawRoundRect(pulsedBox, radius, radius, clearPaint)
+            }
             canvas.restoreToCount(layer)
 
             // 2. Crisp dark-outlined 4dp golden highlight border
-            canvas.drawRoundRect(pulsedBox, radius, radius, darkOutlinePaint)
-            goldenStrokePaint.color = Color.parseColor(if (showTick) "#66BB6A" else "#FFD54F")
-            canvas.drawRoundRect(pulsedBox, radius, radius, goldenStrokePaint)
+            if (ringReveal > 0.05f) {
+                val borderAlpha = (255 * ringReveal).toInt().coerceIn(0, 255)
+                darkOutlinePaint.alpha = borderAlpha
+                canvas.drawRoundRect(pulsedBox, radius, radius, darkOutlinePaint)
+                goldenStrokePaint.color = Color.parseColor(if (showTick) "#66BB6A" else "#FFD54F")
+                goldenStrokePaint.alpha = borderAlpha
+                canvas.drawRoundRect(pulsedBox, radius, radius, goldenStrokePaint)
+            }
 
             if (showTick) {
                 drawCenterTick(canvas, cx, cy)
                 return
+            }
+
+            // 2b. Flying Bezier cursor + tether + fading comet trail
+            if (cursorVisible) {
+                if (hasHome && ringReveal < 0.99f) {
+                    canvas.drawLine(home.x, home.y, cursor.x, cursor.y, tetherPaint)
+                }
+                val trailSize = trail.size
+                trail.forEachIndexed { i, pt ->
+                    val frac = (i + 1).toFloat() / maxOf(1, trailSize)
+                    trailPaint.alpha = (140 * frac).toInt()
+                    canvas.drawCircle(pt.x, pt.y, (3f + 4f * frac) * density, trailPaint)
+                }
+                canvas.drawCircle(cursor.x, cursor.y, 11f * density, cursorHaloPaint)
+                canvas.drawCircle(cursor.x, cursor.y, 5f * density, cursorCorePaint)
             }
 
             // 3. Filled 40dp dark-outlined golden arrow on the side with most free space

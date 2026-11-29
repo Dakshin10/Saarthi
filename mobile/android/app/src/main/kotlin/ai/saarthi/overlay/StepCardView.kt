@@ -214,6 +214,13 @@ class StepCardView(
         }
     }
 
+    private val waveformView = VoiceWaveformView(context).apply {
+        visibility = View.GONE
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (26 * density).toInt()).apply {
+            bottomMargin = (6 * density).toInt()
+        }
+    }
+
     init {
         orientation = VERTICAL
         val hPad = (12 * density).toInt()
@@ -245,6 +252,7 @@ class StepCardView(
             bottomMargin = (6 * density).toInt()
         }
         addView(noticeLabel, noticeParams)
+        addView(waveformView)
         addView(optionsRow)
 
         val btnRow = LinearLayout(context).apply {
@@ -309,6 +317,23 @@ class StepCardView(
         this.onFlipPosition = onFlipCard
         moveCardButton.visibility = if (onFlipCard != null) View.VISIBLE else View.GONE
         isClickable = onCardTap != null
+    }
+
+    fun setVoiceUiState(state: AssistantUiState, rmsLevel: Float = 0f) {
+        if (!state.showsWaveform) {
+            waveformView.setMode(VoiceWaveformView.Mode.IDLE)
+            waveformView.visibility = View.GONE
+            return
+        }
+        waveformView.visibility = View.VISIBLE
+        val mode = when (state) {
+            AssistantUiState.LISTENING -> VoiceWaveformView.Mode.LISTENING
+            AssistantUiState.THINKING -> VoiceWaveformView.Mode.THINKING
+            AssistantUiState.SPEAKING -> VoiceWaveformView.Mode.SPEAKING
+            else -> VoiceWaveformView.Mode.IDLE
+        }
+        waveformView.setMode(mode)
+        waveformView.setLevel(rmsLevel)
     }
 
     fun bindOptions(options: List<String>, onSelect: ((String) -> Unit)?) {

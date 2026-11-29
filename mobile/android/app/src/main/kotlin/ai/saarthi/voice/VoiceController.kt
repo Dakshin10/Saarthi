@@ -1,5 +1,6 @@
 package ai.saarthi.voice
 
+import ai.saarthi.overlay.VoiceWaveformView
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -36,6 +37,7 @@ class VoiceController(
         fun onRepromptNoSpeech()
         fun onNoSpeechStop()
         fun onPacketReady(packet: Packetizer.Packet)
+        fun onRmsLevel(level: Float) {}
     }
 
     private var recordJob: Job? = null
@@ -98,6 +100,8 @@ class VoiceController(
             while (isActive) {
                 val read = recorder.read(frame, 0, FRAME_SAMPLES)
                 if (read <= 0) continue
+
+                callback.onRmsLevel(VoiceWaveformView.computePerceptualRms(frame, read))
 
                 // A18: all-zero audio for 1 s (50 frames) triggers forward-capture mode
                 if (frame.all { it == 0.toShort() }) {
