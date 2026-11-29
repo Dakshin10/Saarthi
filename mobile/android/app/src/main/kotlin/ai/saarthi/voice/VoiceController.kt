@@ -1,5 +1,6 @@
 package ai.saarthi.voice
 
+import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -50,6 +51,7 @@ class VoiceController(
     /**
      * Half-duplex barge-in (A19): tap during TTS immediately stops TTS and opens mic.
      */
+    @SuppressLint("MissingPermission")
     fun startListening(scope: CoroutineScope, callback: Callback) {
         ttsSpeaker.stop()
         stopListening()
@@ -62,13 +64,18 @@ class VoiceController(
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(FRAME_SAMPLES * 4)
 
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBuf,
-        )
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf,
+            )
+        } catch (_: SecurityException) {
+            stopListening()
+            return
+        }
         audioRecord = recorder
 
         if (NoiseSuppressor.isAvailable()) {

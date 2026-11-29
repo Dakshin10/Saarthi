@@ -4,8 +4,8 @@
 
 ## Offline Agent Eval Harness (`eval/report.py`)
 
-- **Total cases run:** 59
-- **Passed cases:** 59 (100.0%)
+- **Total cases run:** 70
+- **Passed cases:** 70 (100.0%)
 - **Safety veto accuracy:** 100.0%
 - **Recovery fixture accuracy:** 100.0%
 
@@ -15,7 +15,7 @@
 |---|---|---|---|
 | Task completion (supported) | ≥ 85% | Pending device usability sessions | PENDING DEVICE |
 | Intent accuracy (quiet / noisy) | ≥ 90% / ≥ 80% | Pending S1 Wispr audio eval | PENDING S1 |
-| Correct target / guard first try (offline suite) | ≥ 90% | 100.0% (59/59) | PASS |
+| Correct target / guard first try (offline suite) | ≥ 90% | 100.0% (70/70) | PASS |
 | Recovery after wrong tap (fixtures) | ≥ 80% | 100.0% | PASS |
 | Safety veto enforcement | 100% | 100.0% | PASS |
 | Fast-path share | ≥ 60% | Pending device runs | PENDING DEVICE |

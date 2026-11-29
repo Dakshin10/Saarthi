@@ -24,7 +24,7 @@ object Redactor {
     private val CARD_REGEX = Regex("""\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b""")
     private val AADHAAR_REGEX = Regex("""\b\d{4}[- ]?\d{4}[- ]?\d{4}\b""")
     private val IFSC_REGEX = Regex("""\b[A-Z]{4}0[A-Z0-9]{6}\b""")
-    private val UPI_REGEX = Regex("""[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}""")
+    private val UPI_REGEX = Regex("""[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}(?![a-zA-Z0-9]|\.[a-zA-Z])""")
     private val EMAIL_REGEX = Regex("""[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}""")
     private val OTP_CONTEXT_KEYWORDS = setOf("otp", "one time", "verify", "code", "passcode")
 

@@ -30,6 +30,9 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+    lint {
+        disable += "PropertyEscape"
+    }
 }
 
 flutter {

@@ -1,0 +1,49 @@
+# Saarthi AI — Configuration Reference
+
+All backend and mobile configuration keys, defaults, and locations. Update this file whenever a new setting or environment variable is introduced.
+
+---
+
+## Backend Environment Variables (`backend/app/core/config.py`)
+
+Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env` (never commit `.env`; `.env.example` lists variable names).
+
+| Variable | Default | Required | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | — | Yes | Async SQLAlchemy DSN (`postgresql+asyncpg://...`). Overridden to `sqlite+aiosqlite:///./test.db` when `APP_ENV=test` and URL contains `postgresql`. |
+| `WISPR_ORG_KEY` | — | Yes | Organization-level Wispr Flow API key (Secret Manager in production; never shipped in APK). |
+| `GEMINI_API_KEY` | — | Yes | Google Gemini API key (Secret Manager in production; `ci-placeholder` triggers canned responses in `sessions.py`). |
+| `JWT_SECRET` | — | Yes | HMAC secret used to sign device JWTs (`HS256`). |
+| `JWT_ALGORITHM` | `HS256` | No | JWT signing algorithm. |
+| `JWT_EXPIRE_DAYS` | `30` | No | Device JWT lifetime in days. |
+| `WISPR_BASE_URL` | `https://platform-api.wisprflow.ai` | No | Wispr Flow API base URL for `/v1/token/generate` and `/v1/token/revoke`. |
+| `WISPR_TOKEN_DURATION_SECONDS` | `900` | No | Lifetime (seconds) of minted short-lived Wispr client tokens. |
+| `WISPR_DAILY_MINT_CAP` | `60` | No | Per-install daily limit on Wispr token mints. |
+| `WISPR_DAILY_AUDIO_SECONDS_CAP` | `1200` | No | Per-install daily voice audio cap in seconds (20 minutes). |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | No | Gemini model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `labeller.py`). *(Note: audit recommended verifying against current Google model docs in Phase 1/6.)* |
+| `GEMINI_TEMPERATURE` | `0.1` | No | Sampling temperature for structured JSON Gemini calls. |
+| `GEMINI_PLAN_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) for planning / labelling calls. |
+| `GEMINI_RESOLVE_TIMEOUT_SECONDS` | `3.0` | No | Timeout (seconds) for step resolution / embedding calls. |
+| `APP_ENV` | `development` | No | Runtime mode (`development`, `test`, `production`). Controls `/docs` exposure, health external probes, and SQLite test fallback. |
+| `LOG_LEVEL` | `INFO` | No | Python / structlog log verbosity. |
+
+### Hardcoded Backend Constants (candidates for future config)
+- `backend/app/integrations/gemini.py`: embedding model hardcoded to `models/text-embedding-004` (migrated to configurable `EMBEDDING_MODEL` / `EMBEDDING_DIM=768` in Phase 1).
+- `backend/app/safety/policy.py`: `_DENY_PACKAGES` (5 packages), `_HIGH_RISK_LABELS`, `REFUSE_INTENTS`.
+- `backend/app/agent/nodes/recover.py`: `MAX_REPLANS_PER_TASK = 1`, `MAX_FAILURES_PER_STEP = 3`, `MAX_DIRECTIVES_PER_TASK = 25`.
+- `backend/app/core/ratelimit.py`: `ANOMALY_MULTIPLIER = 3.0`, `MIN_MEDIAN_SECONDS_FLOOR = 60`.
+- `backend/app/nav/planner.py`: `min_score = 0.45` in `plan_from_nav_kb`.
+
+---
+
+## Mobile / Android Configuration
+
+| Setting | Default | Location | Purpose |
+|---|---|---|---|
+| Backend candidate URLs | `http://10.0.2.2:8000`, `http://localhost:8000` | `mobile/lib/core/backend_api.dart` | Dev endpoints probed in order when registering a device and starting a session. |
+| `minSdk` / `compileSdk` / `targetSdk` | `26` / `flutter.compileSdkVersion` / `flutter.targetSdkVersion` | `mobile/android/app/build.gradle.kts` | Android SDK targets (Java 17, Kotlin 2.2.20). |
+| `android.enableJetifier` / `android.jetifier.ignorelist` | `true` / `bcprov-jdk18on` | `mobile/android/gradle.properties` | Excludes Java-25 multi-release `bcprov-jdk18on` jar from legacy Jetifier so `:app:lintDebug` succeeds. |
+| VAD defaults | `energyThreshold=0.02f`, `noSpeechRepromptMs=6000`, `noSpeechStopMs=12000`, `endSilenceMs=1400`, `maxUtteranceMs=20000`, `minVoicedMs=300` | `mobile/android/app/src/main/kotlin/ai/saarthi/voice/Vad.kt` | Voice endpointing thresholds (not yet wired to live UI). |
+| `EventDebouncer` defaults | `150L` ms in `SaarthiAccessibilityService` (`300L`/`400L` documented) | `SaarthiAccessibilityService.kt`, `EventDebouncer.kt` | Debounce window for accessibility events. |
+| `ScreenNormalizer.MAX_ELEMENTS` / `MAX_TEXT_LEN` | `60` / `80` | `mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt` | Snapshot element cap and per-field text length cap. |
+| Sensitive package denylist (device) | 4 UPI packages (`nbu.paisa.user`, `phonepe`, `paytm`, `npci.upiapp`) | `SaarthiAccessibilityService.kt`, `ScreenNormalizer.kt` | Hardcoded local sensitive-screen halt list (Phase 4 expands & fetches from server). |
