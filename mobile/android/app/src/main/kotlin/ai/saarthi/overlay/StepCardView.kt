@@ -103,6 +103,66 @@ object GuidedStrings {
         "hi" -> "हो गया! कार्य पूरा हुआ।"
         else -> "Done! Task completed."
     }
+
+    fun listening(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "கேட்கிறேன்… முடிந்ததும் தட்டுங்கள்."
+        "hi" -> "सुन रहा हूँ… बोलकर फिर दबाएँ।"
+        else -> "Listening… tap again when done."
+    }
+
+    fun thinking(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "ஒரு நிமிடம்…"
+        "hi" -> "एक पल…"
+        else -> "One moment…"
+    }
+
+    fun didntCatch(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "புரியவில்லை — மீண்டும் சொல்லுங்கள்."
+        "hi" -> "समझ नहीं पाया — फिर से बोलें।"
+        else -> "I didn't catch that — please try again."
+    }
+
+    fun micOff(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "மைக் அனுமதி இல்லை — தட்டச்சு செய்யவும்."
+        "hi" -> "माइक अनुमति बंद है — नीचे लिखें।"
+        else -> "Microphone access is off — please type below."
+    }
+
+    fun stopped(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "நிறுத்திவிட்டேன். தொடர மைக்கைத் தட்டுங்கள்."
+        "hi" -> "रोक दिया। आगे बढ़ने के लिए माइक दबाएँ।"
+        else -> "Stopped. Tap the mic to continue."
+    }
+
+    fun resumed(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "நிறுத்திய இடத்திலிருந்து தொடர்வோம்."
+        "hi" -> "जहाँ रुके थे, वहीं से आगे बढ़ते हैं।"
+        else -> "Let's continue from where we left off."
+    }
+
+    fun circleHint(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "திரையில் எதைச் சுற்றியும் வரையுங்கள்"
+        "hi" -> "स्क्रीन पर किसी भी चीज़ के चारों ओर घेरा बनाएँ"
+        else -> "Circle anything on the screen"
+    }
+
+    fun circleNeedsVision(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "இந்தப் பகுதியைப் படிக்க முடியவில்லை — காட்சி உதவி தேவை."
+        "hi" -> "यह हिस्सा पढ़ा नहीं जा सका — इसे देखने की ज़रूरत है।"
+        else -> "I can see the area, but I need visual understanding for this."
+    }
+
+    fun circleNothingFound(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "அங்கே எந்தப் பொத்தானும் கிடைக்கவில்லை."
+        "hi" -> "वहाँ कोई बटन या लिखा हुआ नहीं मिला।"
+        else -> "Nothing readable found there. Try circling a button or text."
+    }
+
+    fun circleAsk(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "இதைப் பற்றி மைக்கில் கேளுங்கள்."
+        "hi" -> "माइक दबाकर इसके बारे में पूछें।"
+        else -> "Tap the mic to ask about this."
+    }
 }
 
 /**

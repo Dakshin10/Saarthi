@@ -350,6 +350,16 @@ class GuidanceAndOverlayTest {
                 GuidedStrings.scrollUp(lang),
                 GuidedStrings.sensitiveHold(lang),
                 GuidedStrings.defaultDone(lang),
+                GuidedStrings.listening(lang),
+                GuidedStrings.thinking(lang),
+                GuidedStrings.didntCatch(lang),
+                GuidedStrings.micOff(lang),
+                GuidedStrings.stopped(lang),
+                GuidedStrings.resumed(lang),
+                GuidedStrings.circleHint(lang),
+                GuidedStrings.circleNeedsVision(lang),
+                GuidedStrings.circleNothingFound(lang),
+                GuidedStrings.circleAsk(lang),
             )
             for (s in strings) {
                 assertTrue(s.isNotBlank())

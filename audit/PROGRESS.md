@@ -70,6 +70,13 @@
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
 
+## S6 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/StepCardView.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
+- Tests added: expanded `guidedStrings_stay_single_language_and_concise` in `GuidanceAndOverlayTest.kt` to cover `listening`, `thinking`, `didntCatch`, `micOff`, `stopped`, `resumed`, `circleHint`, `circleNeedsVision`, `circleNothingFound`, `circleAsk` across `en`, `ta`, `hi`.
+- Commands run: deferred in batch mode (full Gradle suite runs after S5).
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5.
+
 ## SENSITIVE-EVENT — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
@@ -90,3 +97,10 @@
 - Tests added: `tokenStore_refreshes_at_80_percent_and_persists_deviceJwt`, `fallbackRecognizer_encodes_valid_wav_for_l2_rest` (`VoicePipelineTest.kt`).
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
+
+## S6 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/StepCardView.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
+- Tests added: expanded `guidedStrings_stay_single_language_and_concise` in `GuidanceAndOverlayTest.kt` to cover `listening`, `thinking`, `didntCatch`, `micOff`, `stopped`, `resumed`, `circleHint`, `circleNeedsVision`, `circleNothingFound`, `circleAsk` across `en`, `ta`, `hi`.
+- Commands run: deferred in batch mode (full Gradle suite runs after S5).
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5.
