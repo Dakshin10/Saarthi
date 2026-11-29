@@ -240,7 +240,13 @@ async def approve_candidate_destination(
     db: AsyncSession,
     dest_id: str,
 ) -> NavDestinationRow | None:
-    """Approve a candidate trace-promoted destination and activate its candidate edges."""
+    """Approve candidate destination, label EN/TA/HI via labeller.py, embed, and activate edges."""
+    from app.agent.schemas import NavApp, NavDestination, NavSource
+    from app.integrations.embedder import get_embedder
+    from app.integrations.gemini import embed_text
+    from app.nav.labeller import _fallback_descriptions, lint_descriptions_dict
+    from app.nav.search import destination_embedding_text
+
     res = await db.execute(
         select(NavDestinationRow).where(NavDestinationRow.id == dest_id)
     )
@@ -248,6 +254,39 @@ async def approve_candidate_destination(
     if dest is None:
         return None
     dest.needs_review = False
+
+    # Label with EN/TA/HI descriptions via labeller.py & compute embedding for Layer 1 search
+    descs = lint_descriptions_dict(_fallback_descriptions(dest.breadcrumb, dest.breadcrumb))
+    dest.descriptions_json = json.dumps(descs.model_dump(), ensure_ascii=False)
+    try:
+        dest_model = NavDestination(
+            id=dest.id,
+            app=NavApp(
+                package=dest.package,
+                display_name=dest.package.split(".")[-1].capitalize(),
+                version_range=dest.version_range,
+                oem=dest.oem,
+                system_lang=dest.system_lang,
+            ),
+            screen_signature=dest.screen_signature,
+            breadcrumb=dest.breadcrumb,
+            descriptions=descs,
+            sensitive=dest.sensitive,
+            source=NavSource(dest.source),
+            needs_review=False,
+        )
+        emb = await embed_text(
+            destination_embedding_text(dest_model),
+            task_type="RETRIEVAL_DOCUMENT",
+        )
+        if emb is not None:
+            dest.embedding = emb
+            embedder = get_embedder()
+            dest.embedding_model = embedder.model_name
+            dest.embedding_version = getattr(embedder, "model_version", "2")
+    except Exception:
+        pass
+
     edge_res = await db.execute(
         select(NavEdgeRow).where(
             NavEdgeRow.app_id == dest.app_id,

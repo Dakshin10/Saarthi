@@ -368,11 +368,12 @@ async def find_path(
     package: str,
     destination_id: str,
     from_signature: str | None = None,
+    elements: list[Any] | None = None,
     version_range: str | None = None,
     oem: str | None = None,
     system_lang: str | None = None,
 ) -> NavPathResult | None:
-    """Load app graph from DB and solve shortest path with Dijkstra."""
+    """Load app graph from DB and solve shortest path with Dijkstra (with fuzzy start match)."""
     graph = await load_app_graph(
         db,
         package,
@@ -383,7 +384,12 @@ async def find_path(
     )
     if graph is None:
         return None
-    start_sig = from_signature or graph.default_entry_signature()
+    matched_start = (
+        graph.match_screen(from_signature, elements or [])
+        if (from_signature or elements)
+        else None
+    )
+    start_sig = matched_start or from_signature or graph.default_entry_signature()
     if start_sig is None:
         return None
     return dijkstra_path(graph, start_sig, destination_id)

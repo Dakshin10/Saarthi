@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/app_language.dart';
+import '../../core/backend_api.dart';
 import '../../core/saarthi_bridge.dart';
+import 'consent_screen.dart';
 
 /// Onboarding sequence — guides the user through language choice and required permissions.
 /// Displays ONLY ONE active language (English / Tamil / Hindi) at a time.
@@ -125,7 +127,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_step < _steps.length - 1) {
       setState(() => _step++);
     } else {
-      Navigator.of(context).pushReplacementNamed('/home');
+      _openConsentThenHome();
     }
   }
 
@@ -133,8 +135,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_step < _steps.length - 1) {
       setState(() => _step++);
     } else {
-      Navigator.of(context).pushReplacementNamed('/home');
+      _openConsentThenHome();
     }
+  }
+
+  void _openConsentThenHome() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (ctx) => ConsentScreen(
+          onAccepted: ({required consentTrace, required visualFallback}) {
+            SaarthiBackendApi().updateConsentPreferences(
+              lang: appLanguage.value,
+              consentTrace: consentTrace,
+              visualFallback: visualFallback,
+            );
+            Navigator.of(ctx).pushReplacementNamed('/home');
+          },
+        ),
+      ),
+    );
   }
 
   @override

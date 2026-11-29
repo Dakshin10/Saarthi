@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saarthi/core/app_language.dart';
 import 'package:saarthi/features/onboarding/consent_screen.dart';
+import 'package:saarthi/features/onboarding/onboarding_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -52,5 +53,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(gotTrace, isFalse);
     expect(gotVision, isFalse);
+  });
+
+  testWidgets('OnboardingScreen navigates into ConsentScreen on completion', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    await tester.pumpWidget(
+      MaterialApp(
+        routes: {
+          '/home': (_) => const Scaffold(body: Text('HOME_ROUTE')),
+        },
+        home: const OnboardingScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Step 0: primary button; Steps 1-4: 'Skip for now'; Step 5: 'Continue'
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.text('Skip for now'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConsentScreen), findsOneWidget);
   });
 }

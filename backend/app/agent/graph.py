@@ -14,7 +14,16 @@ from app.agent.nodes.resolve import resolve_node
 from app.agent.nodes.respond import respond_node
 from app.agent.nodes.safety import safety_node
 from app.agent.nodes.verify import verify_node
+from app.agent.nodes.vision_fallback import is_tree_sparse, vision_fallback_node
+from app.agent.schemas import ScreenSnapshot
 from app.agent.state import SessionState
+
+
+def _should_use_vision(state: SessionState) -> bool:
+    if not state.prefs.visual_fallback or not state.visual_image_bytes or state.snapshot is None:
+        return False
+    snap = ScreenSnapshot.model_validate(state.snapshot)
+    return is_tree_sparse(snap)
 
 
 def _route_event(state: SessionState) -> str:
@@ -24,7 +33,7 @@ def _route_event(state: SessionState) -> str:
         return "intent"
     if state.event_type == "SCREEN_CHANGED":
         if state.live_agent_active or state.plan is None:
-            return "live_agent"
+            return "vision_fallback" if _should_use_vision(state) else "live_agent"
         return "verify"
     if state.event_type in ("CONTROL", "USER_IDLE"):
         return "resolve"
@@ -43,13 +52,15 @@ def _route_after_verify(state: SessionState) -> str:
     if state.directive is not None or state.phase == "done":
         return "safety"
     if state.phase == "recovering":
-        return "live_agent" if state.live_agent_active else "recover"
+        if state.live_agent_active:
+            return "vision_fallback" if _should_use_vision(state) else "live_agent"
+        return "recover"
     return "resolve"
 
 
 def _route_after_plan(state: SessionState) -> str:
     if state.live_agent_active and state.snapshot is not None:
-        return "live_agent"
+        return "vision_fallback" if _should_use_vision(state) else "live_agent"
     return "confirm"
 
 
@@ -66,6 +77,7 @@ def create_graph() -> Any:
         builder.add_node("plan", plan_node)
         builder.add_node("confirm", confirm_node)
         builder.add_node("live_agent", live_agent_node)
+        builder.add_node("vision_fallback", vision_fallback_node)
         builder.add_node("verify", verify_node)
         builder.add_node("recover", recover_node)
         builder.add_node("resolve", resolve_node)
@@ -78,6 +90,7 @@ def create_graph() -> Any:
                 "intent": "intent",
                 "verify": "verify",
                 "live_agent": "live_agent",
+                "vision_fallback": "vision_fallback",
                 "resolve": "resolve",
                 "safety": "safety",
             },
@@ -90,9 +103,14 @@ def create_graph() -> Any:
         builder.add_conditional_edges(
             "plan",
             _route_after_plan,
-            {"confirm": "confirm", "live_agent": "live_agent"},
+            {
+                "confirm": "confirm",
+                "live_agent": "live_agent",
+                "vision_fallback": "vision_fallback",
+            },
         )
         builder.add_edge("live_agent", "safety")
+        builder.add_edge("vision_fallback", "safety")
         builder.add_edge("confirm", "safety")
         builder.add_edge("answer", "safety")
         builder.add_edge("clarify", "safety")
@@ -103,6 +121,7 @@ def create_graph() -> Any:
                 "resolve": "resolve",
                 "recover": "recover",
                 "live_agent": "live_agent",
+                "vision_fallback": "vision_fallback",
                 "safety": "safety",
             },
         )

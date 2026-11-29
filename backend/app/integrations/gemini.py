@@ -31,19 +31,21 @@ async def call_gemini_structured(
         timeout_seconds = settings.gemini_plan_timeout_seconds
 
     try:
-        import google.generativeai as genai
+        from google import genai
+        from google.genai import types
 
-        genai.configure(api_key=settings.gemini_api_key)  # type: ignore[attr-defined]
-        model = genai.GenerativeModel(  # type: ignore[attr-defined]
-            settings.gemini_model,
-            generation_config=genai.GenerationConfig(  # type: ignore[attr-defined]
-                temperature=settings.gemini_temperature,
-                response_mime_type="application/json",
-            ),
-        )
+        client = genai.Client(api_key=settings.gemini_api_key)
 
         async def _call() -> dict[str, Any] | None:
-            response = await asyncio.to_thread(model.generate_content, prompt)
+            response = await asyncio.to_thread(
+                client.models.generate_content,
+                model=settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=settings.gemini_temperature,
+                    response_mime_type="application/json",
+                ),
+            )
             text = str(response.text)
             try:
                 return cast(dict[str, Any], json.loads(text))
@@ -53,7 +55,15 @@ async def call_gemini_structured(
                     f"{prompt}\n\nYour previous response was not valid JSON. "
                     f"Error: {e}. Please respond with valid JSON only."
                 )
-                retry_resp = await asyncio.to_thread(model.generate_content, retry_prompt)
+                retry_resp = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=settings.gemini_model,
+                    contents=retry_prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=settings.gemini_temperature,
+                        response_mime_type="application/json",
+                    ),
+                )
                 return cast(dict[str, Any], json.loads(str(retry_resp.text)))
 
         return await asyncio.wait_for(_call(), timeout=timeout_seconds)

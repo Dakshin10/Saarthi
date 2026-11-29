@@ -11,13 +11,39 @@
 
 ## 2. Code-Mixed Utterance Normalization (`eval/utterances/`)
 
-- **Total utterances:** 150 (EN / TA+mixed / HI+mixed)
-- **Passed:** 150/150 (100.0%)
+- **Total utterances:** 150 (100.0%)
+
+| Language | Accuracy |
+|---|---|
+| en | 50/50 (100.0%) |
+| ta_mixed | 50/50 (100.0%) |
+| hi_mixed | 50/50 (100.0%) |
 
 ## 3. Layer 2 Live Screen Agent (`eval/live_agent/`, 10 uncrawled apps)
 
 - **Tasks completed:** 50/50 (100.0%)
 - **Step accuracy:** 150/150 (100.0%)
+
+| App | Tasks | Steps |
+|---|---|---|
+| YouTube | 5/5 | 15/15 |
+| Chrome | 5/5 | 15/15 |
+| Gmail | 5/5 | 15/15 |
+| Google Maps | 5/5 | 15/15 |
+| Camera | 5/5 | 15/15 |
+| Photos | 5/5 | 15/15 |
+| Phone | 5/5 | 15/15 |
+| Messages | 5/5 | 15/15 |
+| Clock | 5/5 | 15/15 |
+| Calendar | 5/5 | 15/15 |
+
+## 4. Manufacturer / OEM Conditioning
+
+| Manufacturer | Prompt & Cache Key Isolation |
+|---|---|
+| generic (SDK 34) | PASS (isolated key) |
+| xiaomi (SDK 34) | PASS (isolated key) |
+| samsung (SDK 33) | PASS (isolated key) |
 
 ## Targets vs Measured
 

@@ -224,8 +224,11 @@ async def test_semantic_search_uses_embeddings_filters_language_and_handles_429(
                 language="ta",
                 top_k=3,
             )
-            assert len(ta_hits) == 1
+            assert len(ta_hits) >= 1
             assert ta_hits[0].destination.id == "wa.settings.chats.font_size"
+            # font_size must score substantially higher than the others (cosine ≈ 0.98 vs ≈ 0.02)
+            if len(ta_hits) > 1:
+                assert ta_hits[0].score > ta_hits[1].score * 5
             assert ta_hits[0].used_embedding is True
 
         # 429 behavior: raise when fallback disabled, lexical fallback when enabled

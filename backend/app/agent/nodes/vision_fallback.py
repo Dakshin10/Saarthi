@@ -101,8 +101,9 @@ async def vision_fallback_node(
             ).model_dump()
         }
 
-    if state.snapshot is None or not image_bytes:
-        return {}
+    img = image_bytes if image_bytes is not None else state.visual_image_bytes
+    if state.snapshot is None or not img:
+        return {"visual_image_bytes": None}
 
     snap = ScreenSnapshot.model_validate(state.snapshot)
     goal = (state.goal or state.transcript or "").strip()
@@ -118,9 +119,10 @@ async def vision_fallback_node(
     )
 
     try:
-        raw = await call_vision_gemini(prompt, image_bytes, marks)
+        raw = await call_vision_gemini(prompt, img, marks)
     finally:
         # Never persist or forward screenshot bytes
+        img = b""
         image_bytes = b""
 
     if isinstance(raw, dict) and "mark_number" in raw and "element_id" not in raw:
@@ -131,6 +133,7 @@ async def vision_fallback_node(
     decision, _err = validate_live_decision(raw, snap)
     if decision is None:
         return {
+            "visual_image_bytes": None,
             "gemini_calls": state.gemini_calls + 1,
             "directive": AskDirective(
                 speech_text="Screen theliva theriyala. Konjam sollunga.",
@@ -143,6 +146,7 @@ async def vision_fallback_node(
     instr_lint = lint_speech_text(decision.instruction)
     step_note = f"vision:{decision.action}:{decision.element_id or ''}:{instr_lint}"
     return {
+        "visual_image_bytes": None,
         "gemini_calls": state.gemini_calls + 1,
         "phase": "done" if decision.action == "done" else "guiding",
         "live_agent_active": True,

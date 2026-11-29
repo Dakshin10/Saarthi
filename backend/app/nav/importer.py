@@ -36,6 +36,7 @@ from app.db.models import (
 )
 from app.integrations.embedder import get_embedder
 from app.integrations.gemini import GeminiRateLimitedError, embed_text
+from app.nav.fingerprint import compute_fuzzy_fingerprint
 from app.nav.search import destination_embedding_text
 from app.recipes.loader import load_all_recipes
 
@@ -264,6 +265,7 @@ async def upsert_nav_screen(
         )
     )
     now = datetime.now(tz=UTC)
+    fuzzy_fp = compute_fuzzy_fingerprint(screen.elements) if screen.elements else None
     row = res.scalar_one_or_none()
     if row is None:
         row = NavScreenRow(
@@ -273,6 +275,7 @@ async def upsert_nav_screen(
             oem=app_row.oem,
             system_lang=app_row.system_lang,
             signature=screen.signature,
+            fuzzy_fingerprint=fuzzy_fp,
             breadcrumb=screen.breadcrumb,
             window_class=screen.window_class,
             is_sensitive=screen.is_sensitive,
@@ -283,6 +286,8 @@ async def upsert_nav_screen(
         db.add(row)
         await db.flush()
     else:
+        if fuzzy_fp:
+            row.fuzzy_fingerprint = fuzzy_fp
         if screen.breadcrumb:
             row.breadcrumb = screen.breadcrumb
         row.is_sensitive = row.is_sensitive or screen.is_sensitive

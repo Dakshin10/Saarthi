@@ -48,3 +48,4 @@ class SessionState(BaseModel):
     steps_done: list[str] = Field(default_factory=list)
     high_level_plan: list[str] = Field(default_factory=list)
     grounding_source_urls: list[str] = Field(default_factory=list)
+    visual_image_bytes: bytes | None = Field(default=None, exclude=True)

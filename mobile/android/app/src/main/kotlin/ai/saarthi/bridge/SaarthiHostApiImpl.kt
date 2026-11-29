@@ -2,8 +2,10 @@ package ai.saarthi.bridge
 
 import ai.saarthi.accessibility.SaarthiAccessibilityService
 import ai.saarthi.overlay.FloatingOverlayService
+import ai.saarthi.resolve.AppLaunchHelper
 import ai.saarthi.session.SessionCoordinator
 import ai.saarthi.voice.OfflinePromptPlayer
+import ai.saarthi.voice.TtsSpeaker
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -14,6 +16,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * SaarthiHostApiImpl — bridges Flutter UI to Android Accessibility,
@@ -26,6 +29,8 @@ class SaarthiHostApiImpl(
     companion object {
         const val CHANNEL = "ai.saarthi/host"
     }
+
+    private val ttsSpeaker: TtsSpeaker by lazy { TtsSpeaker(context) }
 
     fun register(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
@@ -130,6 +135,46 @@ class SaarthiHostApiImpl(
                     val lang = call.argument<String>("language") ?: "en"
                     OfflinePromptPlayer.playOfflineClip(context, lang)
                     result.success(true)
+                }
+                "speak" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val lang = call.argument<String>("language") ?: "en"
+                    if (text.isNotBlank()) {
+                        val loc = when (lang.lowercase()) {
+                            "ta", "ta_mixed" -> Locale("ta", "IN")
+                            "hi" -> Locale("hi", "IN")
+                            else -> Locale("en", "IN")
+                        }
+                        ttsSpeaker.speak(text, loc)
+                    }
+                    result.success(true)
+                }
+                "inspectApp" -> {
+                    val pkg = call.argument<String>("package") ?: ""
+                    val label = call.argument<String>("appLabel") ?: pkg
+                    val lang = call.argument<String>("language") ?: "en"
+                    val onHome = call.argument<Boolean>("onHomeScreen") ?: false
+                    if (pkg.isBlank()) {
+                        result.success(null)
+                    } else {
+                        val plan = AppLaunchHelper.inspectApp(
+                            packageManager = context.packageManager,
+                            packageName = pkg,
+                            appLabel = label,
+                            language = lang,
+                            onHomeScreen = onHome,
+                        )
+                        result.success(
+                            mapOf(
+                                "status" to plan.status.name,
+                                "packageName" to plan.packageName,
+                                "hasLaunchIntent" to plan.hasLaunchIntent,
+                                "playStoreUri" to plan.playStoreUri,
+                                "instruction" to plan.instruction,
+                                "actionButtonLabel" to plan.actionButtonLabel,
+                            )
+                        )
+                    }
                 }
                 "startVoiceInput" -> {
                     val lang = call.argument<String>("language") ?: "en"

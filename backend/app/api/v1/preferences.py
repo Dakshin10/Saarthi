@@ -34,6 +34,7 @@ async def get_preferences(
         echo_enabled=row.echo_enabled,
         visual_fallback=row.visual_fallback,
         share_contact_names=row.share_contact_names,
+        consent_trace=row.consent_trace,
     )
 
 
@@ -58,5 +59,6 @@ async def update_preferences(
     row.echo_enabled = body.echo_enabled
     row.visual_fallback = body.visual_fallback
     row.share_contact_names = body.share_contact_names
+    row.consent_trace = body.consent_trace
     await db.commit()
     return body

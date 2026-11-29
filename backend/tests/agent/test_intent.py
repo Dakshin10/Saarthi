@@ -97,19 +97,17 @@ async def test_invalid_json_retries_once_then_safe_ask_h4() -> None:
     """Invalid JSON from mocked Gemini -> one retry with error -> safe ASK if still invalid (H4)."""
     bad_resp_1 = MagicMock(text="NOT JSON {{{")
     bad_resp_2 = MagicMock(text="STILL NOT JSON")
-    mock_model = MagicMock()
-    mock_model.generate_content = MagicMock(side_effect=[bad_resp_1, bad_resp_2])
+    mock_client = MagicMock()
+    mock_client.models.generate_content = MagicMock(side_effect=[bad_resp_1, bad_resp_2])
 
-    with patch("google.generativeai.configure"), patch(
-        "google.generativeai.GenerativeModel", return_value=mock_model
-    ), patch("google.generativeai.GenerationConfig"):
+    with patch("google.genai.Client", return_value=mock_client):
         res = await call_gemini_structured("test prompt", {})
 
     assert res is None
-    assert mock_model.generate_content.call_count == 2
+    assert mock_client.models.generate_content.call_count == 2
     # Retry prompt includes the error
-    second_call_prompt = mock_model.generate_content.call_args_list[1][0][0]
-    assert "not valid JSON" in second_call_prompt
+    second_call_kwargs = mock_client.models.generate_content.call_args_list[1].kwargs
+    assert "not valid JSON" in second_call_kwargs["contents"]
 
     # When intent_node receives None, it returns a safe ASK
     state = SessionState(transcript="help me")

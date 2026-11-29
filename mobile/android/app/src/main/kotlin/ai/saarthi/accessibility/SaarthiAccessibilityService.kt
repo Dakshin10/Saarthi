@@ -2,11 +2,13 @@ package ai.saarthi.accessibility
 
 import ai.saarthi.MainActivity
 import ai.saarthi.net.BackendClient
+import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
+import ai.saarthi.resolve.PlanAheadExecutor
 import ai.saarthi.resolve.StepResolver
 import ai.saarthi.safety.SafetyConfigCache
 import ai.saarthi.safety.ScamGuard
@@ -14,6 +16,7 @@ import ai.saarthi.safety.SensitiveScreenDetector
 import ai.saarthi.screen.RedactedSnapshot
 import ai.saarthi.screen.Redactor
 import ai.saarthi.screen.ScreenNormalizer
+import ai.saarthi.screen.VisionFallbackHelper
 import ai.saarthi.session.SessionCoordinator
 import ai.saarthi.voice.TtsSpeaker
 import ai.saarthi.voice.VoiceController
@@ -22,10 +25,13 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -99,9 +105,15 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var trailingToken: Long = 0L
 
     private var backendClient: BackendClient? = null
+    private var streamClient: SessionStreamClient? = null
+    private var planAheadExecutor: PlanAheadExecutor? = null
     private var backendSessionId: String? = null
     private var backendEventSeq: Int = 0
     private var recoveryJob: Job? = null
+
+    @Volatile
+    var visualFallbackEnabled: Boolean = false
+    private var visionCaptureAttemptedForSig: String? = null
 
     @Volatile
     private var debugEventObserver: ((AccessibilityEvent) -> Unit)? = null
@@ -247,8 +259,43 @@ class SaarthiAccessibilityService : AccessibilityService() {
             backendClient = BackendClient(backendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
             backendSessionId = sessionId
             backendEventSeq = eventSeq
+            streamClient?.close()
+            streamClient = SessionStreamClient(
+                baseUrl = backendUrl,
+                sessionId = sessionId,
+                jwtProvider = { deviceJwt },
+                onMessage = { _ -> },
+            ).also { it.connect(resume = false) }
+            planAheadExecutor = PlanAheadExecutor(
+                onBackgroundReportScreen = { snap, stepId ->
+                    streamClient?.sendScreenUpdate(snap, stepId)
+                },
+                onBackgroundReportTap = { stepId, elId, snap ->
+                    streamClient?.sendTapObserved(stepId, elId, snap.signature)
+                },
+            ).apply {
+                loadPlan(
+                    steps.mapIndexed { idx, s ->
+                        PlanAheadExecutor.PlanStep(
+                            stepId = s.stepId ?: "step_${idx + 1}",
+                            targetSpec = TargetSpecDto(
+                                labels = s.labels,
+                                viewIdHints = s.viewIdHints,
+                                roles = s.roles,
+                                regionHint = s.regionHint,
+                            ),
+                            defaultSpeech = s.speechText,
+                            defaultCaption = s.caption,
+                            expectedPackage = s.expectedPackage,
+                        )
+                    }
+                )
+            }
         } else {
             backendClient = null
+            streamClient?.close()
+            streamClient = null
+            planAheadExecutor = null
             backendSessionId = null
             backendEventSeq = 0
         }
@@ -297,6 +344,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         lastMatchedBounds = null
         lastSpokenStepIndex = -1
         recoveryNotice = null
+        visionCaptureAttemptedForSig = null
+        streamClient?.close()
+        streamClient = null
+        planAheadExecutor = null
         coordinator.stopGuidedFlow()
         cancelAllGuidedTimers()
         if (::ttsSpeaker.isInitialized) ttsSpeaker.stop()
@@ -627,6 +678,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     safeTop = safeTopApprox,
                     safeBottom = safeBottomApprox,
                     clickableAncestorRect = null,
+                    clickableAncestorId = null,
                     outNodes = rawNodes,
                     outRects = pxBoundsList,
                     offscreenNodes = offscreenRawNodes,
@@ -741,6 +793,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         val currentStepSpec = steps[idx]
+        latestRedactedSnapshot?.let { snap ->
+            planAheadExecutor?.onScreenUpdated(snap, language)
+                ?: streamClient?.sendScreenUpdate(snap, currentStepSpec.stepId)
+            if (visualFallbackEnabled &&
+                matchedBounds == null &&
+                VisionFallbackHelper.isTreeSparse(snap.elements) &&
+                visionCaptureAttemptedForSig != snap.signature
+            ) {
+                captureVisionFallbackIfSparse(snap)
+            }
+        }
 
         // Manage missing target (3s) & off-screen & idle (15s) timers
         if (matchedBounds != null) {
@@ -918,6 +981,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         safeTop: Float,
         safeBottom: Float,
         clickableAncestorRect: Rect?,
+        clickableAncestorId: String?,
         outNodes: MutableList<ScreenNormalizer.RawNode>,
         outRects: MutableList<RectF>,
         offscreenNodes: MutableList<ScreenNormalizer.RawNode>,
@@ -930,7 +994,6 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
         val selfClickable = node.isClickable
         val nextClickableRect = if (selfClickable && !rect.isEmpty) rect else clickableAncestorRect
-        val isTappable = selfClickable || clickableAncestorRect != null
 
         val text = node.text?.toString()
         val desc = node.contentDescription?.toString()
@@ -938,6 +1001,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val isOverflowHint = viewId?.contains("overflow", ignoreCase = true) == true
         val meaningful = !text.isNullOrBlank() || !desc.isNullOrBlank() || selfClickable || isOverflowHint
 
+        var nextClickableAncestorId = clickableAncestorId
         if (meaningful && !rect.isEmpty) {
             val drawRect = if (!selfClickable && clickableAncestorRect != null) clickableAncestorRect else rect
             val raw = ScreenNormalizer.RawNode(
@@ -957,9 +1021,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 isPassword = node.isPassword,
                 inputType = node.inputType,
                 scrollable = node.isScrollable,
+                clickableAncestorId = if (!selfClickable) clickableAncestorId else null,
             )
             val inVisibleVerticalBand = visible && drawRect.bottom > safeTop && drawRect.top < safeBottom
             if (inVisibleVerticalBand) {
+                val addedIndex = outNodes.size
+                if (selfClickable) {
+                    nextClickableAncestorId = "e$addedIndex"
+                }
                 outNodes.add(raw)
                 outRects.add(RectF(drawRect))
             } else {
@@ -977,12 +1046,54 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 safeTop = safeTop,
                 safeBottom = safeBottom,
                 clickableAncestorRect = nextClickableRect,
+                clickableAncestorId = nextClickableAncestorId,
                 outNodes = outNodes,
                 outRects = outRects,
                 offscreenNodes = offscreenNodes,
                 offscreenRects = offscreenRects,
             )
         }
+    }
+
+    private fun captureVisionFallbackIfSparse(snap: RedactedSnapshot) {
+        if (!visualFallbackEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        visionCaptureAttemptedForSig = snap.signature
+        val marks = VisionFallbackHelper.assignNumberedMarks(snap.elements)
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            mainExecutor,
+            object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val hw = screenshot.hardwareBuffer
+                    val swBmp = Bitmap.wrapHardwareBuffer(hw, screenshot.colorSpace)
+                        ?.copy(Bitmap.Config.ARGB_8888, false)
+                    hw.close()
+                    if (swBmp != null) {
+                        VisionFallbackHelper.blurAndAnnotateForUpload(swBmp, snap.elements, marks)
+                        swBmp.recycle()
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    if (VisionFallbackHelper.isSecureScreenshotError(errorCode)) {
+                        // Secure window -> immediate local sensitive halt without retry
+                        mainHandler.post {
+                            if (sessionActive) {
+                                stopGuidance()
+                                val client = backendClient
+                                val sid = backendSessionId
+                                if (client != null && sid != null) {
+                                    val seq = ++backendEventSeq
+                                    serviceScope.launch(Dispatchers.IO) {
+                                        client.sendSensitiveHalt(sid, seq, "SECURE_SCREENSHOT")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
 
     private fun mapRole(className: String?): String {

@@ -320,6 +320,25 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - Legal counsel sign-off on DPDP Act 2023 items flagged in `docs/PRIVACY.md` and Play Console `isAccessibilityTool` declaration in `docs/PLAY_POLICY.md` prior to public store release.
 
+---
+
+## Post-Audit Runtime Wiring & Hardening (Phases 0–13)
+- **Date:** 2026-11-29
+- **Summary:**
+  - Wired `OnboardingScreen` → `ConsentScreen` → `/home` with `SaarthiBackendApi.updateConsentPreferences` ([onboarding_screen.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/features/onboarding/onboarding_screen.dart), [backend_api.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/core/backend_api.dart)), added `"speak"` (`TtsSpeaker`) and `"inspectApp"` (`AppLaunchHelper`) handlers to [SaarthiHostApiImpl.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/bridge/SaarthiHostApiImpl.kt), and persisted `consent_trace` in [preferences.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/preferences.py) and [sessions.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/sessions.py).
+  - Wired `SessionStreamClient`, `PlanAheadExecutor`, `VisionFallbackHelper` (`takeScreenshot` + `ERROR_TAKE_SCREENSHOT_SECURE_WINDOW` local halt), and live `clickableAncestorId` tracking into [SaarthiAccessibilityService.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt).
+  - Connected `vision_fallback_node` routing into [graph.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/graph.py), `record_successful_trace` into [sessions.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/sessions.py), EN/TA/HI labelling & embedding via `labeller.py` into `approve_candidate_destination` ([promote.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/promote.py)), `fuzzy_fingerprint` generation into [importer.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/importer.py), and `match_screen` into `find_path` ([graph.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/graph.py)).
+  - Migrated [gemini.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/integrations/gemini.py) and [test_intent.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/tests/agent/test_intent.py) off deprecated `google.generativeai` onto `google.genai`, eliminating all deprecation warnings.
+  - Enriched [eval/report.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/report.py) / [eval/REPORT.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/REPORT.md) with per-language, per-app (10 apps), and per-manufacturer breakdowns, and expanded [test_final_e2e.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/tests/agent/test_final_e2e.py) + [consent_screen_test.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/test/consent_screen_test.dart).
+- **Tests / Verification:**
+  - `python scripts/check_secrets.py` (OK), `python -m eval.report` (`agent=100.0%, utt=100.0%, live=100.0%`)
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 65 files), `python -m pytest --tb=short -q` (113 passed, 0 warnings)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (16 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL)
+- **Open issues:**
+  - Remaining pre-production checks: real physical device usability sessions, live audio Wispr accuracy under background noise, and legal counsel DPDP/Play Console sign-off.
+
+
 
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -57,6 +58,7 @@ from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, T
 from app.db.models import Session as DbSession
 from app.integrations.gemini import GeminiRateLimitedError
 from app.nav.planner import infer_oem_from_device_model
+from app.nav.promote import record_successful_trace
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = get_logger(__name__)
@@ -95,6 +97,7 @@ def _prefs_from_row(pref_row: Preference | None) -> Preferences:
         echo_enabled=pref_row.echo_enabled,
         visual_fallback=pref_row.visual_fallback,
         share_contact_names=pref_row.share_contact_names,
+        consent_trace=pref_row.consent_trace,
     )
 
 
@@ -250,6 +253,38 @@ async def _run_agent(
     await store.save(session_id, new_state)
     if cp_row is not None:
         cp_row.checkpoint_json = new_state.model_dump_json()
+
+    if (
+        new_state.phase == "done"
+        and new_state.live_agent_active
+        and new_state.steps_done
+        and new_state.prefs.consent_trace
+    ):
+        trace_steps = [
+            {
+                "from_signature": new_state.last_snapshot.get("screen_signature", "unknown")
+                if new_state.last_snapshot
+                else "unknown",
+                "to_signature": new_state.snapshot.get("screen_signature", "unknown")
+                if new_state.snapshot
+                else "unknown",
+                "selector_key": s.split(":")[1] if ":" in s else f"step_{i}",
+                "action": s.split(":")[0] if ":" in s else "tap",
+                "instruction": s.split(":", 2)[2] if s.count(":") >= 2 else s,
+            }
+            for i, s in enumerate(new_state.steps_done)
+        ]
+        with contextlib.suppress(ValueError):
+            await record_successful_trace(
+                db,
+                install_id=install_id,
+                consent_trace=new_state.prefs.consent_trace,
+                package=(new_state.snapshot or {}).get("package", new_state.app or "unknown"),
+                version_range=new_state.app_version,
+                oem=new_state.oem or "generic",
+                goal=new_state.goal or new_state.transcript or "task",
+                steps=trace_steps,
+            )
 
     if new_state.directive is None:
         return _canned_response(event)
