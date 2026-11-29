@@ -56,9 +56,23 @@
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
 
+## S4 — DONE-UNVERIFIED (backend drift test DONE; Android/Dart tests deferred)
+
+- Files changed: `scripts/generate_offline_recipes.py` (new), `mobile/android/app/src/main/assets/recipes/*.json` (generated), `mobile/lib/core/offline_recipes.g.dart` (generated), `mobile/lib/core/backend_api.dart` (deleted `_fallbackPlan`), `mobile/android/app/src/main/kotlin/ai/saarthi/task/AssetTaskRepository.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/task/AssetTaskRepositoryTest.kt` (new), `backend/tests/test_recipe_drift.py` (new), `mobile/test/backend_api_test.dart`.
+- Tests added: `test_generated_offline_recipes_have_no_drift` (`test_recipe_drift.py`), `matches_english_and_tamil_utterances_without_backend` (`AssetTaskRepositoryTest.kt`), `offline generated recipes match WhatsApp font size and display size` (`backend_api_test.dart`).
+- Commands run: `python Saarthi\scripts\generate_offline_recipes.py` — wrote 3 files; `cd backend && ruff check . && pytest tests/test_recipe_drift.py -q` — `All checks passed!`, `1 passed`.
+- Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel` after S5.
+
 ## SENSITIVE-EVENT — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
 - Tests added: `backendClient_sends_sensitive_event_with_zero_elements` (`ScreenPerceptionTest.kt`).
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
+
+## S4 — DONE-UNVERIFIED (backend drift test DONE; Android/Dart tests deferred)
+
+- Files changed: `scripts/generate_offline_recipes.py` (new), `mobile/android/app/src/main/assets/recipes/*.json` (generated), `mobile/lib/core/offline_recipes.g.dart` (generated), `mobile/lib/core/backend_api.dart` (deleted `_fallbackPlan`), `mobile/android/app/src/main/kotlin/ai/saarthi/task/AssetTaskRepository.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/task/AssetTaskRepositoryTest.kt` (new), `backend/tests/test_recipe_drift.py` (new), `mobile/test/backend_api_test.dart`.
+- Tests added: `test_generated_offline_recipes_have_no_drift` (`test_recipe_drift.py`), `matches_english_and_tamil_utterances_without_backend` (`AssetTaskRepositoryTest.kt`), `offline generated recipes match WhatsApp font size and display size` (`backend_api_test.dart`).
+- Commands run: `python Saarthi\scripts\generate_offline_recipes.py` — wrote 3 files; `cd backend && ruff check . && pytest tests/test_recipe_drift.py -q` — `All checks passed!`, `1 passed`.
+- Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel` after S5.

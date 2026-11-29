@@ -1,0 +1,126 @@
+{
+  "recipeId": "whatsapp.font_size.v2",
+  "version": "2.0",
+  "appPackage": "com.whatsapp",
+  "intentKeywords": [
+    "font",
+    "font size",
+    "text size",
+    "larger text",
+    "smaller text",
+    "perusa",
+    "ezhuthu",
+    "பெரிய எழுத்து",
+    "சிறிய எழுத்து",
+    "எழுத்து அளவு"
+  ],
+  "steps": [
+    {
+      "stepId": "s1",
+      "caption": "Open WhatsApp",
+      "speechText": "WhatsApp-ai thiravum.",
+      "labels": [
+        "WhatsApp"
+      ],
+      "viewIdHints": [],
+      "roles": [
+        "link_or_row",
+        "image_button"
+      ],
+      "regionHint": null,
+      "expectedPackage": "com.whatsapp"
+    },
+    {
+      "stepId": "s2",
+      "caption": "⋮ → More options",
+      "speechText": "Mela valadhu pakkam moonu pulliya thodunga.",
+      "labels": [
+        "More options",
+        "Menu",
+        "மேலும் விருப்பங்கள்"
+      ],
+      "viewIdHints": [
+        "menuitem_overflow",
+        "overflow"
+      ],
+      "roles": [
+        "image_button"
+      ],
+      "regionHint": "top_right",
+      "expectedPackage": null
+    },
+    {
+      "stepId": "s3",
+      "caption": "Settings",
+      "speechText": "Settings-ai thodunga.",
+      "labels": [
+        "Settings",
+        "அமைப்புகள்"
+      ],
+      "viewIdHints": [
+        "settings"
+      ],
+      "roles": [
+        "text",
+        "list_item"
+      ],
+      "regionHint": null,
+      "expectedPackage": null
+    },
+    {
+      "stepId": "s4",
+      "caption": "Chats",
+      "speechText": "Chats-ai thodunga.",
+      "labels": [
+        "Chats",
+        "அரட்டைகள்"
+      ],
+      "viewIdHints": [
+        "chats_settings"
+      ],
+      "roles": [
+        "text",
+        "list_item"
+      ],
+      "regionHint": null,
+      "expectedPackage": null
+    },
+    {
+      "stepId": "s5",
+      "caption": "Font size",
+      "speechText": "Font size-ai thodunga.",
+      "labels": [
+        "Font size",
+        "எழுத்து அளவு"
+      ],
+      "viewIdHints": [
+        "font_size",
+        "pref_font_size"
+      ],
+      "roles": [
+        "text",
+        "list_item"
+      ],
+      "regionHint": null,
+      "expectedPackage": null
+    },
+    {
+      "stepId": "s6",
+      "caption": "Large",
+      "speechText": "Large-ai thodunga.",
+      "labels": [
+        "Large",
+        "பெரியது"
+      ],
+      "viewIdHints": [
+        "font_large"
+      ],
+      "roles": [
+        "radio",
+        "text"
+      ],
+      "regionHint": null,
+      "expectedPackage": null
+    }
+  ]
+}
