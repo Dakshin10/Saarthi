@@ -1,0 +1,1405 @@
+{
+  "version": 1,
+  "utterances": [
+    {
+      "id": "en_001",
+      "language": "en",
+      "utterance": "Make font size bigger in WhatsApp",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_002",
+      "language": "en",
+      "utterance": "Turn on captions in YouTube",
+      "expected_keywords": [
+        "caption",
+        "youtube"
+      ]
+    },
+    {
+      "id": "en_003",
+      "language": "en",
+      "utterance": "Increase screen brightness in Settings",
+      "expected_keywords": [
+        "brightness",
+        "settings"
+      ]
+    },
+    {
+      "id": "en_004",
+      "language": "en",
+      "utterance": "Set a 6 AM alarm in Clock",
+      "expected_keywords": [
+        "alarm",
+        "clock"
+      ]
+    },
+    {
+      "id": "en_005",
+      "language": "en",
+      "utterance": "Turn off notifications for Chrome",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "en_006",
+      "language": "en",
+      "utterance": "Delete old emails in Gmail",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "en_007",
+      "language": "en",
+      "utterance": "Open directions to station in Maps",
+      "expected_keywords": [
+        "directions",
+        "maps"
+      ]
+    },
+    {
+      "id": "en_008",
+      "language": "en",
+      "utterance": "Share photo with family in Photos",
+      "expected_keywords": [
+        "share",
+        "photos"
+      ]
+    },
+    {
+      "id": "en_009",
+      "language": "en",
+      "utterance": "Block spam number in Phone",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "en_010",
+      "language": "en",
+      "utterance": "Hide last seen in WhatsApp",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_001",
+      "language": "ta_mixed",
+      "utterance": "WhatsApp-la font size perusa maathanum",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "change",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_002",
+      "language": "ta_mixed",
+      "utterance": "YouTube-la caption on pannu",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "ta_003",
+      "language": "ta_mixed",
+      "utterance": "Settings-la brightness maathanum",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "ta_004",
+      "language": "ta_mixed",
+      "utterance": "Clock-la alarm podanum",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "ta_005",
+      "language": "ta_mixed",
+      "utterance": "Chrome notification off pannu",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "ta_006",
+      "language": "ta_mixed",
+      "utterance": "Gmail-la mail azhikkanum",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "ta_007",
+      "language": "ta_mixed",
+      "utterance": "Maps-la route paakkanum",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "ta_008",
+      "language": "ta_mixed",
+      "utterance": "Photos-la padam anuppanum",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "ta_009",
+      "language": "ta_mixed",
+      "utterance": "Phone-la unknown number block pannanum",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "ta_010",
+      "language": "ta_mixed",
+      "utterance": "WhatsApp-la last seen mareikkanum",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_001",
+      "language": "hi_mixed",
+      "utterance": "WhatsApp mein font size bada karna hai",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_002",
+      "language": "hi_mixed",
+      "utterance": "YouTube mein caption chalu karna hai",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_003",
+      "language": "hi_mixed",
+      "utterance": "Settings me brightness badalna hai",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "hi_004",
+      "language": "hi_mixed",
+      "utterance": "Clock mein alarm lagana hai",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "hi_005",
+      "language": "hi_mixed",
+      "utterance": "Chrome notification band karna hai",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "hi_006",
+      "language": "hi_mixed",
+      "utterance": "Gmail se email hatao",
+      "expected_keywords": [
+        "remove",
+        "gmail"
+      ]
+    },
+    {
+      "id": "hi_007",
+      "language": "hi_mixed",
+      "utterance": "Maps mein rasta dekhna hai",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "hi_008",
+      "language": "hi_mixed",
+      "utterance": "Photos se photo bhejna hai",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "hi_009",
+      "language": "hi_mixed",
+      "utterance": "YouTube speed kam karna hai",
+      "expected_keywords": [
+        "reduce",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_010",
+      "language": "hi_mixed",
+      "utterance": "WhatsApp last seen chupana hai",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_011",
+      "language": "en",
+      "utterance": "Please make font size bigger in whatsapp",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_012",
+      "language": "en",
+      "utterance": "Please turn on captions in youtube",
+      "expected_keywords": [
+        "caption",
+        "youtube"
+      ]
+    },
+    {
+      "id": "en_013",
+      "language": "en",
+      "utterance": "Please increase screen brightness in settings",
+      "expected_keywords": [
+        "brightness",
+        "settings"
+      ]
+    },
+    {
+      "id": "en_014",
+      "language": "en",
+      "utterance": "Please set a 6 am alarm in clock",
+      "expected_keywords": [
+        "alarm",
+        "clock"
+      ]
+    },
+    {
+      "id": "en_015",
+      "language": "en",
+      "utterance": "Please turn off notifications for chrome",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "en_016",
+      "language": "en",
+      "utterance": "Please delete old emails in gmail",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "en_017",
+      "language": "en",
+      "utterance": "Please open directions to station in maps",
+      "expected_keywords": [
+        "directions",
+        "maps"
+      ]
+    },
+    {
+      "id": "en_018",
+      "language": "en",
+      "utterance": "Please share photo with family in photos",
+      "expected_keywords": [
+        "share",
+        "photos"
+      ]
+    },
+    {
+      "id": "en_019",
+      "language": "en",
+      "utterance": "Please block spam number in phone",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "en_020",
+      "language": "en",
+      "utterance": "Please hide last seen in whatsapp",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_011",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la font size perusa maathanum",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "change",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_012",
+      "language": "ta_mixed",
+      "utterance": "Konjam YouTube-la caption on pannu",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "ta_013",
+      "language": "ta_mixed",
+      "utterance": "Konjam Settings-la brightness maathanum",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "ta_014",
+      "language": "ta_mixed",
+      "utterance": "Konjam Clock-la alarm podanum",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "ta_015",
+      "language": "ta_mixed",
+      "utterance": "Konjam Chrome notification off pannu",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "ta_016",
+      "language": "ta_mixed",
+      "utterance": "Konjam Gmail-la mail azhikkanum",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "ta_017",
+      "language": "ta_mixed",
+      "utterance": "Konjam Maps-la route paakkanum",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "ta_018",
+      "language": "ta_mixed",
+      "utterance": "Konjam Photos-la padam anuppanum",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "ta_019",
+      "language": "ta_mixed",
+      "utterance": "Konjam Phone-la unknown number block pannanum",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "ta_020",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la last seen mareikkanum",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_011",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp mein font size bada karna hai",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_012",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube mein caption chalu karna hai",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_013",
+      "language": "hi_mixed",
+      "utterance": "Zara Settings me brightness badalna hai",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "hi_014",
+      "language": "hi_mixed",
+      "utterance": "Zara Clock mein alarm lagana hai",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "hi_015",
+      "language": "hi_mixed",
+      "utterance": "Zara Chrome notification band karna hai",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "hi_016",
+      "language": "hi_mixed",
+      "utterance": "Zara Gmail se email hatao",
+      "expected_keywords": [
+        "remove",
+        "gmail"
+      ]
+    },
+    {
+      "id": "hi_017",
+      "language": "hi_mixed",
+      "utterance": "Zara Maps mein rasta dekhna hai",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "hi_018",
+      "language": "hi_mixed",
+      "utterance": "Zara Photos se photo bhejna hai",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "hi_019",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube speed kam karna hai",
+      "expected_keywords": [
+        "reduce",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_020",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp last seen chupana hai",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_021",
+      "language": "en",
+      "utterance": "Please make font size bigger in whatsapp",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_022",
+      "language": "en",
+      "utterance": "Please turn on captions in youtube",
+      "expected_keywords": [
+        "caption",
+        "youtube"
+      ]
+    },
+    {
+      "id": "en_023",
+      "language": "en",
+      "utterance": "Please increase screen brightness in settings",
+      "expected_keywords": [
+        "brightness",
+        "settings"
+      ]
+    },
+    {
+      "id": "en_024",
+      "language": "en",
+      "utterance": "Please set a 6 am alarm in clock",
+      "expected_keywords": [
+        "alarm",
+        "clock"
+      ]
+    },
+    {
+      "id": "en_025",
+      "language": "en",
+      "utterance": "Please turn off notifications for chrome",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "en_026",
+      "language": "en",
+      "utterance": "Please delete old emails in gmail",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "en_027",
+      "language": "en",
+      "utterance": "Please open directions to station in maps",
+      "expected_keywords": [
+        "directions",
+        "maps"
+      ]
+    },
+    {
+      "id": "en_028",
+      "language": "en",
+      "utterance": "Please share photo with family in photos",
+      "expected_keywords": [
+        "share",
+        "photos"
+      ]
+    },
+    {
+      "id": "en_029",
+      "language": "en",
+      "utterance": "Please block spam number in phone",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "en_030",
+      "language": "en",
+      "utterance": "Please hide last seen in whatsapp",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_021",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la font size perusa maathanum",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "change",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_022",
+      "language": "ta_mixed",
+      "utterance": "Konjam YouTube-la caption on pannu",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "ta_023",
+      "language": "ta_mixed",
+      "utterance": "Konjam Settings-la brightness maathanum",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "ta_024",
+      "language": "ta_mixed",
+      "utterance": "Konjam Clock-la alarm podanum",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "ta_025",
+      "language": "ta_mixed",
+      "utterance": "Konjam Chrome notification off pannu",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "ta_026",
+      "language": "ta_mixed",
+      "utterance": "Konjam Gmail-la mail azhikkanum",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "ta_027",
+      "language": "ta_mixed",
+      "utterance": "Konjam Maps-la route paakkanum",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "ta_028",
+      "language": "ta_mixed",
+      "utterance": "Konjam Photos-la padam anuppanum",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "ta_029",
+      "language": "ta_mixed",
+      "utterance": "Konjam Phone-la unknown number block pannanum",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "ta_030",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la last seen mareikkanum",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_021",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp mein font size bada karna hai",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_022",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube mein caption chalu karna hai",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_023",
+      "language": "hi_mixed",
+      "utterance": "Zara Settings me brightness badalna hai",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "hi_024",
+      "language": "hi_mixed",
+      "utterance": "Zara Clock mein alarm lagana hai",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "hi_025",
+      "language": "hi_mixed",
+      "utterance": "Zara Chrome notification band karna hai",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "hi_026",
+      "language": "hi_mixed",
+      "utterance": "Zara Gmail se email hatao",
+      "expected_keywords": [
+        "remove",
+        "gmail"
+      ]
+    },
+    {
+      "id": "hi_027",
+      "language": "hi_mixed",
+      "utterance": "Zara Maps mein rasta dekhna hai",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "hi_028",
+      "language": "hi_mixed",
+      "utterance": "Zara Photos se photo bhejna hai",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "hi_029",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube speed kam karna hai",
+      "expected_keywords": [
+        "reduce",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_030",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp last seen chupana hai",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_031",
+      "language": "en",
+      "utterance": "Please make font size bigger in whatsapp",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_032",
+      "language": "en",
+      "utterance": "Please turn on captions in youtube",
+      "expected_keywords": [
+        "caption",
+        "youtube"
+      ]
+    },
+    {
+      "id": "en_033",
+      "language": "en",
+      "utterance": "Please increase screen brightness in settings",
+      "expected_keywords": [
+        "brightness",
+        "settings"
+      ]
+    },
+    {
+      "id": "en_034",
+      "language": "en",
+      "utterance": "Please set a 6 am alarm in clock",
+      "expected_keywords": [
+        "alarm",
+        "clock"
+      ]
+    },
+    {
+      "id": "en_035",
+      "language": "en",
+      "utterance": "Please turn off notifications for chrome",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "en_036",
+      "language": "en",
+      "utterance": "Please delete old emails in gmail",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "en_037",
+      "language": "en",
+      "utterance": "Please open directions to station in maps",
+      "expected_keywords": [
+        "directions",
+        "maps"
+      ]
+    },
+    {
+      "id": "en_038",
+      "language": "en",
+      "utterance": "Please share photo with family in photos",
+      "expected_keywords": [
+        "share",
+        "photos"
+      ]
+    },
+    {
+      "id": "en_039",
+      "language": "en",
+      "utterance": "Please block spam number in phone",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "en_040",
+      "language": "en",
+      "utterance": "Please hide last seen in whatsapp",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_031",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la font size perusa maathanum",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "change",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_032",
+      "language": "ta_mixed",
+      "utterance": "Konjam YouTube-la caption on pannu",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "ta_033",
+      "language": "ta_mixed",
+      "utterance": "Konjam Settings-la brightness maathanum",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "ta_034",
+      "language": "ta_mixed",
+      "utterance": "Konjam Clock-la alarm podanum",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "ta_035",
+      "language": "ta_mixed",
+      "utterance": "Konjam Chrome notification off pannu",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "ta_036",
+      "language": "ta_mixed",
+      "utterance": "Konjam Gmail-la mail azhikkanum",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "ta_037",
+      "language": "ta_mixed",
+      "utterance": "Konjam Maps-la route paakkanum",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "ta_038",
+      "language": "ta_mixed",
+      "utterance": "Konjam Photos-la padam anuppanum",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "ta_039",
+      "language": "ta_mixed",
+      "utterance": "Konjam Phone-la unknown number block pannanum",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "ta_040",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la last seen mareikkanum",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_031",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp mein font size bada karna hai",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_032",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube mein caption chalu karna hai",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_033",
+      "language": "hi_mixed",
+      "utterance": "Zara Settings me brightness badalna hai",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "hi_034",
+      "language": "hi_mixed",
+      "utterance": "Zara Clock mein alarm lagana hai",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "hi_035",
+      "language": "hi_mixed",
+      "utterance": "Zara Chrome notification band karna hai",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "hi_036",
+      "language": "hi_mixed",
+      "utterance": "Zara Gmail se email hatao",
+      "expected_keywords": [
+        "remove",
+        "gmail"
+      ]
+    },
+    {
+      "id": "hi_037",
+      "language": "hi_mixed",
+      "utterance": "Zara Maps mein rasta dekhna hai",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "hi_038",
+      "language": "hi_mixed",
+      "utterance": "Zara Photos se photo bhejna hai",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "hi_039",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube speed kam karna hai",
+      "expected_keywords": [
+        "reduce",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_040",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp last seen chupana hai",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_041",
+      "language": "en",
+      "utterance": "Please make font size bigger in whatsapp",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "en_042",
+      "language": "en",
+      "utterance": "Please turn on captions in youtube",
+      "expected_keywords": [
+        "caption",
+        "youtube"
+      ]
+    },
+    {
+      "id": "en_043",
+      "language": "en",
+      "utterance": "Please increase screen brightness in settings",
+      "expected_keywords": [
+        "brightness",
+        "settings"
+      ]
+    },
+    {
+      "id": "en_044",
+      "language": "en",
+      "utterance": "Please set a 6 am alarm in clock",
+      "expected_keywords": [
+        "alarm",
+        "clock"
+      ]
+    },
+    {
+      "id": "en_045",
+      "language": "en",
+      "utterance": "Please turn off notifications for chrome",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "en_046",
+      "language": "en",
+      "utterance": "Please delete old emails in gmail",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "en_047",
+      "language": "en",
+      "utterance": "Please open directions to station in maps",
+      "expected_keywords": [
+        "directions",
+        "maps"
+      ]
+    },
+    {
+      "id": "en_048",
+      "language": "en",
+      "utterance": "Please share photo with family in photos",
+      "expected_keywords": [
+        "share",
+        "photos"
+      ]
+    },
+    {
+      "id": "en_049",
+      "language": "en",
+      "utterance": "Please block spam number in phone",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "en_050",
+      "language": "en",
+      "utterance": "Please hide last seen in whatsapp",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_041",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la font size perusa maathanum",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "change",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "ta_042",
+      "language": "ta_mixed",
+      "utterance": "Konjam YouTube-la caption on pannu",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "ta_043",
+      "language": "ta_mixed",
+      "utterance": "Konjam Settings-la brightness maathanum",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "ta_044",
+      "language": "ta_mixed",
+      "utterance": "Konjam Clock-la alarm podanum",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "ta_045",
+      "language": "ta_mixed",
+      "utterance": "Konjam Chrome notification off pannu",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "ta_046",
+      "language": "ta_mixed",
+      "utterance": "Konjam Gmail-la mail azhikkanum",
+      "expected_keywords": [
+        "delete",
+        "gmail"
+      ]
+    },
+    {
+      "id": "ta_047",
+      "language": "ta_mixed",
+      "utterance": "Konjam Maps-la route paakkanum",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "ta_048",
+      "language": "ta_mixed",
+      "utterance": "Konjam Photos-la padam anuppanum",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "ta_049",
+      "language": "ta_mixed",
+      "utterance": "Konjam Phone-la unknown number block pannanum",
+      "expected_keywords": [
+        "block",
+        "phone"
+      ]
+    },
+    {
+      "id": "ta_050",
+      "language": "ta_mixed",
+      "utterance": "Konjam WhatsApp-la last seen mareikkanum",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_041",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp mein font size bada karna hai",
+      "expected_keywords": [
+        "font",
+        "bigger",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "hi_042",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube mein caption chalu karna hai",
+      "expected_keywords": [
+        "caption",
+        "turn on",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_043",
+      "language": "hi_mixed",
+      "utterance": "Zara Settings me brightness badalna hai",
+      "expected_keywords": [
+        "brightness",
+        "change",
+        "settings"
+      ]
+    },
+    {
+      "id": "hi_044",
+      "language": "hi_mixed",
+      "utterance": "Zara Clock mein alarm lagana hai",
+      "expected_keywords": [
+        "alarm",
+        "set",
+        "clock"
+      ]
+    },
+    {
+      "id": "hi_045",
+      "language": "hi_mixed",
+      "utterance": "Zara Chrome notification band karna hai",
+      "expected_keywords": [
+        "turn off",
+        "chrome"
+      ]
+    },
+    {
+      "id": "hi_046",
+      "language": "hi_mixed",
+      "utterance": "Zara Gmail se email hatao",
+      "expected_keywords": [
+        "remove",
+        "gmail"
+      ]
+    },
+    {
+      "id": "hi_047",
+      "language": "hi_mixed",
+      "utterance": "Zara Maps mein rasta dekhna hai",
+      "expected_keywords": [
+        "view",
+        "maps"
+      ]
+    },
+    {
+      "id": "hi_048",
+      "language": "hi_mixed",
+      "utterance": "Zara Photos se photo bhejna hai",
+      "expected_keywords": [
+        "send",
+        "photos"
+      ]
+    },
+    {
+      "id": "hi_049",
+      "language": "hi_mixed",
+      "utterance": "Zara YouTube speed kam karna hai",
+      "expected_keywords": [
+        "reduce",
+        "youtube"
+      ]
+    },
+    {
+      "id": "hi_050",
+      "language": "hi_mixed",
+      "utterance": "Zara WhatsApp last seen chupana hai",
+      "expected_keywords": [
+        "hide",
+        "whatsapp"
+      ]
+    }
+  ]
+}

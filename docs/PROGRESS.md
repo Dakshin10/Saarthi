@@ -279,6 +279,26 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 12 adds code-mixed normalization and unified `eval/REPORT.md`.
 
+---
+
+## Phase 12 — Code-mixed normalization & unified eval report
+- **Date:** 2026-11-29
+- **Summary:**
+  - Added swappable `TranscriptNormalizer` protocol and `RuleBasedTranscriptNormalizer` in [backend/app/agent/normalizer.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/normalizer.py) converting Tanglish/Hinglish code-mixed utterances into English gloss and native Tamil/Hindi script variants.
+  - Updated `search_destinations` ([backend/app/nav/search.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/search.py)) to query all normalized forms and take the max similarity score across variants, and added code-mixed Tanglish/Hinglish examples + normalized gloss into `intent_node` ([backend/app/agent/nodes/intent.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/intent.py)).
+  - Created 150-utterance evaluation harness ([eval/utterances/utterances_150.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/utterances/utterances_150.json), [eval/utterances/runner.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/utterances/runner.py): 50 EN, 50 TA/ta_mixed, 50 HI/hi_mixed) and unified [eval/report.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/report.py) writing [eval/REPORT.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/REPORT.md).
+- **Files touched:**
+  - `backend/app/agent/{normalizer.py,nodes/intent.py}`, `backend/app/nav/search.py`
+  - `eval/utterances/{__init__.py,runner.py,utterances_150.json}`, `eval/{report.py,REPORT.md}`
+  - `backend/tests/agent/test_normalizer.py`, `docs/PROGRESS.md`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 65 files), `python -m pytest --tb=short -q` (112 passed; 3 new tests in `test_normalizer.py`)
+  - Eval: `python -m eval.report` -> `agent=100.0%, utt=100.0% (150/150), live=100.0% (50/50)` written to `eval/REPORT.md`
+  - Flutter / Android: unchanged from Phase 11 (14 passed / BUILD SUCCESSFUL)
+- **Open issues:**
+  - None blocking; Phase 13 completes consent flow, `docs/PRIVACY.md`, `docs/PLAY_POLICY.md`, per-device deletion, and final E2E verification.
+
+
 
 
 

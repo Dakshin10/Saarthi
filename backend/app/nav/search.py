@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.normalizer import get_transcript_normalizer
 from app.agent.schemas import (
     NavApp,
     NavDescriptions,
@@ -176,34 +177,41 @@ async def search_destinations(
     if not candidates:
         return []
 
-    q_vec: list[float] | None = None
+    variants = get_transcript_normalizer().normalize(query, lang).variants or [query]
+    q_vecs: list[list[float] | None] = []
     rate_limited = False
     try:
-        q_vec = await embed_text(query, task_type="RETRIEVAL_QUERY")
+        for form in variants:
+            q_vecs.append(await embed_text(form, task_type="RETRIEVAL_QUERY"))
     except GeminiRateLimitedError:
         if not fallback_on_rate_limit:
             raise
         rate_limited = True
-        q_vec = None
+        q_vecs = []
 
     active_model = get_embedder().model_name
     results: list[DestinationSearchResult] = []
     for dr, dest, lang_descs in candidates:
-        # Compare vectors only when stored embedding matches active model and dimensionality.
-        can_compare_vec = (
-            q_vec is not None
-            and dr.embedding is not None
-            and dr.embedding_model == active_model
-            and len(dr.embedding) == len(q_vec)
-        )
-        if can_compare_vec and q_vec is not None and dr.embedding is not None:
-            vec_score = cosine_similarity(q_vec, dr.embedding)
-            lex = _lexical_score(query, lang_descs, dest.breadcrumb)
-            score = max(0.0, vec_score * 0.85 + lex * 0.15)
-            used_emb = True
-        else:
-            score = _lexical_score(query, lang_descs, dest.breadcrumb)
-            used_emb = False
+        best_score = 0.0
+        used_emb = False
+        for idx, form in enumerate(variants):
+            q_vec = q_vecs[idx] if idx < len(q_vecs) else None
+            can_compare_vec = (
+                q_vec is not None
+                and dr.embedding is not None
+                and dr.embedding_model == active_model
+                and len(dr.embedding) == len(q_vec)
+            )
+            if can_compare_vec and q_vec is not None and dr.embedding is not None:
+                vec_score = cosine_similarity(q_vec, dr.embedding)
+                lex = _lexical_score(form, lang_descs, dest.breadcrumb)
+                form_score = max(0.0, vec_score * 0.85 + lex * 0.15)
+                used_emb = True
+            else:
+                form_score = _lexical_score(form, lang_descs, dest.breadcrumb)
+            if form_score > best_score:
+                best_score = form_score
+        score = best_score
 
         if score >= 0.1:
             results.append(

@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.agent.normalizer import get_transcript_normalizer
 from app.agent.prompts.messages import get_message
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import AskDirective, EndDirective, GuideStepDirective, Plan, SpeakDirective
@@ -192,10 +193,18 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                 ).model_dump(),
             }
 
+    norm = get_transcript_normalizer().normalize(transcript, state.prefs.language)
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"
         f"Classify this user utterance and extract app and goal.\n"
+        f"Code-mixed examples:\n"
+        f"- 'WhatsApp-la font size perusa maathanum' -> "
+        f"task, app='WhatsApp', goal='increase font size'\n"
+        f"- 'YouTube video speed kam karna hai' -> "
+        f"task, app='YouTube', goal='reduce playback speed'\n"
+        f"- 'Phone-la alarm podanum' -> task, app='Clock', goal='set alarm'\n"
         f"Utterance: {transcript}\n"
+        f"Normalized gloss: {norm.english_gloss}\n"
         f"Current package: {(state.snapshot or {}).get('package', 'unknown')}\n"
         f"Return JSON with keys: intent_class, app, goal, ambiguous_app, chips, "
         f"answer_speech, answer_caption."
