@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
+import '../../core/saarthi_bridge.dart';
 
 /// Preferences screen (P4) — language selection (English / Tamil / Hindi),
 /// speech rate, caption script, echo, visual fallback (off), share contact names (off).
@@ -125,6 +126,31 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                 ),
                 value: _shareContactNames,
                 onChanged: (v) => setState(() => _shareContactNames = v),
+              ),
+              const Divider(height: 24),
+              ListTile(
+                leading: const Icon(Icons.home_outlined),
+                title: Text(
+                  pickLang(
+                    lang,
+                    en: 'Simple Home Screen',
+                    ta: 'எளிய முகப்புத் திரை',
+                    hi: 'सरल होम स्क्रीन',
+                  ),
+                ),
+                subtitle: Text(
+                  pickLang(
+                    lang,
+                    en: 'Optional large-icon launcher with Ask Saarthi at the top.',
+                    ta: 'மேலே சாரதியுடன் கூடிய பெரிய ஐகான் முகப்புத் திரை.',
+                    hi: 'ऊपर सारथी बटन के साथ बड़े आइकन वाली होम स्क्रीन।',
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed: () => SaarthiBridge.openSimpleLauncher(),
+                  child: Text(pickLang(lang, en: 'Open', ta: 'திற', hi: 'खोलें')),
+                ),
+                onTap: () => SaarthiBridge.openDefaultHomeSettings(),
               ),
             ],
           ),

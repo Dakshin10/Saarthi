@@ -120,9 +120,10 @@ class TtsSpeaker(
             pendingLocale = locale
             return
         }
+        val scriptSafeLocale = IndianLanguageScript.safeTtsLocale(text, locale)
         val targetLocale = when {
-            isLocaleAvailable(locale) -> locale
-            locale.language == "en" -> Locale.ENGLISH
+            isLocaleAvailable(scriptSafeLocale) -> scriptSafeLocale
+            scriptSafeLocale.language == "en" -> Locale.ENGLISH
             else -> Locale("en", "IN")
         }
         tts?.language = targetLocale

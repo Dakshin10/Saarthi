@@ -21,6 +21,22 @@ def tts_cache_key(language: str, voice: str, text: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def reconcile_tts_language(text: str, language: str) -> str:
+    """Ensure TTS language matches the actual script present in text (presence, not majority)."""
+    low = language.strip().lower()
+    has_tamil = any("\u0b80" <= ch <= "\u0bff" for ch in text)
+    has_devanagari = any("\u0900" <= ch <= "\u097f" for ch in text)
+    if low in ("ta", "ta_mixed", "ta-in") and has_tamil:
+        return "ta"
+    if low in ("hi", "hi-in") and has_devanagari:
+        return "hi"
+    if has_tamil:
+        return "ta"
+    if has_devanagari:
+        return "hi"
+    return "en"
+
+
 def resolve_voice_for_language(language: str) -> tuple[str, str]:
     """Map Saarthi language codes (en, ta, hi, ta_mixed) to BCP-47 locale + neural voice ID."""
     settings = get_settings()
@@ -136,7 +152,8 @@ class CloudNeuralTtsService:
         speech_rate: float | None = None,
     ) -> TtsResult:
         settings = get_settings()
-        locale_code, default_voice = resolve_voice_for_language(language)
+        safe_lang = reconcile_tts_language(text, language)
+        locale_code, default_voice = resolve_voice_for_language(safe_lang)
         chosen_voice = voice or default_voice
         chosen_rate = speech_rate if speech_rate is not None else settings.tts_speech_rate
         key = tts_cache_key(language, chosen_voice, text)

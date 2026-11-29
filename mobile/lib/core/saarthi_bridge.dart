@@ -143,4 +143,22 @@ class SaarthiBridge {
       return false;
     }
   }
+
+  static Future<bool> openSimpleLauncher() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openSimpleLauncher');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openDefaultHomeSettings() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openDefaultHomeSettings');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

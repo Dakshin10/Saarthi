@@ -204,6 +204,20 @@ class SaarthiHostApiImpl(
                         result.success(false)
                     }
                 }
+                "openSimpleLauncher" -> {
+                    val intent = Intent(context, ai.saarthi.launcher.LauncherActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    result.success(true)
+                }
+                "openDefaultHomeSettings" -> {
+                    val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
