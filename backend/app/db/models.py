@@ -133,6 +133,7 @@ class Preference(Base):
     echo_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     visual_fallback: Mapped[bool] = mapped_column(Boolean, default=False)
     share_contact_names: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_trace: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -434,3 +435,24 @@ class NavDestinationRow(Base):
     )
 
     app: Mapped[NavAppRow] = relationship(back_populates="destinations")
+
+
+class TraceLogRow(Base):
+    __tablename__ = "trace_logs"
+    __table_args__ = (
+        Index("idx_trace_logs_path_hash", "package", "version_range", "oem", "path_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    install_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    version_range: Mapped[str] = mapped_column(String(64), default="*")
+    oem: Mapped[str] = mapped_column(String(64), default="generic")
+    goal: Mapped[str] = mapped_column(Text, nullable=False)
+    path_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    steps_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="success")
+    promoted: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

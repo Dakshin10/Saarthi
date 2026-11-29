@@ -239,6 +239,28 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 10 adds opt-in trace logging, promotion to KB, stale-edge detection, and `docs/CRAWLING.md`.
 
+---
+
+## Phase 10 — Trace logging, KB promotion & stale-edge detection
+- **Date:** 2026-11-29
+- **Summary:**
+  - Added opt-in `consent_trace` (default `false`) to `Preferences` ([docs/schemas/Preferences.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/Preferences.json), [scripts/gen_models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/gen_models.py), `Preference` table) and created `trace_logs` table ([backend/app/db/models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/db/models.py), Alembic [0004_trace_logging.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/db/alembic/versions/0004_trace_logging.py)).
+  - Implemented PII-gated `record_successful_trace`, `promote_ready_traces` (`N=3` identical paths -> candidate `NavScreenRow`s, `NavEdgeRow`s, and `NavDestinationRow(needs_review=True)`), `approve_candidate_destination`, and `record_edge_outcome` (`K=3` failures -> `status="stale"`) in [backend/app/nav/promote.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/promote.py).
+  - Added admin review endpoints `GET /v1/nav/candidates` and `POST /v1/nav/candidates/{dest_id}/approve` in [backend/app/api/v1/nav_admin.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/nav_admin.py) and CLI [scripts/promote_traces.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/promote_traces.py).
+  - Documented `ScreenCrawler` BFS device-farm execution and KB ingest workflow in [scripts/crawl_device_farm.ps1](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/crawl_device_farm.ps1) and [docs/CRAWLING.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/CRAWLING.md).
+- **Files touched:**
+  - `docs/schemas/Preferences.json`, `scripts/gen_models.py`, `backend/app/agent/schemas.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/net/model/Models.kt`
+  - `backend/app/db/{models.py,alembic/versions/0004_trace_logging.py}`, `backend/app/nav/promote.py`, `backend/app/api/v1/nav_admin.py`, `backend/app/main.py`
+  - `scripts/{promote_traces.py,crawl_device_farm.ps1}`, `docs/{CRAWLING.md,PROGRESS.md}`
+  - `backend/tests/nav/test_trace_promotion.py`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 63 files), `python -m pytest --tb=short -q` (107 passed; `test_trace_promotion.py` covering opt-in consent, PII gate, N=3 promotion, candidate approval, and K=3 stale-edge marking)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (14 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL)
+- **Open issues:**
+  - None blocking; Phase 11 adds Layer 3 vision fallback with numbered marks and on-device blur.
+
+
 
 
 

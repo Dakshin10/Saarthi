@@ -394,6 +394,7 @@ class Preferences(BaseModel):
     echo_enabled: bool = True
     visual_fallback: bool = False
     share_contact_names: bool = False
+    consent_trace: bool = False
 
 
 class VoiceLimits(BaseModel):

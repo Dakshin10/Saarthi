@@ -422,6 +422,7 @@ class Preferences(BaseModel):
     echo_enabled: bool = True
     visual_fallback: bool = False
     share_contact_names: bool = False
+    consent_trace: bool = False
 
 
 class VoiceLimits(BaseModel):
@@ -959,6 +960,7 @@ data class PreferencesDto(
     val echoEnabled: Boolean = true,
     val visualFallback: Boolean = false,
     val shareContactNames: Boolean = false,
+    val consentTrace: Boolean = false,
 )
 
 data class VoiceLimitsDto(

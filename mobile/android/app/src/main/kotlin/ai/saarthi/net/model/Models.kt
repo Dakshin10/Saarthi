@@ -207,6 +207,7 @@ data class PreferencesDto(
     val echoEnabled: Boolean = true,
     val visualFallback: Boolean = false,
     val shareContactNames: Boolean = false,
+    val consentTrace: Boolean = false,
 )
 
 data class VoiceLimitsDto(
