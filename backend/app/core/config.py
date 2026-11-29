@@ -33,11 +33,20 @@ class Settings(BaseSettings):
     tts_voice_ta: str = "ta-IN-Neural2-A"
     tts_voice_hi: str = "hi-IN-Neural2-A"
     tts_speech_rate: float = 0.85
-    # Groq model & embeddings
+    # LLM provider & model tiers
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_model: str = "llama-3.3-70b-versatile"
-    groq_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    llm_fast_model: str = "openai/gpt-oss-20b"
+    llm_reasoning_model: str = "openai/gpt-oss-120b"
+    llm_vision_model: str = "qwen/qwen3.8-27b"
+    llm_fast_fallbacks: str = "openai/gpt-oss-120b,allam-2-7b"
+    llm_reasoning_fallbacks: str = "openai/gpt-oss-20b"
+    llm_vision_fallbacks: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
+    groq_vision_model: str = "qwen/qwen3.8-27b"
     groq_temperature: float = 0.1
+    llm_intent_timeout_seconds: float = 2.5
+    llm_resolve_timeout_seconds: float = 3.0
+    llm_plan_timeout_seconds: float = 5.0
     groq_plan_timeout_seconds: float = 5.0
     groq_resolve_timeout_seconds: float = 3.0
     live_agent_kb_threshold: float = 0.45

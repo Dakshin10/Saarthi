@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.db.database import get_session_factory
+from app.llm.factory import get_llm_client
 
 router = APIRouter(tags=["health"])
 
@@ -37,21 +38,11 @@ async def _check_llm() -> str:
     if settings.app_env == "test":
         return "skipped_test"
 
-    url = f"{settings.groq_base_url.rstrip('/')}/models"
-    try:
-        async with httpx.AsyncClient(timeout=_HEALTH_CHECK_TIMEOUT_S) as client:
-            resp = await client.get(url, headers={"Authorization": f"Bearer {api_key}"})
-        if resp.status_code == 429:
-            return "rate_limited"
-        if resp.status_code in (401, 403):
-            return "missing_key"
-        if resp.status_code >= 500:
-            return "down"
-        if resp.status_code >= 400:
-            return "model_unavailable"
-        return "ok"
-    except Exception:
-        return "down"
+    state = await asyncio.wait_for(
+        get_llm_client().validate_models(),
+        timeout=_HEALTH_CHECK_TIMEOUT_S * 3,
+    )
+    return state.status
 
 
 async def _check_wispr() -> str:
@@ -110,10 +101,13 @@ async def health_ready() -> JSONResponse:
     degraded = db_ok and any(
         val not in ("ok", "skipped_test") for key, val in checks.items() if key != "db"
     )
+    llm_state = get_llm_client().health_state()
     payload: dict[str, Any] = {
         "status": "down" if not db_ok else ("degraded" if degraded else "ok"),
         "degraded": degraded,
         "checks": checks,
+        "models": llm_state.active_models,
+        "vision_enabled": llm_state.vision_enabled,
     }
     code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(content=payload, status_code=code)

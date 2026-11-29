@@ -12,6 +12,7 @@ from app.agent.prompts.messages import get_message
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import AskDirective, EndDirective, GuideStepDirective, Plan, SpeakDirective
 from app.agent.state import SessionState
+from app.core.config import get_settings
 from app.integrations.groq_client import call_groq_structured
 from app.safety.policy import is_refused_intent
 
@@ -228,31 +229,40 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         if str(a.get("label", "")).strip()
     )
     apps_block = f"Installed apps on phone: {installed_summary}\n" if installed_summary else ""
-    prompt = (
+    system_prefix = (
         f"{SYSTEM_PROMPT_V1}\n\n"
-        f"Classify this user utterance and extract app and goal.\n"
+        "Classify the user utterance and extract app and goal.\n"
         "- Pick `app` matching an installed app on the phone when applicable.\n"
         "- For phone/OS settings (Bluetooth, Wi-Fi, brightness, dark mode, battery, "
         "volume, storage, accessibility, date/time), set intent_class='task', "
         "app='Settings', ambiguous_app=false.\n"
         "- For `how_to_question`, `explain_screen`, or `chitchat`, populate "
         "`answer_speech` and `answer_caption`.\n"
-        f"Code-mixed examples:\n"
-        f"- 'WhatsApp-la font size perusa maathanum' -> "
-        f"task, app='WhatsApp', goal='increase font size'\n"
-        f"- 'YouTube video speed kam karna hai' -> "
-        f"task, app='YouTube', goal='reduce playback speed'\n"
-        f"- 'Phone-la alarm podanum' -> task, app='Clock', goal='set alarm'\n"
+        "Code-mixed examples:\n"
+        "- 'WhatsApp-la font size perusa maathanum' -> "
+        "task, app='WhatsApp', goal='increase font size'\n"
+        "- 'YouTube video speed kam karna hai' -> "
+        "task, app='YouTube', goal='reduce playback speed'\n"
+        "- 'Phone-la alarm podanum' -> task, app='Clock', goal='set alarm'\n"
+        "Return JSON with keys: intent_class, app, goal, ambiguous_app, chips, "
+        "answer_speech, answer_caption."
+    )
+    prompt = (
         f"{apps_block}"
         f"Utterance: {transcript}\n"
         f"Normalized gloss: {norm.english_gloss}\n"
-        f"Current package: {(state.snapshot or {}).get('package', 'unknown')}\n"
-        f"Return JSON with keys: intent_class, app, goal, ambiguous_app, chips, "
-        f"answer_speech, answer_caption."
+        f"Current package: {(state.snapshot or {}).get('package', 'unknown')}"
     )
 
+    settings = get_settings()
     raw = await call_groq_structured(
-        prompt, IntentResult.model_json_schema()
+        prompt,
+        IntentResult.model_json_schema(),
+        timeout_seconds=settings.llm_intent_timeout_seconds,
+        tier="fast",
+        reasoning_effort="low",
+        system_prefix=system_prefix,
+        schema_name="intent_result",
     )
     gemini_calls = state.gemini_calls + 1
 

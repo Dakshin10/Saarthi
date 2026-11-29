@@ -32,7 +32,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+asyncpg://saarthi:saarthi_dev@localhost:5432/saarthi
       WISPR_ORG_KEY: ci-placeholder
-      GEMINI_API_KEY: ci-placeholder
+      GROQ_API_KEY: ci-placeholder
       JWT_SECRET: ci-test-secret
       APP_ENV: test
 

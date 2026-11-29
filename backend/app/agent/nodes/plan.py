@@ -259,7 +259,6 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             }
 
     prompt = (
-        f"{SYSTEM_PROMPT_V1}\n\n"
         f"Create a step-by-step Plan JSON for the user's task.\n"
         f"Goal: {state.goal or state.transcript}\n"
         f"App package: {app_pkg or 'unknown'}\n"
@@ -268,7 +267,15 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
         f"Return valid Plan JSON."
     )
 
-    raw = await call_groq_structured(prompt, Plan.model_json_schema())
+    raw = await call_groq_structured(
+        prompt,
+        Plan.model_json_schema(),
+        timeout_seconds=settings.llm_plan_timeout_seconds,
+        tier="reasoning",
+        reasoning_effort="medium",
+        system_prefix=SYSTEM_PROMPT_V1,
+        schema_name="plan",
+    )
     gemini_calls = state.gemini_calls + 1
 
     if raw is None:

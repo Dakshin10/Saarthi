@@ -72,7 +72,6 @@ async def resolve_node(state: SessionState) -> dict[str, Any]:
     settings = get_settings()
 
     prompt = (
-        f"{SYSTEM_PROMPT_V1}\n\n"
         f"Pick the exact element id from the snapshot for this step.\n"
         f"Step: {step.model_dump()}\n"
         f"Snapshot: {snap.model_dump()}\n"
@@ -82,7 +81,11 @@ async def resolve_node(state: SessionState) -> dict[str, Any]:
     raw = await call_groq_structured(
         prompt,
         ResolveOutput.model_json_schema(),
-        timeout_seconds=settings.groq_resolve_timeout_seconds,
+        timeout_seconds=settings.llm_resolve_timeout_seconds,
+        tier="reasoning",
+        reasoning_effort="medium",
+        system_prefix=SYSTEM_PROMPT_V1,
+        schema_name="resolve_output",
     )
     gemini_calls = state.gemini_calls + 1
 

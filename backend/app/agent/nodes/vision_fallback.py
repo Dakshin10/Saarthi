@@ -11,6 +11,8 @@ from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.integrations.groq_client import call_vision_groq as _groq_vision_call
+from app.llm.factory import get_llm_client
+from app.llm.groq import has_usable_groq_key
 
 log = get_logger(__name__)
 
@@ -64,6 +66,21 @@ async def vision_fallback_node(
                 caption_text="Visual fallback is off. Please enable it in Settings.",
                 chips=["Repeat", "Stop"],
             ).model_dump()
+        }
+
+    if (
+        has_usable_groq_key(get_settings().groq_api_key)
+        and not get_llm_client().health_state().vision_enabled
+    ):
+        return {
+            "visual_image_bytes": None,
+            "directive": AskDirective(
+                speech_text="Visual guide ippo available illa. Konjam sollunga.",
+                caption_text=(
+                    "Visual fallback model is unavailable right now. Which button should we tap?"
+                ),
+                chips=["Repeat", "Stop"],
+            ).model_dump(),
         }
 
     img = image_bytes if image_bytes is not None else state.visual_image_bytes

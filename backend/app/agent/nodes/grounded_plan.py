@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.integrations.groq_client import call_groq_text
 
@@ -33,7 +35,15 @@ async def call_groq_grounded_plan(
     timeout_seconds: float | None = None,
 ) -> tuple[str, list[str]]:
     """Call Groq LLM for high-level navigation steps, returning (text, source_urls)."""
-    text = await call_groq_text(prompt, timeout_seconds=timeout_seconds, temperature=0.2)
+    settings = get_settings()
+    text = await call_groq_text(
+        prompt,
+        timeout_seconds=timeout_seconds or settings.llm_plan_timeout_seconds,
+        temperature=0.2,
+        tier="reasoning",
+        reasoning_effort="medium",
+        system_prefix=SYSTEM_PROMPT_V1,
+    )
     return text, []
 
 

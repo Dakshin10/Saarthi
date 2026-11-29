@@ -16,6 +16,7 @@ from app.core.errors import ApiError
 from app.core.logging import configure_logging, get_logger
 from app.core.tracing import configure_tracing
 from app.db.database import init_db
+from app.llm.factory import get_llm_client
 
 log = get_logger(__name__)
 
@@ -25,12 +26,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings = get_settings()
     configure_logging(settings.log_level)
     configure_tracing()
+    llm_state = None
+    if settings.app_env != "test":
+        llm_state = await get_llm_client().validate_models()
     log.info(
         "saarthi_startup_config",
         app_env=settings.app_env,
         groq_key_set=bool((settings.groq_api_key or "").strip()),
-        groq_model=settings.groq_model,
-        groq_vision_model=settings.groq_vision_model,
+        llm_fast_model=settings.llm_fast_model,
+        llm_reasoning_model=settings.llm_reasoning_model,
+        llm_vision_model=settings.llm_vision_model,
+        llm_status=llm_state.status if llm_state else "skipped_test",
+        vision_enabled=llm_state.vision_enabled if llm_state else False,
         embedding_model=settings.embedding_model,
         redis_enabled=settings.redis_enabled,
     )

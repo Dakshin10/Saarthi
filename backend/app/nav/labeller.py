@@ -317,7 +317,13 @@ async def label_crawled_screens(
                     "not the raw menu title."
                 )
                 try:
-                    llm_out = await call_groq_structured(prompt, LABEL_SCHEMA)
+                    llm_out = await call_groq_structured(
+                        prompt,
+                        LABEL_SCHEMA,
+                        tier="fast",
+                        reasoning_effort="low",
+                        schema_name="nav_labels",
+                    )
                 except GroqRateLimitedError:
                     summary.rate_limited = True
                     llm_out = None

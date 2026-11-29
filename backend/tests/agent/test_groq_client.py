@@ -48,12 +48,12 @@ async def test_call_groq_structured_strips_markdown_fences_and_parses_json() -> 
     )
     mock_client = _mock_async_client([resp])
 
-    with patch("app.integrations.groq_client.httpx.AsyncClient", return_value=mock_client):
+    with patch("app.llm.groq.httpx.AsyncClient", return_value=mock_client):
         out = await call_groq_structured("open instagram chat", {"type": "object"})
 
     assert out == {"intent_class": "task", "app": "Instagram"}
     post_kwargs = mock_client.post.call_args.kwargs
-    assert post_kwargs["json"]["response_format"] == {"type": "json_object"}
+    assert post_kwargs["json"]["response_format"]["type"] in ("json_object", "json_schema")
     assert "Authorization" in post_kwargs["headers"]
 
 
@@ -63,7 +63,7 @@ async def test_call_groq_structured_raises_rate_limited_on_429() -> None:
     mock_client = _mock_async_client([resp])
 
     with (
-        patch("app.integrations.groq_client.httpx.AsyncClient", return_value=mock_client),
+        patch("app.llm.groq.httpx.AsyncClient", return_value=mock_client),
         pytest.raises(GroqRateLimitedError),
     ):
         await call_groq_structured("open instagram", {"type": "object"})
@@ -77,7 +77,7 @@ async def test_call_groq_structured_skips_network_when_key_missing(
     old_settings = app_config._settings
     app_config._settings = None
     try:
-        with patch("app.integrations.groq_client.httpx.AsyncClient") as http_cls:
+        with patch("app.llm.groq.httpx.AsyncClient") as http_cls:
             res = await call_groq_structured("turn on bluetooth", {"type": "object"})
             txt = await call_groq_text("turn on bluetooth")
         assert res is None
@@ -99,7 +99,7 @@ async def test_call_vision_groq_maps_mark_number_to_element_id() -> None:
     )
     mock_client = _mock_async_client([resp])
 
-    with patch("app.integrations.groq_client.httpx.AsyncClient", return_value=mock_client):
+    with patch("app.llm.groq.httpx.AsyncClient", return_value=mock_client):
         out = await call_vision_groq("tap send", b"jpegdata", {1: "e0", 2: "e4"})
 
     assert out is not None

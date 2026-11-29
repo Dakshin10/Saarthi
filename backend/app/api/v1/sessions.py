@@ -955,6 +955,9 @@ async def circle_ask(
                     },
                     "required": ["explanation", "caption_text"],
                 },
+                tier="fast",
+                reasoning_effort="low",
+                schema_name="circle_ask_response",
             )
         if llm_res and str(llm_res.get("explanation", "")).strip():
             return CircleAskResponse(

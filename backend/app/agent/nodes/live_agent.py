@@ -94,22 +94,37 @@ def get_live_agent_cache() -> LiveAgentCache:
     return _LIVE_CACHE
 
 
+_LIVE_AGENT_SYSTEM_PREFIX = (
+    "You are Saarthi's live screen guide for elderly smartphone users in India.\n"
+    "Pick ONE next grounded action from the current redacted screen.\n"
+    "Never output coordinates. Use only element_id values from Elements below.\n"
+    "If the target option isn't on this screen, tap Search / Menu or scroll_down to find it.\n"
+    "Keep instruction <= 15 words, plain words, no technical jargon.\n"
+    "Return JSON matching: action (tap|scroll_down|scroll_up|user_types|done|ask_user), "
+    "element_id, instruction, expected_change, step_estimate, confidence (0..1)."
+)
+
+
 async def call_live_agent_model(
     prompt: str,
     timeout_seconds: float | None = None,
 ) -> dict[str, Any] | None:
-    """Call Groq model with structured JSON output and low temperature."""
+    """Call reasoning-tier Groq model with structured JSON output and low effort."""
     settings = get_settings()
     timeout = (
         timeout_seconds
         if timeout_seconds is not None
-        else settings.groq_resolve_timeout_seconds
+        else settings.llm_resolve_timeout_seconds
     )
     try:
         return await call_groq_structured(
             prompt,
             LiveAgentDecision.model_json_schema(),
             timeout_seconds=timeout,
+            tier="reasoning",
+            reasoning_effort="low",
+            system_prefix=_LIVE_AGENT_SYSTEM_PREFIX,
+            schema_name="live_agent_decision",
         )
     except GroqRateLimitedError:
         raise

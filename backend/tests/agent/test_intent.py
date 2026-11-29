@@ -118,7 +118,7 @@ async def test_invalid_json_retries_once_then_safe_ask_h4(
     mock_client.post = post_mock
 
     try:
-        with patch("app.integrations.groq_client.httpx.AsyncClient", return_value=mock_client):
+        with patch("app.llm.groq.httpx.AsyncClient", return_value=mock_client):
             res = await call_groq_structured("test prompt", {})
     finally:
         app_config._settings = old_settings

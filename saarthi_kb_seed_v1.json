@@ -1,0 +1,728 @@
+{
+  "schema": "saarthi.kb_seed",
+  "schema_version": 1,
+  "compiled_on": "2026-11-30",
+  "status_note": "SEED ONLY. Every path must be verified on a real device before it reaches Layer 1. Import with needs_review=true. Paths are menu label sequences, not selectors; selectors come from Teach Mode recordings.",
+  "evidence_levels": {
+    "official_support": "Path stated on the OEM / Google / app vendor's own support page",
+    "third_party_guide": "Path stated by a reputable third-party guide; plausible but may be dated",
+    "model_prior": "Compiled from general knowledge of the OS/app; MUST be verified on device before use"
+  },
+  "step_types": {
+    "tap": "Tap an element whose label matches ANY of the listed alternatives (case-insensitive, fuzzy)",
+    "toggle": "Turn a switch on/off; labels identify the row",
+    "adjust": "Move a slider or pick from a size list; labels identify the control",
+    "hold": "Press and hold an element",
+    "swipe": "Gesture hint for the user (e.g. open quick settings)",
+    "user_types": "User types or dictates text themselves; Saarthi never fills fields",
+    "scroll_until": "Scroll the list until one of the labels is visible"
+  },
+  "oem_profiles": {
+    "samsung": { "os": "One UI 6-8", "settings_pkg": "com.android.settings", "quick_settings": "Swipe down from top twice" },
+    "pixel": { "os": "Android 14-16 (stock)", "settings_pkg": "com.android.settings", "quick_settings": "Swipe down from top twice" },
+    "xiaomi": { "os": "HyperOS 2-3 / MIUI 14", "settings_pkg": "com.android.settings", "quick_settings": "Swipe down from the top-right corner (control centre) on HyperOS; may be merged on some builds" },
+    "oppo_realme": { "os": "ColorOS 14-16 / Realme UI 5-7", "settings_pkg": "com.android.settings", "quick_settings": "Swipe down from top; split-shade option exists" },
+    "vivo": { "os": "OriginOS 6 (India, replacing Funtouch OS); Funtouch OS 14-15 on older devices", "settings_pkg": "com.android.settings", "quick_settings": "OriginOS 6: swipe down from the right for quick settings, from the left for notifications (can be merged in Settings)", "sources": ["S11", "S17"] }
+  },
+  "sources": {
+    "S1": "https://www.samsung.com/latin_en/support/mobile-devices/how-to-adjust-the-font-size-and-style-on-your-galaxy-phone/",
+    "S2": "https://www.samsung.com/us/support/answer/ANS10001360",
+    "S3": "https://www.makeuseof.com/how-to-change-font-xiaomi/",
+    "S4": "https://www.mi.com/uk/support/faq/details/KA-503495/",
+    "S5": "https://www.techbone.net/oppo/smartphone/font-size",
+    "S6": "https://support.google.com/accessibility/android/answer/11183305?hl=en",
+    "S7": "https://support.google.com/accessibility/android/answer/6151855",
+    "S8": "https://support.google.com/pixelphone/answer/2819579?hl=en-IN",
+    "S9": "https://support.google.com/pixelphone/answer/12639358?hl=en",
+    "S10": "https://www.cashify.in/news/originos-6-update-for-vivo-t4-5g-rolls-out-in-india-know-the-details",
+    "S11": "https://www.smartprix.com/bytes/originos-6-review-the-upgrade-that-changes-everything-for-vivo/",
+    "S12": "https://www.gizbot.com/how-to/tips-tricks/whatsapp-guide-how-change-font-size-on-android-ios-036362.html",
+    "S13": "https://androidcentral.com/how-share-photos-videos-and-more-whatsapp-android",
+    "S14": "https://gsmarena.com/whatsapp_starts_suggesting_your_latest_photos_and_videos_right_in_your_chats-news-75335.php",
+    "S15": "https://www.xda-developers.com/coloros-11-android-11-oppo-review/",
+    "S16": "https://drfone.wondershare.com/android-xiaomi/how-to-increase-font-size-and-text-zoom-on-xiaomi-redmi-for-seniors.html",
+    "S17": "https://gadgets.beebom.com/news/vivo-originos-6-launched-in-india"
+  },
+  "universal_fallbacks": [
+    {
+      "id": "fallback.settings_search",
+      "applies_to": "any system-setting task with no verified OEM path",
+      "steps": [
+        { "tap": ["Search", "Search settings", "Search Settings"] },
+        { "user_types": "the setting name, e.g. 'font size'" },
+        { "tap": ["<best matching result>"] }
+      ],
+      "evidence": "official_support",
+      "sources": ["S2", "S6"],
+      "note": "Google and Samsung both document searching Settings for 'Font size'. Works on all five OEMs; use as Layer-1 fallback before the live agent."
+    },
+    {
+      "id": "fallback.quick_settings_tile",
+      "applies_to": "toggles: wifi, bluetooth, torch, flight mode, mobile data, battery saver, dark mode",
+      "steps": [
+        { "swipe": "open_quick_settings (OEM-specific, see oem_profiles)" },
+        { "tap": ["<tile label>"] }
+      ],
+      "evidence": "official_support",
+      "sources": ["S8", "S11"]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "sys.font_size",
+      "app": "settings",
+      "goal_en": "Make text bigger across the whole phone",
+      "utterances": {
+        "en": ["make the letters bigger", "increase font size", "text is too small"],
+        "ta": ["எழுத்தை பெரிதாக்கு", "எழுத்து அளவை அதிகரி"],
+        "hi": ["अक्षर बड़े करो", "फ़ॉन्ट साइज़ बढ़ाओ"],
+        "tanglish": ["font size perusa pannu", "ezhuthu periya aakkanum"],
+        "hinglish": ["font bada karo", "text chhota dikh raha hai"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.DISPLAY_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Display"] }, { "tap": ["Font size and style"] }, { "adjust": ["Font size"] }], "done_when": ["Font size", "Bold font"], "evidence": "official_support", "sources": ["S1", "S2"] },
+        { "oem": "pixel", "steps": [{ "tap": ["Display"] }, { "tap": ["Display size and text"] }, { "adjust": ["Font size"] }], "done_when": ["Font size", "Display size"], "evidence": "official_support", "sources": ["S6", "S7"] },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Display", "Display & brightness"] }, { "tap": ["Text size", "Font settings", "Font size"] }, { "adjust": ["Text size", "Font size"] }], "done_when": ["Text size", "Font size"], "evidence": "official_support", "sources": ["S3", "S4"], "note": "Label differs by device: older MIUI 'Display > Text size'; newer HyperOS 'Display & brightness > Font settings'" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Display & brightness"] }, { "tap": ["Font & display size", "Font size and display size"] }, { "adjust": ["Font size"] }, { "tap": ["Apply"], "optional": true }], "done_when": ["Font size", "Display size"], "evidence": "third_party_guide", "sources": ["S5"] },
+        { "oem": "vivo", "steps": [{ "tap": ["Display, brightness & eye protection", "Display and brightness"] }, { "tap": ["Font size and display size", "Font size", "Text size"] }, { "adjust": ["Font size", "Text size"] }], "done_when": ["Font size", "Text size"], "evidence": "model_prior", "sources": ["S10"], "note": "Top-level label confirmed for OriginOS 6 (S10); inner label unverified" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "sys.display_size",
+      "app": "settings",
+      "goal_en": "Make icons, buttons and everything on screen bigger",
+      "utterances": {
+        "en": ["make everything bigger on screen", "icons are too small"],
+        "ta": ["திரையில் எல்லாவற்றையும் பெரிதாக்கு"],
+        "hi": ["स्क्रीन पर सब कुछ बड़ा करो"],
+        "tanglish": ["screen-la ellam perusa theriyanum"],
+        "hinglish": ["screen pe sab bada dikhao"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.DISPLAY_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Display"] }, { "tap": ["Screen zoom"] }, { "adjust": ["Screen zoom"] }], "done_when": ["Screen zoom"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Display"] }, { "tap": ["Display size and text"] }, { "adjust": ["Display size"] }], "done_when": ["Display size"], "evidence": "official_support", "sources": ["S7"] },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Display", "Display & brightness"] }, { "tap": ["Display size", "Screen size"] }, { "adjust": ["Display size"] }], "done_when": ["Display size"], "evidence": "third_party_guide", "sources": ["S16"] },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Display & brightness"] }, { "tap": ["Font & display size"] }, { "adjust": ["Display size"] }, { "tap": ["Apply"], "optional": true }], "done_when": ["Display size"], "evidence": "third_party_guide", "sources": ["S5"] },
+        { "oem": "vivo", "steps": [{ "tap": ["Display, brightness & eye protection", "Display and brightness"] }, { "tap": ["Font size and display size", "Display size"] }, { "adjust": ["Display size"] }], "done_when": ["Display size"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Very large display size can push buttons off-screen in some apps; recommend 'Large', not maximum"
+    },
+    {
+      "id": "sys.bluetooth_on",
+      "app": "settings",
+      "goal_en": "Turn on Bluetooth (e.g. to connect earphones)",
+      "utterances": {
+        "en": ["turn on bluetooth", "connect my earphones"],
+        "ta": ["ப்ளூடூத் ஆன் பண்ணு"],
+        "hi": ["ब्लूटूथ चालू करो"],
+        "tanglish": ["bluetooth on pannu"],
+        "hinglish": ["bluetooth on karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.BLUETOOTH_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Connections"] }, { "toggle": ["Bluetooth"] }], "done_when": ["Bluetooth"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Connected devices"] }, { "tap": ["Connection preferences"] }, { "tap": ["Bluetooth"] }, { "toggle": ["Use Bluetooth"] }], "done_when": ["Use Bluetooth", "Pair new device"], "evidence": "official_support", "sources": ["S8"] },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Bluetooth"] }, { "toggle": ["Bluetooth"] }], "done_when": ["Bluetooth"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Bluetooth"] }, { "toggle": ["Bluetooth"] }], "done_when": ["Bluetooth"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Bluetooth"] }, { "toggle": ["Bluetooth"] }], "done_when": ["Bluetooth"], "evidence": "model_prior" }
+      ],
+      "quick_tile": ["Bluetooth"],
+      "risk": "low"
+    },
+    {
+      "id": "sys.wifi_connect",
+      "app": "settings",
+      "goal_en": "Connect to a Wi-Fi network",
+      "utterances": {
+        "en": ["connect to wifi", "join home wifi"],
+        "ta": ["வைஃபையுடன் இணை"],
+        "hi": ["वाई-फाई से जोड़ो"],
+        "tanglish": ["wifi connect pannanum"],
+        "hinglish": ["wifi chalu karo"]
+      },
+      "fast_path": { "type": "settings_panel", "action": "android.settings.panel.action.WIFI", "fallback_action": "android.settings.WIFI_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Connections"] }, { "tap": ["Wi-Fi"] }, { "toggle": ["Wi-Fi"] }, { "tap": ["<network name>"] }, { "user_types": "Wi-Fi password -> SENSITIVE HOLD" }], "done_when": ["Connected"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Network & internet"] }, { "tap": ["Internet"] }, { "toggle": ["Wi-Fi"] }, { "tap": ["<network name>"] }, { "user_types": "Wi-Fi password -> SENSITIVE HOLD" }], "done_when": ["Connected"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Wi-Fi"] }, { "toggle": ["Wi-Fi"] }, { "tap": ["<network name>"] }, { "user_types": "Wi-Fi password -> SENSITIVE HOLD" }], "done_when": ["Connected"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Wi-Fi", "WLAN"] }, { "toggle": ["Wi-Fi", "WLAN"] }, { "tap": ["<network name>"] }, { "user_types": "Wi-Fi password -> SENSITIVE HOLD" }], "done_when": ["Connected"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Wi-Fi"] }, { "toggle": ["Wi-Fi"] }, { "tap": ["<network name>"] }, { "user_types": "Wi-Fi password -> SENSITIVE HOLD" }], "done_when": ["Connected"], "evidence": "model_prior" }
+      ],
+      "quick_tile": ["Wi-Fi", "Internet", "WLAN"],
+      "risk": "medium",
+      "note": "Password field triggers SensitiveScreenDetector HOLD by design. Network names are user data: never store them in the KB"
+    },
+    {
+      "id": "sys.brightness",
+      "app": "settings",
+      "goal_en": "Make the screen brighter",
+      "utterances": {
+        "en": ["screen is too dark", "increase brightness"],
+        "ta": ["திரை வெளிச்சத்தை அதிகரி"],
+        "hi": ["स्क्रीन की रोशनी बढ़ाओ"],
+        "tanglish": ["screen velicham kammiya irukku"],
+        "hinglish": ["brightness badhao"]
+      },
+      "fast_path": { "type": "quick_settings", "control": "brightness slider" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Display"] }, { "adjust": ["Brightness"] }], "done_when": ["Brightness"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Display"] }, { "tap": ["Brightness level", "Brightness"] }, { "adjust": ["Brightness"] }], "done_when": ["Brightness"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Display", "Display & brightness"] }, { "adjust": ["Brightness"] }], "done_when": ["Brightness"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Display & brightness"] }, { "adjust": ["Brightness"] }], "done_when": ["Brightness"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Display, brightness & eye protection", "Display and brightness"] }, { "adjust": ["Brightness"] }], "done_when": ["Brightness"], "evidence": "model_prior", "sources": ["S10"] }
+      ],
+      "risk": "low",
+      "note": "Prefer the quick-settings slider: one gesture, identical concept across OEMs. Mention turning off 'Adaptive/Auto brightness' if it keeps dimming"
+    },
+    {
+      "id": "sys.volume_ring",
+      "app": "settings",
+      "goal_en": "Increase ringtone / call volume",
+      "utterances": {
+        "en": ["increase ringing volume", "I can't hear calls"],
+        "ta": ["ஒலியை அதிகரி"],
+        "hi": ["आवाज़ बढ़ाओ"],
+        "tanglish": ["sound jaasthi pannu"],
+        "hinglish": ["awaaz badhao"]
+      },
+      "fast_path": { "type": "settings_panel", "action": "android.settings.panel.action.VOLUME", "fallback_action": "android.settings.SOUND_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Sounds and vibration"] }, { "tap": ["Volume"] }, { "adjust": ["Ringtone"] }], "done_when": ["Ringtone", "Media"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Sound & vibration"] }, { "adjust": ["Ring volume", "Ring & notification volume"] }], "done_when": ["Media volume"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Sound & vibration"] }, { "adjust": ["Ringer", "Ring"] }], "done_when": ["Media"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Sound & vibration", "Sounds & vibration"] }, { "adjust": ["Ringtone", "Ring"] }], "done_when": ["Media"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Sound & vibration", "Sound"] }, { "adjust": ["Ringtone", "Ring"] }], "done_when": ["Media"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Simplest guidance: press the physical volume-up button while the phone is idle, then expand the volume panel"
+    },
+    {
+      "id": "sys.ringtone_change",
+      "app": "settings",
+      "goal_en": "Change the phone ringtone",
+      "utterances": {
+        "en": ["change my ringtone"],
+        "ta": ["ரிங்டோனை மாற்று"],
+        "hi": ["रिंगटोन बदलो"],
+        "tanglish": ["ringtone maathanum"],
+        "hinglish": ["ringtone change karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.SOUND_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Sounds and vibration"] }, { "tap": ["Ringtone"] }, { "tap": ["<ringtone>"] }], "done_when": ["Ringtone"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Sound & vibration"] }, { "tap": ["Phone ringtone"] }, { "tap": ["<ringtone>"] }, { "tap": ["Save", "OK"], "optional": true }], "done_when": ["Phone ringtone"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Sound & vibration"] }, { "tap": ["Ringtone"] }, { "tap": ["<ringtone>"] }], "done_when": ["Ringtone"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Sound & vibration"] }, { "tap": ["Ringtone"] }, { "tap": ["<ringtone>"] }], "done_when": ["Ringtone"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Sound & vibration", "Sound"] }, { "tap": ["Ringtone"] }, { "tap": ["<ringtone>"] }], "done_when": ["Ringtone"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "sys.dark_mode",
+      "app": "settings",
+      "goal_en": "Turn dark mode on or off",
+      "utterances": {
+        "en": ["turn on dark mode", "make the screen black"],
+        "ta": ["டார்க் மோடு ஆன் பண்ணு"],
+        "hi": ["डार्क मोड चालू करो"],
+        "tanglish": ["dark mode podu"],
+        "hinglish": ["dark mode lagao"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.DISPLAY_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Display"] }, { "tap": ["Dark"] }], "done_when": ["Light", "Dark"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Display"] }, { "toggle": ["Dark theme"] }], "done_when": ["Dark theme"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Display", "Display & brightness"] }, { "tap": ["Dark mode"] }], "done_when": ["Dark mode"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Display & brightness"] }, { "tap": ["Dark mode"] }], "done_when": ["Dark mode"], "evidence": "third_party_guide", "sources": ["S15"] },
+        { "oem": "vivo", "steps": [{ "tap": ["Display, brightness & eye protection"] }, { "tap": ["Dark mode"] }], "done_when": ["Dark mode", "Dark mode settings"], "evidence": "third_party_guide", "sources": ["S10"] }
+      ],
+      "quick_tile": ["Dark mode", "Dark theme"],
+      "risk": "low"
+    },
+    {
+      "id": "sys.screen_timeout",
+      "app": "settings",
+      "goal_en": "Keep the screen on longer before it turns off",
+      "utterances": {
+        "en": ["screen turns off too fast", "keep screen on longer"],
+        "ta": ["திரை சீக்கிரம் அணைகிறது"],
+        "hi": ["स्क्रीन जल्दी बंद हो जाती है"],
+        "tanglish": ["screen seekiram off aagudhu"],
+        "hinglish": ["screen jaldi band ho jaati hai"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.DISPLAY_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Display"] }, { "scroll_until": ["Screen timeout"] }, { "tap": ["Screen timeout"] }, { "tap": ["2 minutes", "5 minutes"] }], "done_when": ["Screen timeout"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Display"] }, { "tap": ["Screen timeout"] }, { "tap": ["2 minutes", "5 minutes"] }], "done_when": ["Screen timeout"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Always-on display & Lock screen", "Lock screen"] }, { "tap": ["Sleep"] }, { "tap": ["2 minutes", "5 minutes"] }], "done_when": ["Sleep"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Display & brightness"] }, { "tap": ["Auto screen off", "Screen timeout"] }, { "tap": ["2 minutes", "5 minutes"] }], "done_when": ["Auto screen off", "Screen timeout"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Display, brightness & eye protection", "Display and brightness"] }, { "tap": ["Screen timeout", "Auto screen off"] }, { "tap": ["2 minutes", "5 minutes"] }], "done_when": ["Screen timeout"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "sys.torch",
+      "app": "systemui",
+      "goal_en": "Turn on the torch / flashlight",
+      "utterances": {
+        "en": ["turn on torch", "switch on flashlight"],
+        "ta": ["டார்ச் ஆன் பண்ணு"],
+        "hi": ["टॉर्च जलाओ"],
+        "tanglish": ["torch podu"],
+        "hinglish": ["torch on karo"]
+      },
+      "fast_path": { "type": "quick_settings", "control": "torch tile" },
+      "variants": [
+        { "oem": "any", "steps": [{ "swipe": "open_quick_settings" }, { "tap": ["Torch", "Flashlight", "Flash light"] }], "done_when": ["Torch", "Flashlight"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "sys.flight_mode",
+      "app": "settings",
+      "goal_en": "Turn flight / airplane mode on or off",
+      "utterances": {
+        "en": ["turn on flight mode", "turn off airplane mode"],
+        "ta": ["விமானப் பயன்முறையை இயக்கு"],
+        "hi": ["फ्लाइट मोड चालू करो"],
+        "tanglish": ["flight mode podu"],
+        "hinglish": ["airplane mode on karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.AIRPLANE_MODE_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["Connections"] }, { "toggle": ["Flight mode", "Airplane mode"] }], "done_when": ["Flight mode", "Airplane mode"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["Network & internet"] }, { "toggle": ["Airplane mode"] }], "done_when": ["Airplane mode"], "evidence": "official_support", "sources": ["S9"] },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Mobile networks", "SIM cards & mobile networks"] }, { "toggle": ["Airplane mode", "Flight mode"] }], "done_when": ["Airplane mode"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Mobile network"] }, { "toggle": ["Airplane mode"] }], "done_when": ["Airplane mode"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["Mobile network"] }, { "toggle": ["Airplane mode", "Flight mode"] }], "done_when": ["Airplane mode"], "evidence": "model_prior" }
+      ],
+      "quick_tile": ["Airplane mode", "Flight mode", "Aeroplane mode"],
+      "risk": "medium",
+      "note": "Turning flight mode ON disconnects Saarthi's backend. Warn the user and keep guidance local; prefer the quick tile"
+    },
+    {
+      "id": "sys.mobile_data",
+      "app": "settings",
+      "goal_en": "Turn mobile data / internet on",
+      "utterances": {
+        "en": ["turn on internet", "switch on mobile data"],
+        "ta": ["மொபைல் டேட்டாவை ஆன் பண்ணு"],
+        "hi": ["मोबाइल डेटा चालू करो"],
+        "tanglish": ["net on pannu"],
+        "hinglish": ["data on karo"]
+      },
+      "fast_path": { "type": "settings_panel", "action": "android.settings.panel.action.INTERNET_CONNECTIVITY" },
+      "variants": [
+        { "oem": "any", "steps": [{ "swipe": "open_quick_settings" }, { "tap": ["Mobile data", "Data", "Internet"] }], "done_when": ["Mobile data"], "evidence": "model_prior" }
+      ],
+      "quick_tile": ["Mobile data", "Data", "Internet"],
+      "risk": "low"
+    },
+    {
+      "id": "sys.language",
+      "app": "settings",
+      "goal_en": "Change the phone's language",
+      "utterances": {
+        "en": ["change phone language to Tamil"],
+        "ta": ["போன் மொழியை தமிழுக்கு மாற்று"],
+        "hi": ["फ़ोन की भाषा हिंदी करो"],
+        "tanglish": ["phone language Tamil-a maathu"],
+        "hinglish": ["phone ki language Hindi karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.LOCALE_SETTINGS" },
+      "variants": [
+        { "oem": "samsung", "steps": [{ "tap": ["General management"] }, { "tap": ["Language"] }, { "tap": ["Add language"] }], "done_when": ["Language"], "evidence": "model_prior" },
+        { "oem": "pixel", "steps": [{ "tap": ["System"] }, { "tap": ["Languages"] }, { "tap": ["System languages"] }, { "tap": ["Add a language"] }], "done_when": ["Add a language"], "evidence": "model_prior" },
+        { "oem": "xiaomi", "steps": [{ "tap": ["Additional settings"] }, { "tap": ["Languages & input"] }, { "tap": ["Languages"] }], "done_when": ["Languages"], "evidence": "model_prior" },
+        { "oem": "oppo_realme", "steps": [{ "tap": ["Additional settings", "System settings"] }, { "tap": ["Language & region"] }, { "tap": ["Language"] }], "done_when": ["Language"], "evidence": "model_prior" },
+        { "oem": "vivo", "steps": [{ "tap": ["System management", "System"] }, { "tap": ["Languages", "Language"] }], "done_when": ["Language"], "evidence": "model_prior" }
+      ],
+      "risk": "medium",
+      "note": "Always CONFIRM first: after the switch, all screen labels change. Saarthi must re-detect the UI locale and switch to that locale's label variants"
+    },
+    {
+      "id": "sys.battery_saver",
+      "app": "settings",
+      "goal_en": "Turn on battery saver",
+      "utterances": {
+        "en": ["save battery", "turn on battery saver"],
+        "ta": ["பேட்டரி சேமிப்பை இயக்கு"],
+        "hi": ["बैटरी सेवर चालू करो"],
+        "tanglish": ["battery saver podu"],
+        "hinglish": ["battery bachao mode on karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.BATTERY_SAVER_SETTINGS" },
+      "variants": [
+        { "oem": "any", "steps": [{ "swipe": "open_quick_settings" }, { "tap": ["Battery Saver", "Power saving", "Battery saver"] }], "done_when": ["Battery Saver", "Power saving"], "evidence": "model_prior" }
+      ],
+      "quick_tile": ["Battery Saver", "Power saving", "Battery saver"],
+      "risk": "low"
+    },
+    {
+      "id": "sys.app_notifications_off",
+      "app": "settings",
+      "goal_en": "Stop notifications from one app",
+      "utterances": {
+        "en": ["stop notifications from this app"],
+        "ta": ["இந்த ஆப்பின் அறிவிப்புகளை நிறுத்து"],
+        "hi": ["इस ऐप की सूचनाएँ बंद करो"],
+        "tanglish": ["intha app notification off pannu"],
+        "hinglish": ["is app ke notification band karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.APP_NOTIFICATION_SETTINGS", "extras": { "android.provider.extra.APP_PACKAGE": "<resolved package>" } },
+      "variants": [
+        { "oem": "any", "steps": [{ "toggle": ["All notifications", "Allow notifications", "Show notifications"] }], "done_when": ["Notifications"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "The intent jumps straight to the app's page on every OEM: a 1-step task"
+    },
+    {
+      "id": "wa.font_size",
+      "app": "com.whatsapp",
+      "goal_en": "Make chat text bigger inside WhatsApp",
+      "utterances": {
+        "en": ["increase WhatsApp font size"],
+        "ta": ["வாட்ஸ்அப்பில் எழுத்தை பெரிதாக்கு"],
+        "hi": ["व्हाट्सएप में अक्षर बड़े करो"],
+        "tanglish": ["WhatsApp-la font size perusa maathanum"],
+        "hinglish": ["WhatsApp me font bada karo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["More options"] }, { "tap": ["Settings"] }, { "tap": ["Chats"] }, { "tap": ["Font size"] }, { "tap": ["Large"] }], "done_when": ["Font size"], "evidence": "third_party_guide", "sources": ["S12"] }
+      ],
+      "risk": "low",
+      "note": "This only changes chat text; other WhatsApp screens follow the phone font size (chain to sys.font_size if the user wants everything bigger)"
+    },
+    {
+      "id": "wa.send_photo",
+      "app": "com.whatsapp",
+      "goal_en": "Send a photo from the gallery in a WhatsApp chat",
+      "utterances": {
+        "en": ["send a photo on WhatsApp"],
+        "ta": ["வாட்ஸ்அப்பில் புகைப்படம் அனுப்பு"],
+        "hi": ["व्हाट्सएप पर फोटो भेजो"],
+        "tanglish": ["WhatsApp-la photo anuppu"],
+        "hinglish": ["WhatsApp pe photo bhejo"]
+      },
+      "params": ["contact (runtime only, NEVER stored)"],
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<chat row for contact>"] }, { "tap": ["Attach", "Attachment"] }, { "tap": ["Gallery"] }, { "tap": ["<photo>"] }, { "tap": ["Send"] }], "done_when": ["<message bubble with image>"], "evidence": "third_party_guide", "sources": ["S13"] }
+      ],
+      "risk": "low",
+      "note": "UI drift: WhatsApp is rolling out recent-media suggestions inside chats (S14) and testing a gallery button in the chat bar. Keep variants for both and re-verify monthly"
+    },
+    {
+      "id": "wa.video_call",
+      "app": "com.whatsapp",
+      "goal_en": "Start a WhatsApp video call",
+      "utterances": {
+        "en": ["video call my son on WhatsApp"],
+        "ta": ["வாட்ஸ்அப்பில் வீடியோ கால் பண்ணு"],
+        "hi": ["व्हाट्सएप पर वीडियो कॉल करो"],
+        "tanglish": ["WhatsApp video call pannanum"],
+        "hinglish": ["WhatsApp pe video call lagao"]
+      },
+      "params": ["contact (runtime only, NEVER stored)"],
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<chat row for contact>"] }, { "tap": ["Video call"] }, { "tap": ["Call", "Start call"], "optional": true }], "done_when": ["<in-call screen>"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "wa.voice_call",
+      "app": "com.whatsapp",
+      "goal_en": "Start a WhatsApp voice call",
+      "utterances": {
+        "en": ["WhatsApp call my daughter"],
+        "ta": ["வாட்ஸ்அப்பில் கால் பண்ணு"],
+        "hi": ["व्हाट्सएप पर कॉल करो"],
+        "tanglish": ["WhatsApp-la call pannu"],
+        "hinglish": ["WhatsApp call lagao"]
+      },
+      "params": ["contact (runtime only, NEVER stored)"],
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<chat row for contact>"] }, { "tap": ["Voice call", "Audio call", "Call"] }, { "tap": ["Call"], "optional": true }], "done_when": ["<in-call screen>"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "wa.voice_message",
+      "app": "com.whatsapp",
+      "goal_en": "Record and send a voice message",
+      "utterances": {
+        "en": ["send a voice message"],
+        "ta": ["குரல் செய்தி அனுப்பு"],
+        "hi": ["आवाज़ वाला मैसेज भेजो"],
+        "tanglish": ["voice message anuppanum"],
+        "hinglish": ["voice message bhejo"]
+      },
+      "params": ["contact (runtime only, NEVER stored)"],
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<chat row for contact>"] }, { "hold": ["Voice message", "Record voice message"] }], "done_when": ["<voice bubble>"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Teach 'slide up to lock' so the user doesn't need to keep holding; Saarthi speech must explain hold vs tap"
+    },
+    {
+      "id": "wa.notification_tone",
+      "app": "com.whatsapp",
+      "goal_en": "Change WhatsApp notification sound",
+      "utterances": {
+        "en": ["change WhatsApp notification sound"],
+        "ta": ["வாட்ஸ்அப் அறிவிப்பு ஒலியை மாற்று"],
+        "hi": ["व्हाट्सएप की नोटिफिकेशन आवाज़ बदलो"],
+        "tanglish": ["WhatsApp notification sound maathu"],
+        "hinglish": ["WhatsApp notification ki tone badlo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["More options"] }, { "tap": ["Settings"] }, { "tap": ["Notifications"] }, { "tap": ["Notification tone"] }], "done_when": ["Notification tone"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Existing recipe in repo (WhatsApp notifications): reconcile and keep the device-verified one"
+    },
+    {
+      "id": "wa.chat_wallpaper",
+      "app": "com.whatsapp",
+      "goal_en": "Change WhatsApp chat wallpaper / theme",
+      "utterances": {
+        "en": ["change WhatsApp chat wallpaper"],
+        "ta": ["வாட்ஸ்அப் வால்பேப்பரை மாற்று"],
+        "hi": ["व्हाट्सएप का वॉलपेपर बदलो"],
+        "tanglish": ["WhatsApp wallpaper maathanum"],
+        "hinglish": ["WhatsApp wallpaper change karo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["More options"] }, { "tap": ["Settings"] }, { "tap": ["Chats"] }, { "tap": ["Default chat theme", "Chat theme", "Wallpaper"] }], "done_when": ["Wallpaper", "Chat theme"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "WhatsApp has renamed this menu more than once; keep all labels and let device verification decide"
+    },
+    {
+      "id": "wa.block_contact",
+      "app": "com.whatsapp",
+      "goal_en": "Block a number (e.g. a scam sender)",
+      "utterances": {
+        "en": ["block a number on WhatsApp", "stop this person messaging me"],
+        "ta": ["வாட்ஸ்அப்பில் ஒருவரை பிளாக் பண்ணு"],
+        "hi": ["व्हाट्सएप पर किसी को ब्लॉक करो"],
+        "tanglish": ["WhatsApp-la block pannanum"],
+        "hinglish": ["WhatsApp pe block karo"]
+      },
+      "params": ["contact (runtime only, NEVER stored)"],
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<chat row>"] }, { "tap": ["More options"] }, { "tap": ["More"] }, { "tap": ["Block"] }, { "tap": ["Block"] }], "done_when": ["Unblock", "You blocked this contact"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Pairs with ScamGuard: offer this when a suspicious chat is detected"
+    },
+    {
+      "id": "wa.profile_photo",
+      "app": "com.whatsapp",
+      "goal_en": "Change WhatsApp profile photo",
+      "utterances": {
+        "en": ["change my WhatsApp profile photo"],
+        "ta": ["வாட்ஸ்அப் புரொஃபைல் படத்தை மாற்று"],
+        "hi": ["व्हाट्सएप की प्रोफ़ाइल फोटो बदलो"],
+        "tanglish": ["WhatsApp DP maathanum"],
+        "hinglish": ["WhatsApp DP badlo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["More options"] }, { "tap": ["Settings"] }, { "tap": ["<own profile row (top)>"] }, { "tap": ["Edit", "Change profile photo", "Camera"] }, { "tap": ["Gallery", "Camera"] }], "done_when": ["Profile"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "wa.view_status",
+      "app": "com.whatsapp",
+      "goal_en": "See WhatsApp status updates",
+      "utterances": {
+        "en": ["see WhatsApp status"],
+        "ta": ["வாட்ஸ்அப் ஸ்டேட்டஸ் பார்க்கணும்"],
+        "hi": ["व्हाट्सएप स्टेटस देखो"],
+        "tanglish": ["status paakanum"],
+        "hinglish": ["status dekhna hai"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["Updates"] }, { "tap": ["<status ring>"] }], "done_when": ["<status viewer>"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "yt.search",
+      "app": "com.google.android.youtube",
+      "goal_en": "Search for a video or song on YouTube",
+      "utterances": {
+        "en": ["search a song on YouTube"],
+        "ta": ["யூடியூபில் பாட்டு தேடு"],
+        "hi": ["यूट्यूब पर गाना खोजो"],
+        "tanglish": ["YouTube-la paattu thedu"],
+        "hinglish": ["YouTube pe gaana dhundo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["Search", "Search YouTube"] }, { "user_types": "query (or tap the mic and speak)" }, { "tap": ["<first result>"] }], "done_when": ["<player>"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "yt.captions",
+      "app": "com.google.android.youtube",
+      "goal_en": "Turn on subtitles / captions",
+      "utterances": {
+        "en": ["turn on subtitles on YouTube"],
+        "ta": ["யூடியூபில் சப்டைட்டில் போடு"],
+        "hi": ["यूट्यूब पर सबटाइटल चालू करो"],
+        "tanglish": ["YouTube subtitle podu"],
+        "hinglish": ["YouTube me subtitle on karo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<video surface>"] }, { "tap": ["Settings", "More options"] }, { "tap": ["Captions", "Subtitles/CC"] }, { "tap": ["<language>"] }], "done_when": ["<caption text on player>"], "evidence": "model_prior", "alt": [{ "tap": ["CC", "Subtitles/closed captions"] }] }
+      ],
+      "risk": "low",
+      "note": "Caption size is set system-wide: android.settings.CAPTIONING_SETTINGS"
+    },
+    {
+      "id": "yt.subscribe",
+      "app": "com.google.android.youtube",
+      "goal_en": "Subscribe to a channel",
+      "utterances": {
+        "en": ["subscribe to this channel"],
+        "ta": ["இந்த சேனலை சப்ஸ்கிரைப் பண்ணு"],
+        "hi": ["इस चैनल को सब्सक्राइब करो"],
+        "tanglish": ["channel subscribe pannu"],
+        "hinglish": ["channel subscribe karo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["Subscribe"] }], "done_when": ["Subscribed"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Must NOT confuse with 'Join' / 'Membership' (paid): safety label list should include them"
+    },
+    {
+      "id": "phone.call_contact",
+      "app": "dialer",
+      "packages": ["com.google.android.dialer", "com.samsung.android.dialer", "com.android.contacts"],
+      "goal_en": "Call a saved contact",
+      "utterances": {
+        "en": ["call my daughter"],
+        "ta": ["என் மகளுக்கு கால் பண்ணு"],
+        "hi": ["मेरी बेटी को फ़ोन करो"],
+        "tanglish": ["ponnu-ku call pannu"],
+        "hinglish": ["beti ko call karo"]
+      },
+      "params": ["contact (runtime only, NEVER stored)"],
+      "variants": [
+        { "oem": "pixel", "steps": [{ "tap": ["Contacts"] }, { "tap": ["<contact row>"] }, { "tap": ["Call"] }], "done_when": ["<in-call screen>"], "evidence": "model_prior" },
+        { "oem": "samsung", "steps": [{ "tap": ["Contacts"] }, { "tap": ["<contact row>"] }, { "tap": ["Call", "Voice call"] }], "done_when": ["<in-call screen>"], "evidence": "model_prior" },
+        { "oem": "xiaomi|oppo_realme|vivo", "steps": [{ "tap": ["Contacts"] }, { "tap": ["<contact row>"] }, { "tap": ["Call"] }], "done_when": ["<in-call screen>"], "evidence": "model_prior", "note": "Many of these phones ship Google Phone/Contacts; resolve by package first" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "contacts.save_number",
+      "app": "dialer",
+      "packages": ["com.google.android.dialer", "com.samsung.android.dialer"],
+      "goal_en": "Save a new phone number as a contact",
+      "utterances": {
+        "en": ["save a new number"],
+        "ta": ["புது நம்பரை சேமி"],
+        "hi": ["नया नंबर सेव करो"],
+        "tanglish": ["pudhu number save pannanum"],
+        "hinglish": ["naya number save karo"]
+      },
+      "variants": [
+        { "oem": "pixel", "steps": [{ "tap": ["Keypad", "Dial pad"] }, { "user_types": "number" }, { "tap": ["Create new contact"] }, { "user_types": "name" }, { "tap": ["Save"] }], "done_when": ["<contact card>"], "evidence": "model_prior" },
+        { "oem": "samsung", "steps": [{ "tap": ["Keypad"] }, { "user_types": "number" }, { "tap": ["Add to Contacts"] }, { "tap": ["Create contact", "Create new contact"] }, { "user_types": "name" }, { "tap": ["Save"] }], "done_when": ["<contact card>"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "camera.selfie",
+      "app": "camera",
+      "goal_en": "Take a selfie",
+      "utterances": {
+        "en": ["take a selfie"],
+        "ta": ["செல்ஃபி எடு"],
+        "hi": ["सेल्फी लो"],
+        "tanglish": ["selfie edukanum"],
+        "hinglish": ["selfie lena hai"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["Switch to front camera", "Switch camera", "Flip camera"] }, { "tap": ["Take photo", "Shutter", "Capture"] }], "done_when": ["<thumbnail updated>"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Camera packages differ per OEM: resolve via MediaStore.ACTION_IMAGE_CAPTURE / launcher label"
+    },
+    {
+      "id": "photos.share_to_whatsapp",
+      "app": "gallery",
+      "packages": ["com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery", "com.coloros.gallery3d", "com.vivo.gallery"],
+      "goal_en": "Share a photo from the gallery to WhatsApp",
+      "utterances": {
+        "en": ["send this photo from gallery to WhatsApp"],
+        "ta": ["கேலரியிலிருந்து போட்டோவை வாட்ஸ்அப்பில் அனுப்பு"],
+        "hi": ["गैलरी से फोटो व्हाट्सएप पर भेजो"],
+        "tanglish": ["gallery photo-va WhatsApp-ku share pannu"],
+        "hinglish": ["gallery se photo WhatsApp pe bhejo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<photo>"] }, { "tap": ["Share", "Send"] }, { "tap": ["WhatsApp"] }, { "tap": ["<chat>"] }, { "tap": ["Send"] }], "done_when": ["<WhatsApp chat with image>"], "evidence": "model_prior" }
+      ],
+      "risk": "low",
+      "note": "Cross-app task: package changes mid-task; the planner must expect com.whatsapp after the share sheet"
+    },
+    {
+      "id": "maps.directions",
+      "app": "com.google.android.apps.maps",
+      "goal_en": "Get directions to a place",
+      "utterances": {
+        "en": ["show the way to the temple"],
+        "ta": ["கோயிலுக்கு வழி காட்டு"],
+        "hi": ["मंदिर का रास्ता दिखाओ"],
+        "tanglish": ["kovil-ku vazhi kaattu"],
+        "hinglish": ["mandir ka rasta dikhao"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["Search here"] }, { "user_types": "place (or mic)" }, { "tap": ["<result>"] }, { "tap": ["Directions"] }, { "tap": ["Start"] }], "done_when": ["<navigation view>"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "play.update_apps",
+      "app": "com.android.vending",
+      "goal_en": "Update installed apps",
+      "utterances": {
+        "en": ["update my apps"],
+        "ta": ["ஆப்களை அப்டேட் பண்ணு"],
+        "hi": ["ऐप्स अपडेट करो"],
+        "tanglish": ["apps update pannu"],
+        "hinglish": ["apps update karo"]
+      },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["<profile avatar (top-right)>"] }, { "tap": ["Manage apps & device"] }, { "tap": ["Update all"] }], "done_when": ["Updating", "All apps up to date"], "evidence": "model_prior" }
+      ],
+      "risk": "medium",
+      "note": "Play Store has purchase surfaces: keep 'Buy', 'Install (paid)', prices, and 'Subscribe' on the HOLD list here"
+    },
+    {
+      "id": "sys.captions_size",
+      "app": "settings",
+      "goal_en": "Make subtitle / caption text bigger",
+      "utterances": {
+        "en": ["make subtitles bigger"],
+        "ta": ["சப்டைட்டில் எழுத்தை பெரிதாக்கு"],
+        "hi": ["सबटाइटल बड़े करो"],
+        "tanglish": ["subtitle perusa pannu"],
+        "hinglish": ["subtitle bade karo"]
+      },
+      "fast_path": { "type": "settings_intent", "action": "android.settings.CAPTIONING_SETTINGS" },
+      "variants": [
+        { "oem": "any", "steps": [{ "tap": ["Caption size and style", "Text size", "Caption size"] }, { "tap": ["Large", "Very large"] }], "done_when": ["Caption"], "evidence": "model_prior" }
+      ],
+      "risk": "low"
+    }
+  ]
+}
