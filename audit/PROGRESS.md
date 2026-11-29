@@ -6,3 +6,10 @@
 - Tests added: clickable labelled node at index 75 survives the 60-node cap; `ok` does not match `booking`; `on` does not match `notifications`.
 - Commands run: `cd mobile/android && .\\gradlew.bat testDebugUnitTest --tests ai.saarthi.screen.ScreenPerceptionTest --tests ai.saarthi.resolve.GuidanceAndOverlayTest` — blocked before compilation because `mobile/android/local.properties` is absent (`flutter.sdk` is required by `settings.gradle.kts`). A prior sandboxed invocation was also blocked while downloading the Gradle wrapper; the approved retry downloaded Gradle 8.14 successfully.
 - Leftovers: provide a local Flutter SDK and `mobile/android/local.properties` with `flutter.sdk=<absolute path>`, then run `./gradlew testDebugUnitTest`. No device or API key is required.
+
+## R2 — DONE
+
+- Files changed: `backend/app/safety/policy.py`, `backend/app/agent/nodes/safety.py`, `backend/tests/agent/test_agent_p8.py`.
+- Tests added: exact English false-positive and true-positive cases; Tamil/Hindi payment and OTP cases; blocked Accessibility/Developer options cases; blocked directive ends rather than asks.
+- Commands run: `cd backend && ruff check .` — passed. `cd backend && pytest tests/agent/test_agent_p8.py -q` — 8 passed (one pytest cache permission warning only).
+- Leftovers: none.

@@ -23,11 +23,29 @@ from app.agent.nodes.safety import safety_node
 from app.agent.nodes.verify import evaluate_postcondition
 from app.agent.schemas import Postcondition, ScreenSnapshot
 from app.agent.state import SessionState
+from app.safety.policy import compute_risk_tier
 
 POSTCONDITIONS_FILE = (
     Path(__file__).resolve().parent.parent / "fixtures" / "postconditions.json"
 )
 POSTCONDITION_ADAPTER: TypeAdapter[Postcondition] = TypeAdapter(Postcondition)
+
+
+def test_safety_policy_uses_whole_tokens_and_localized_terms() -> None:
+    assert compute_risk_tier("Repay", None, None) != "high"
+    assert compute_risk_tier("Footprint", None, None) != "high"
+    for label in [
+        "Payments",
+        "Pay now",
+        "UPI PIN",
+        "கட்டணம் செலுத்து",
+        "ஒருமுறை கடவுச்சொல்",
+        "भुगतान करें",
+        "ओटीपी",
+    ]:
+        assert compute_risk_tier(label, None, None) == "high"
+    for label in ["Accessibility", "Developer options"]:
+        assert compute_risk_tier(label, None, None) == "blocked"
 
 
 def _sample_snapshot(
@@ -271,3 +289,38 @@ async def test_safety_vetoes_and_prompt_injection() -> None:
     out_em = await safety_node(SessionState(transcript="call ambulance emergency"))
     assert out_em["directive"]["type"] == "SPEAK"
     assert "112" in out_em["directive"]["caption_text"]
+
+
+@pytest.mark.asyncio
+async def test_safety_ends_blocked_device_setting_guidance() -> None:
+    state = SessionState(
+        snapshot=_sample_snapshot(
+            elements=[
+                {
+                    "id": "e0",
+                    "role": "button",
+                    "text": "Developer options",
+                    "clickable": True,
+                    "visible": True,
+                    "region": "middle_center",
+                    "bounds_norm": [0.2, 0.4, 0.8, 0.5],
+                }
+            ]
+        ),
+        directive={
+            "type": "GUIDE_STEP",
+            "snapshot_id": "snap_100",
+            "step_id": "s2",
+            "step_index": 1,
+            "step_total": 1,
+            "target_id": "e0",
+            "speech_text": "Tap Developer options",
+            "caption_text": "Developer options",
+            "plan_version": 1,
+        },
+    )
+
+    out = await safety_node(state)
+
+    assert out["phase"] == "done"
+    assert out["directive"]["type"] == "END"

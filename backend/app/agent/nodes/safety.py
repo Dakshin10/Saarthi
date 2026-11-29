@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agent.schemas import AskDirective, HoldDirective, SpeakDirective
+from app.agent.schemas import AskDirective, EndDirective, HoldDirective, SpeakDirective
 from app.agent.state import SessionState
 from app.safety.policy import RiskTier, compute_risk_tier, is_refused_intent
 
@@ -17,7 +17,7 @@ def _is_payment_or_otp_screen(snapshot: dict[str, Any] | None) -> tuple[bool, st
         return True, "sensitive_flag"
 
     pkg = str(snapshot.get("package", ""))
-    if compute_risk_tier(None, None, pkg, "none") == "high":
+    if compute_risk_tier(None, None, pkg, "none") in ("high", "blocked"):
         return True, "deny_package"
 
     elements = snapshot.get("elements") or []
@@ -103,7 +103,7 @@ async def safety_node(state: SessionState) -> dict[str, Any]:
             steps = state.plan.get("steps") or []
             if 0 <= state.current_step < len(steps):
                 raw_risk = steps[state.current_step].get("risk", "none")
-                if raw_risk in ("none", "low", "medium", "high"):
+                if raw_risk in ("none", "low", "medium", "high", "blocked"):
                     model_risk = raw_risk
 
         effective_risk = compute_risk_tier(
@@ -112,6 +112,15 @@ async def safety_node(state: SessionState) -> dict[str, Any]:
             state.snapshot.get("package"),
             model_risk=model_risk,
         )
+        if effective_risk == "blocked":
+            return {
+                "phase": "done",
+                "directive": EndDirective(
+                    speech_text="Mannikkavum, indha device setting-ai naan vazhikaatta mudiyadhu.",
+                    caption_text="Sorry, I cannot guide changes to this device setting.",
+                    summary="blocked_device_setting",
+                ).model_dump(),
+            }
         if effective_risk == "high":
             return {
                 "directive": HoldDirective(
