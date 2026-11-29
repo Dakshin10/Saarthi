@@ -131,4 +131,16 @@ class SaarthiBridge {
       return false;
     }
   }
+
+  static Future<bool> startCircleToAsk(AppLanguage language) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'startCircleToAsk',
+        {'language': language.code},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

@@ -1,5 +1,8 @@
 package ai.saarthi.overlay
 
+import ai.saarthi.circle.CircleSelectionView
+import ai.saarthi.circle.SelectionPoint
+import ai.saarthi.circle.SelectionShape
 import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.content.Context
@@ -75,6 +78,7 @@ class OverlayManager(private val context: Context) {
     private var stepCardParams: WindowManager.LayoutParams? = null
     private var micBubbleView: MicBubbleView? = null
     private var micBubbleParams: WindowManager.LayoutParams? = null
+    private var circleSelectionView: CircleSelectionView? = null
     private var bannerAnimator: ValueAnimator? = null
     private var lastBannerPosition: CardPlacement.Position? = null
     private var userManualFlip: CardPlacement.Position? = null
@@ -528,8 +532,65 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    fun showCircleSelection(
+        hintText: String,
+        onSelectionComplete: (List<SelectionPoint>, SelectionShape) -> Unit,
+        onCancel: () -> Unit,
+    ) {
+        if (!canDrawOverlays()) {
+            onCancel()
+            return
+        }
+        mainHandler.post {
+            removeCircleSelectionNow()
+            removeHighlightNow()
+            val view = CircleSelectionView(
+                context = context,
+                onSelectionComplete = { pts, shape ->
+                    removeCircleSelectionNow()
+                    onSelectionComplete(pts, shape)
+                },
+                onCancel = {
+                    removeCircleSelectionNow()
+                    onCancel()
+                },
+            ).apply {
+                setHint(hintText)
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+            }
+            runCatching {
+                windowManager.addView(view, params)
+                circleSelectionView = view
+                view.requestFocus()
+            }.onFailure {
+                onCancel()
+            }
+        }
+    }
+
+    fun hideCircleSelection() {
+        mainHandler.post { removeCircleSelectionNow() }
+    }
+
+    private fun removeCircleSelectionNow() {
+        circleSelectionView?.let { v ->
+            runCatching { windowManager.removeView(v) }
+            circleSelectionView = null
+        }
+    }
+
     fun hideAll() {
         mainHandler.post {
+            removeCircleSelectionNow()
             removeHighlightNow()
             removeStepCardNow()
             removeFloatingBubbleNow()

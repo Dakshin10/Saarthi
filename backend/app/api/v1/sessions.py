@@ -57,7 +57,7 @@ from app.core.tracing import session_span
 from app.db.database import get_db
 from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
 from app.db.models import Session as DbSession
-from app.integrations.gemini import GeminiRateLimitedError
+from app.integrations.gemini import GeminiRateLimitedError, call_gemini_structured
 from app.nav.planner import infer_oem_from_device_model
 from app.nav.promote import record_successful_trace
 
@@ -894,3 +894,82 @@ async def session_stream(
         finally:
             for t in list(bg_tasks):
                 t.cancel()
+
+
+class CircleAskRequest(BaseModel):
+    screen: ScreenSnapshot
+    selected_text: str = ""
+    surrounding_context: str = ""
+    perception_mode: str = "ACCESSIBILITY_ONLY"
+    target_element_id: str | None = None
+    question: str = "What is this and how do I use it?"
+    language: str = "en"
+
+
+class CircleAskResponse(BaseModel):
+    explanation: str
+    caption_text: str
+    perception_mode: str
+    target_element_id: str | None = None
+
+
+@router.post("/{session_id}/circle-ask", response_model=CircleAskResponse)
+async def circle_ask(
+    session_id: str,
+    body: CircleAskRequest,
+    install_id: Annotated[str, Depends(get_current_install_id)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> CircleAskResponse:
+    """Explain an on-screen circled/tapped element using accessibility context first."""
+    sess_res = await db.execute(
+        select(DbSession).where(
+            DbSession.session_id == session_id,
+            DbSession.install_id == install_id,
+        )
+    )
+    if sess_res.scalar_one_or_none() is None:
+        raise session_not_found()
+
+    settings = get_settings()
+    selected = body.selected_text.strip()
+    context = body.surrounding_context.strip()
+
+    if settings.gemini_api_key and settings.gemini_api_key != "ci-placeholder":
+        prompt = (
+            "You are Saarthi, a calm mobile companion for elderly users.\n"
+            f"Language: {body.language}\n"
+            f"App package: {body.screen.package}\n"
+            f"Selected text: {selected or '(none)'}\n"
+            f"Surrounding context: {context or '(none)'}\n"
+            f"Question: {body.question}\n"
+            'Return JSON: {"explanation": "<=20 words", "caption_text": "<=16 words"}'
+        )
+        llm_res = await call_gemini_structured(
+            prompt,
+            {
+                "type": "object",
+                "properties": {
+                    "explanation": {"type": "string"},
+                    "caption_text": {"type": "string"},
+                },
+                "required": ["explanation", "caption_text"],
+            },
+        )
+        if llm_res and str(llm_res.get("explanation", "")).strip():
+            return CircleAskResponse(
+                explanation=str(llm_res["explanation"]).strip(),
+                caption_text=str(llm_res.get("caption_text") or llm_res["explanation"]).strip(),
+                perception_mode=body.perception_mode,
+                target_element_id=body.target_element_id,
+            )
+
+    if selected:
+        msg = f"'{selected}' on this screen. {context}".strip()
+    else:
+        msg = "No readable control text found in the circled area."
+    return CircleAskResponse(
+        explanation=msg,
+        caption_text=msg,
+        perception_mode=body.perception_mode,
+        target_element_id=body.target_element_id,
+    )

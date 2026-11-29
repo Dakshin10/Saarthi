@@ -1,6 +1,8 @@
 package ai.saarthi.accessibility
 
 import ai.saarthi.MainActivity
+import ai.saarthi.ai.PerceptionStrategy
+import ai.saarthi.circle.CircleSession
 import ai.saarthi.net.BackendClient
 import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
@@ -121,6 +123,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var backendSessionId: String? = null
     private var backendEventSeq: Int = 0
     private var recoveryJob: Job? = null
+    private val circleSession by lazy { CircleSession(cacheDirProvider = { cacheDir }) }
 
     @Volatile
     var visualFallbackEnabled: Boolean = false
@@ -352,6 +355,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     fun stopGuidance() {
         coordinator.nextTurn()
+        circleSession.clear()
         sessionActive = false
         isTransitioningStep = false
         steps = emptyList()
@@ -1017,6 +1021,115 @@ class SaarthiAccessibilityService : AccessibilityService() {
         } ?: return null
         val rect = pxBoundsList.getOrNull(candidate.index) ?: return null
         return rect to (candidate.value.contentDesc ?: candidate.value.text ?: "More options")
+    }
+
+    /**
+     * Launches Circle-to-Ask over the current foreground app:
+     * resolves circled controls against RedactedSnapshot first (ACCESSIBILITY_ONLY)
+     * and escalates to HYBRID / VISION_ONLY only when visualFallbackEnabled is true.
+     */
+    fun startCircleToAsk(lang: String = this.language) {
+        if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
+        ensureTtsInitialized()
+        this.language = GuidedStrings.normalizeLang(lang)
+
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(1)
+        val screenH = dm.heightPixels.coerceAtLeast(1)
+        val snapshot = captureCurrentRedactedSnapshot(screenW.toFloat(), screenH.toFloat())
+        val hint = when (this.language) {
+            "ta" -> "நீங்கள் அறிய விரும்பும் பகுதியை வட்டமிடுங்கள்"
+            "hi" -> "जिस चीज़ के बारे में पूछना है, उस पर घेरा बनाएँ"
+            else -> "Circle or tap anything on screen to ask"
+        }
+
+        overlayManager.showCircleSelection(
+            hintText = hint,
+            onSelectionComplete = { pts, shape ->
+                circleSession.onSelectionDrawn(
+                    path = pts,
+                    shape = shape,
+                    snapshot = snapshot,
+                    screenWidthPx = screenW,
+                    screenHeightPx = screenH,
+                    languageCode = this.language,
+                ) { ctx ->
+                    val el = ctx.target.element
+                    val label = el?.text?.takeIf { it.isNotBlank() }
+                        ?: el?.contentDesc?.takeIf { it.isNotBlank() }
+                        ?: ctx.target.selectedText
+                    val msg = when {
+                        ctx.strategy.mode == PerceptionStrategy.Mode.VISION_ONLY && !visualFallbackEnabled ->
+                            when (this.language) {
+                                "ta" -> "இதில் எழுத்து இல்லை. அமைப்புகளில் காட்சி உதவியை இயக்கவும்."
+                                "hi" -> "इस हिस्से में कोई पाठ नहीं मिला। सेटिंग्स में विज़ुअल सहायता चालू करें।"
+                                else -> "No readable label here. Turn on Visual fallback in Preferences to inspect icons."
+                            }
+                        label.isNotBlank() ->
+                            when (this.language) {
+                                "ta" -> "இது '$label'. ${ctx.target.surroundingContext}".trim()
+                                "hi" -> "यह '$label' है। ${ctx.target.surroundingContext}".trim()
+                                else -> "Selected '$label' (${ctx.strategy.mode.name.lowercase()}). ${ctx.target.surroundingContext}".trim()
+                            }
+                        else ->
+                            when (this.language) {
+                                "ta" -> "இந்தப் பகுதியை அடையாளம் காண முடியவில்லை."
+                                "hi" -> "इस हिस्से की पहचान नहीं हो सकी।"
+                                else -> "Couldn't identify anything readable in that area."
+                            }
+                    }
+                    speakInLanguage(msg)
+                    val targetBounds = el?.boundsNorm?.takeIf { it.size >= 4 }?.let { b ->
+                        RectF(b[0] * screenW, b[1] * screenH, b[2] * screenW, b[3] * screenH)
+                    }
+                    overlayManager.showStep(
+                        stepIndex = 1,
+                        stepTotal = 1,
+                        captionText = msg,
+                        targetBoundsPx = targetBounds,
+                        language = this.language,
+                        isCompletion = targetBounds == null,
+                        onRepeat = { speakInLanguage(msg) },
+                        onBack = {},
+                        onStop = {
+                            circleSession.clear()
+                            overlayManager.stopGuidanceAndRestoreBubble { launchMainScreen() }
+                        },
+                    )
+                }
+            },
+            onCancel = {
+                circleSession.clear()
+                overlayManager.stopGuidanceAndRestoreBubble { launchMainScreen() }
+            },
+        )
+    }
+
+    private fun captureCurrentRedactedSnapshot(screenW: Float, screenH: Float): RedactedSnapshot? {
+        val root = activeAppRoots().firstOrNull() ?: return latestRedactedSnapshot
+        val rawNodes = mutableListOf<ScreenNormalizer.RawNode>()
+        val pxRects = mutableListOf<RectF>()
+        val offNodes = mutableListOf<ScreenNormalizer.RawNode>()
+        val offRects = mutableListOf<RectF>()
+        collectNodes(
+            node = root,
+            screenW = screenW,
+            screenH = screenH,
+            safeTop = 0f,
+            safeBottom = screenH,
+            clickableAncestorRect = null,
+            clickableAncestorId = null,
+            outNodes = rawNodes,
+            outRects = pxRects,
+            offscreenNodes = offNodes,
+            offscreenRects = offRects,
+        )
+        return ScreenNormalizer.normalizeAndRedact(
+            snapshotId = "circle_${System.currentTimeMillis()}",
+            packageName = root.packageName?.toString().orEmpty(),
+            windowClass = root.className?.toString(),
+            rawNodes = rawNodes,
+        )
     }
 
     private fun collectNodes(

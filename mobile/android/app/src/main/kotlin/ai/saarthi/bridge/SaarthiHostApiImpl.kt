@@ -194,6 +194,16 @@ class SaarthiHostApiImpl(
                 "stopVoiceInput" -> {
                     result.success(true)
                 }
+                "startCircleToAsk" -> {
+                    val lang = call.argument<String>("language") ?: "en"
+                    val svc = SaarthiAccessibilityService.instance
+                    if (svc != null) {
+                        svc.startCircleToAsk(lang)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
