@@ -132,7 +132,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
     }
 
-    private val debouncedReanchorRunnable = Runnable {
+    private val debouncedReanchorRunnable: Runnable = Runnable {
         if (sessionActive && !isTransitioningStep && debouncer.shouldExecuteTrailing(trailingToken)) {
             if (awaitingResettle && !isSettled()) {
                 debouncer.scheduleTrailing("recheck", DEBOUNCE_REANCHOR_MS)?.let { (token, delayMs) ->

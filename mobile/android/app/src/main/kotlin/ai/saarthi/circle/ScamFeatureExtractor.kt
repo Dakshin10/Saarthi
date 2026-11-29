@@ -84,16 +84,16 @@ object ScamFeatureExtractor {
     )
 
     private val BRAND_DOMAINS: Map<BrandId, Pair<List<String>, Set<String>>> = mapOf(
-        BrandId.SBI to (listOf("sbi", "onlinesbi"), setOf("sbi.co.in", "onlinesbi.sbi", "bank.sbi")),
-        BrandId.HDFC to (listOf("hdfc"), setOf("hdfcbank.com")),
-        BrandId.ICICI to (listOf("icici"), setOf("icicibank.com")),
-        BrandId.AXIS to (listOf("axisbank", "axis"), setOf("axisbank.com")),
-        BrandId.PAYTM to (listOf("paytm"), setOf("paytm.com")),
-        BrandId.PHONEPE to (listOf("phonepe"), setOf("phonepe.com")),
-        BrandId.GPAY to (listOf("gpay", "googlepay"), setOf("pay.google.com")),
-        BrandId.UIDAI to (listOf("uidai", "aadhaar"), setOf("uidai.gov.in")),
-        BrandId.AMAZON to (listOf("amazon"), setOf("amazon.in", "amazon.com")),
-        BrandId.FLIPKART to (listOf("flipkart"), setOf("flipkart.com")),
+        BrandId.SBI to (listOf("sbi", "onlinesbi") to setOf("sbi.co.in", "onlinesbi.sbi", "bank.sbi")),
+        BrandId.HDFC to (listOf("hdfc") to setOf("hdfcbank.com")),
+        BrandId.ICICI to (listOf("icici") to setOf("icicibank.com")),
+        BrandId.AXIS to (listOf("axisbank", "axis") to setOf("axisbank.com")),
+        BrandId.PAYTM to (listOf("paytm") to setOf("paytm.com")),
+        BrandId.PHONEPE to (listOf("phonepe") to setOf("phonepe.com")),
+        BrandId.GPAY to (listOf("gpay", "googlepay") to setOf("pay.google.com")),
+        BrandId.UIDAI to (listOf("uidai", "aadhaar") to setOf("uidai.gov.in")),
+        BrandId.AMAZON to (listOf("amazon") to setOf("amazon.in", "amazon.com")),
+        BrandId.FLIPKART to (listOf("flipkart") to setOf("flipkart.com")),
     )
 
     fun assessCircledNodes(
