@@ -156,9 +156,12 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     query_candidates = [q for q in dict.fromkeys([raw_transcript, raw_goal]) if q]
 
     kb_result = None
+    kb_score = 0.0
     settings = get_settings()
     if query_candidates:
         try:
+            from app.nav.search import normalize_search_lang, search_destinations
+
             async with get_session_factory()() as db:
                 for q_text in query_candidates:
                     kb_result = await plan_from_nav_kb(
@@ -169,9 +172,20 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                         current_package=snap.get("package"),
                         language=state.prefs.language,
                         oem=state.oem,
-                        min_score=settings.live_agent_kb_threshold,
+                        min_score=settings.confirm_threshold,
                     )
                     if kb_result is not None:
+                        hits = await search_destinations(
+                            db,
+                            q_text,
+                            app_package=app_pkg,
+                            language=normalize_search_lang(state.prefs.language, q_text),
+                            oem=state.oem,
+                            top_k=1,
+                            fallback_on_rate_limit=True,
+                        )
+                        if hits:
+                            kb_score = hits[0].score
                         break
         except Exception:
             kb_result = None
@@ -182,6 +196,10 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "plan": kb_plan.model_dump(),
             "plan_version": kb_plan.plan_version,
             "plan_ahead": True,
+            "plan_confidence": kb_score,
+            "plan_layer": "nav_kb_auto"
+            if kb_score >= settings.auto_plan_threshold
+            else "nav_kb_confirm",
             "current_step": 0,
             "nav_destination_id": kb_dest.id,
             "gemini_calls": state.gemini_calls,

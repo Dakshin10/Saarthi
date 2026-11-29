@@ -582,6 +582,8 @@ class NavDescriptions(BaseModel):
     en: list[str] = Field(default_factory=list)
     ta: list[str] = Field(default_factory=list)
     hi: list[str] = Field(default_factory=list)
+    ta_roman: list[str] = Field(default_factory=list)
+    hi_roman: list[str] = Field(default_factory=list)
 
 
 class NavDestination(BaseModel):

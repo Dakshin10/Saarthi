@@ -1,13 +1,18 @@
-"""Swappable embedding provider interface and deterministic local hash embedder."""
+"""Swappable embedding provider interface: EmbeddingGemma-300m + LocalHash fallback."""
 from __future__ import annotations
 
 import hashlib
 import math
 import re
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 from app.core.config import get_settings
+from app.core.logging import get_logger
+
+log = get_logger(__name__)
+
+EmbedderStatus = Literal["ok", "fallback_hash"]
 
 
 class GroqRateLimitedError(Exception):
@@ -15,7 +20,7 @@ class GroqRateLimitedError(Exception):
 
 
 class Embedder(Protocol):
-    """Swappable embedding provider contract (cloud or deterministic local)."""
+    """Swappable embedding provider contract (EmbeddingGemma CPU or hash fallback)."""
 
     @property
     def model_name(self) -> str: ...
@@ -141,9 +146,178 @@ class LocalHashEmbedder:
         return [self._encode_one(t) for t in texts]
 
 
+class EmbeddingGemmaEmbedder:
+    """CPU sentence-transformers loader for google/embeddinggemma-300m (768 dims)."""
+
+    _QUERY_PREFIX = "task: search result | query: "
+    _DOC_PREFIX = "title: none | text: "
+
+    def __init__(
+        self,
+        *,
+        model_id: str = "google/embeddinggemma-300m",
+        model_name: str = "embeddinggemma-300m",
+        dimension: int = 768,
+        version: str = "2",
+        hf_token: str = "",
+    ) -> None:
+        self._model_id = model_id
+        self._model_name = model_name
+        self._dimension = dimension
+        self._version = version
+        self._hf_token = hf_token.strip()
+        self._model: Any = None
+        self._load_failed = False
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def dimension(self) -> int:
+        return self._dimension
+
+    @property
+    def version(self) -> str:
+        return self._version
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._model is not None
+
+    def load(self) -> bool:
+        if self._model is not None:
+            return True
+        if self._load_failed:
+            return False
+        try:
+            from sentence_transformers import (
+                SentenceTransformer,
+            )
+
+            kwargs: dict[str, Any] = {"device": "cpu"}
+            if self._hf_token:
+                kwargs["token"] = self._hf_token
+            self._model = SentenceTransformer(self._model_id, **kwargs)
+            return True
+        except Exception as exc:
+            self._load_failed = True
+            log.warning(
+                "embeddinggemma_load_failed_using_hash_fallback",
+                model_id=self._model_id,
+                error=type(exc).__name__,
+            )
+            return False
+
+    def _format(self, text: str, task_type: str) -> str:
+        prefix = self._QUERY_PREFIX if task_type == "RETRIEVAL_QUERY" else self._DOC_PREFIX
+        return f"{prefix}{text.strip()}"
+
+    async def embed(
+        self,
+        text: str,
+        *,
+        task_type: str = "RETRIEVAL_QUERY",
+        timeout_seconds: float | None = None,
+    ) -> list[float] | None:
+        batch = await self.embed_batch([text], task_type=task_type, timeout_seconds=timeout_seconds)
+        return batch[0] if batch else None
+
+    async def embed_batch(
+        self,
+        texts: Sequence[str],
+        *,
+        task_type: str = "RETRIEVAL_DOCUMENT",
+        timeout_seconds: float | None = None,
+    ) -> list[list[float] | None]:
+        _ = timeout_seconds
+        if not self.load():
+            return [None for _ in texts]
+        indexed = [(i, t.strip()) for i, t in enumerate(texts) if t.strip()]
+        if not indexed:
+            return [None for _ in texts]
+        prompts = [self._format(t, task_type) for _, t in indexed]
+        encoded = self._model.encode(prompts, normalize_embeddings=True)
+        out: list[list[float] | None] = [None for _ in texts]
+        for pos, (orig_idx, _) in enumerate(indexed):
+            vec = [float(x) for x in encoded[pos]][: self._dimension]
+            out[orig_idx] = _l2_normalize(vec)
+        return out
+
+
+class FallbackEmbedder:
+    """Uses EmbeddingGemma when loaded cleanly, else falls back automatically to LocalHash."""
+
+    def __init__(
+        self,
+        *,
+        primary: EmbeddingGemmaEmbedder,
+        fallback: LocalHashEmbedder,
+        allow_load: bool = True,
+    ) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._allow_load = allow_load
+        self._using_fallback = not allow_load
+
+    @property
+    def status(self) -> EmbedderStatus:
+        return "ok" if (self._primary.is_loaded and not self._using_fallback) else "fallback_hash"
+
+    @property
+    def model_name(self) -> str:
+        return self._primary.model_name if self.status == "ok" else self._fallback.model_name
+
+    @property
+    def dimension(self) -> int:
+        return self._primary.dimension
+
+    @property
+    def version(self) -> str:
+        return self._primary.version if self.status == "ok" else self._fallback.version
+
+    def warm(self) -> EmbedderStatus:
+        if not self._allow_load:
+            self._using_fallback = True
+            return "fallback_hash"
+        loaded = self._primary.load()
+        self._using_fallback = not loaded
+        return self.status
+
+    async def embed(
+        self,
+        text: str,
+        *,
+        task_type: str = "RETRIEVAL_QUERY",
+        timeout_seconds: float | None = None,
+    ) -> list[float] | None:
+        batch = await self.embed_batch(
+            [text], task_type=task_type, timeout_seconds=timeout_seconds
+        )
+        return batch[0] if batch else None
+
+    async def embed_batch(
+        self,
+        texts: Sequence[str],
+        *,
+        task_type: str = "RETRIEVAL_DOCUMENT",
+        timeout_seconds: float | None = None,
+    ) -> list[list[float] | None]:
+        if not self._using_fallback and self._allow_load:
+            vecs = await self._primary.embed_batch(
+                texts, task_type=task_type, timeout_seconds=timeout_seconds
+            )
+            if any(v is not None for v in vecs) or all(not t.strip() for t in texts):
+                return vecs
+            self._using_fallback = True
+        return await self._fallback.embed_batch(
+            texts, task_type=task_type, timeout_seconds=timeout_seconds
+        )
+
+
 _override_embedder: Embedder | None = None
-_cached_embedder: LocalHashEmbedder | None = None
-_cached_key: tuple[str, int, str] | None = None
+_cached_embedder: FallbackEmbedder | None = None
+_cached_key: tuple[str, str, int, str, str, str] | None = None
 
 
 def set_embedder(embedder: Embedder | None) -> None:
@@ -161,14 +335,47 @@ def get_embedder() -> Embedder:
     settings = get_settings()
     key = (
         settings.embedding_model,
+        settings.embedding_hf_model_id,
         settings.embedding_dim,
         settings.embedding_version,
+        settings.hf_token,
+        settings.app_env,
     )
     if _cached_embedder is None or _cached_key != key:
-        _cached_embedder = LocalHashEmbedder(
+        use_gemma = (
+            "gemma" in settings.embedding_model.lower()
+            and settings.app_env != "test"
+        )
+        primary = EmbeddingGemmaEmbedder(
+            model_id=settings.embedding_hf_model_id,
             model_name=settings.embedding_model,
             dimension=settings.embedding_dim,
             version=settings.embedding_version,
+            hf_token=settings.hf_token,
+        )
+        fallback = LocalHashEmbedder(
+            model_name="local-hash-v1",
+            dimension=settings.embedding_dim,
+            version=settings.embedding_version,
+        )
+        _cached_embedder = FallbackEmbedder(
+            primary=primary,
+            fallback=fallback,
+            allow_load=use_gemma,
         )
         _cached_key = key
     return _cached_embedder
+
+
+def get_embedder_status() -> EmbedderStatus:
+    emb = get_embedder()
+    if isinstance(emb, FallbackEmbedder):
+        return emb.status
+    return "ok"
+
+
+def warm_embedder() -> EmbedderStatus:
+    emb = get_embedder()
+    if isinstance(emb, FallbackEmbedder):
+        return emb.warm()
+    return "ok"

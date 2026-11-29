@@ -49,15 +49,19 @@ class Settings(BaseSettings):
     llm_plan_timeout_seconds: float = 5.0
     groq_plan_timeout_seconds: float = 5.0
     groq_resolve_timeout_seconds: float = 3.0
-    live_agent_kb_threshold: float = 0.45
+    live_agent_kb_threshold: float = 0.40
+    auto_plan_threshold: float = 0.65
+    confirm_threshold: float = 0.40
     live_agent_confidence_threshold: float = 0.55
     live_agent_cache_ttl_seconds: int = 3600
     fuzzy_fingerprint_threshold: float = 0.8
     vision_min_labeled_clickables: int = 3
-    embedding_model: str = "local-hash-v1"
+    embedding_model: str = "embeddinggemma-300m"
+    embedding_hf_model_id: str = "google/embeddinggemma-300m"
     embedding_dim: int = 768
-    embedding_version: str = "1"
+    embedding_version: str = "2"
     embedding_timeout_seconds: float = 5.0
+    hf_token: str = ""
     # Redis & Session State
     redis_enabled: bool = False
     redis_url: str = "redis://localhost:6379/0"

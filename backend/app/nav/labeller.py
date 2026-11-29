@@ -50,6 +50,8 @@ LABEL_SCHEMA: dict[str, Any] = {
                             "en": {"type": "array", "items": {"type": "string"}},
                             "ta": {"type": "array", "items": {"type": "string"}},
                             "hi": {"type": "array", "items": {"type": "string"}},
+                            "ta_roman": {"type": "array", "items": {"type": "string"}},
+                            "hi_roman": {"type": "array", "items": {"type": "string"}},
                         },
                     },
                 },
@@ -68,11 +70,17 @@ class LabelSummary:
 
 def lint_descriptions_dict(raw: dict[str, list[str]]) -> NavDescriptions:
     """
-    Clean descriptions for EN/TA/HI with Saarthi style lint (<= 15 words, no jargon),
-    keeping 3..6 non-empty phrases per language when provided.
+    Clean descriptions for EN/TA/HI/ta_roman/hi_roman with Saarthi style lint
+    (<= 15 words, no jargon), keeping 3..6 non-empty phrases per language when provided.
     """
-    cleaned: dict[str, list[str]] = {"en": [], "ta": [], "hi": []}
-    for lang in ("en", "ta", "hi"):
+    cleaned: dict[str, list[str]] = {
+        "en": [],
+        "ta": [],
+        "hi": [],
+        "ta_roman": [],
+        "hi_roman": [],
+    }
+    for lang in ("en", "ta", "hi", "ta_roman", "hi_roman"):
         seen: set[str] = set()
         for item in raw.get(lang, []):
             linted = lint_speech_text(str(item)).strip()
@@ -85,7 +93,13 @@ def lint_descriptions_dict(raw: dict[str, list[str]]) -> NavDescriptions:
                 cleaned[lang].append(linted)
             if len(cleaned[lang]) >= 6:
                 break
-    return NavDescriptions(en=cleaned["en"], ta=cleaned["ta"], hi=cleaned["hi"])
+    return NavDescriptions(
+        en=cleaned["en"],
+        ta=cleaned["ta"],
+        hi=cleaned["hi"],
+        ta_roman=cleaned["ta_roman"],
+        hi_roman=cleaned["hi_roman"],
+    )
 
 
 def _compute_breadcrumbs(
@@ -161,6 +175,16 @@ def _fallback_descriptions(breadcrumb: str, focus_label: str) -> dict[str, list[
                 "फ़ॉन्ट का आकार बढ़ाएँ",
                 "लिखावट बड़ी करनी है",
             ],
+            "ta_roman": [
+                "ezhuthu perusa maathanum",
+                "font size perusa pannunga",
+                "ezhuthu alavu maaththu",
+            ],
+            "hi_roman": [
+                "font bada karna hai",
+                "akshar bade karo",
+                "likhawat badi karni hai",
+            ],
         }
     if "notification" in t_low:
         return {
@@ -178,6 +202,16 @@ def _fallback_descriptions(breadcrumb: str, focus_label: str) -> dict[str, list[
                 "नोटिफिकेशन बंद करें",
                 "संदेश की घंटी बंद करें",
                 "अलर्ट आवाज़ बदलें",
+            ],
+            "ta_roman": [
+                "notification off pannanum",
+                "alert satham niruthu",
+                "message sound maaththu",
+            ],
+            "hi_roman": [
+                "notification band karo",
+                "message ki ghanti band karo",
+                "alert awaaz badlo",
             ],
         }
     if "wallpaper" in t_low:
@@ -197,6 +231,16 @@ def _fallback_descriptions(breadcrumb: str, focus_label: str) -> dict[str, list[
                 "बैकग्राउंड तस्वीर बदलें",
                 "नया वॉलपेपर लगाएँ",
             ],
+            "ta_roman": [
+                "wallpaper maaththanum",
+                "chat background photo maaththu",
+                "puthu wallpaper vai",
+            ],
+            "hi_roman": [
+                "wallpaper badalna hai",
+                "chat background photo badlo",
+                "naya wallpaper lagao",
+            ],
         }
     return {
         "en": [
@@ -213,6 +257,14 @@ def _fallback_descriptions(breadcrumb: str, focus_label: str) -> dict[str, list[
             f"{topic} खोलें",
             f"{topic} सेटिंग बदलें",
             f"{topic} देखना है",
+        ],
+        "ta_roman": [
+            f"{topic} thirakkanum",
+            f"{topic} setting maaththu",
+        ],
+        "hi_roman": [
+            f"{topic} kholna hai",
+            f"{topic} setting badlo",
         ],
     }
 
@@ -310,9 +362,10 @@ async def label_crawled_screens(
                     f"Screen UI labels: {elem_labels[:20]}\n"
                     "Return JSON with:\n"
                     "- breadcrumb: concise path like 'WhatsApp > Settings > Chats'\n"
-                    "- destinations: array of {id, target_control_label, descriptions: "
+                    "- descriptions: array of {id, target_control_label, descriptions: "
                     "{en: [3-6 short everyday requests], ta: [3-6 short Tamil phrases], "
-                    "hi: [3-6 short Hindi phrases]}}\n"
+                    "hi: [3-6 short Hindi phrases], ta_roman: [2-4 Tanglish phrases], "
+                    "hi_roman: [2-4 Hinglish phrases]}}\n"
                     "Keep every description under 12 plain words — how an elderly person asks, "
                     "not the raw menu title."
                 )
@@ -361,7 +414,9 @@ async def label_crawled_screens(
 
             for dspec in dest_specs:
                 descs = lint_descriptions_dict(dspec.get("descriptions", {}))
-                if not (descs.en or descs.ta or descs.hi):
+                if not (
+                    descs.en or descs.ta or descs.hi or descs.ta_roman or descs.hi_roman
+                ):
                     continue
                 tc_label = dspec.get("target_control_label")
                 tc_row = next(

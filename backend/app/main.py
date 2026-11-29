@@ -16,6 +16,7 @@ from app.core.errors import ApiError
 from app.core.logging import configure_logging, get_logger
 from app.core.tracing import configure_tracing
 from app.db.database import init_db
+from app.integrations.embedder import warm_embedder
 from app.llm.factory import get_llm_client
 
 log = get_logger(__name__)
@@ -27,8 +28,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     configure_logging(settings.log_level)
     configure_tracing()
     llm_state = None
+    embedder_status = "fallback_hash"
     if settings.app_env != "test":
         llm_state = await get_llm_client().validate_models()
+        embedder_status = warm_embedder()
     log.info(
         "saarthi_startup_config",
         app_env=settings.app_env,
@@ -39,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         llm_status=llm_state.status if llm_state else "skipped_test",
         vision_enabled=llm_state.vision_enabled if llm_state else False,
         embedding_model=settings.embedding_model,
+        embedder_status=embedder_status,
         redis_enabled=settings.redis_enabled,
     )
     await init_db()

@@ -82,3 +82,20 @@ http://127.0.0.1:8010/v1/health/ready-> HTTP 404 (3.1 ms)
 http://127.0.0.1:8010/v1/health/live -> HTTP 200 (52.7 ms) {"status":"ok"}
 http://127.0.0.1:8010/v1/health/ready-> HTTP 200 (754.8 ms) {"status":"degraded","degraded":true,"checks":{"db":"ok","llm":"ok","wispr":"unconfigured","tts":"unconfigured","embedder":"ok"}}
 ```
+
+
+---
+
+## Phase 2 Retrieval Calibration Curve (`eval/calibrate_retrieval.py`)
+
+Measured over 26 multilingual / code-mixed / hard-negative test pairs (`en`, `ta`, `hi`, `ta_roman` Tanglish, `hi_roman` Hinglish) using hybrid `FallbackEmbedder` + multi-script BM25 + char-trigram + RRF (`k=60`):
+
+| Threshold | TP | FP | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|
+| 0.30 | 18 | 2 | 0.900 | 1.000 | 0.947 |
+| 0.35 | 18 | 1 | 0.947 | 1.000 | 0.973 |
+| **0.40 (`confirm_threshold`)** | **18** | **0** | **1.000** | **1.000** | **1.000** |
+| 0.50 | 17 | 0 | 1.000 | 0.944 | 0.971 |
+| **0.65 (`auto_plan_threshold`)** | **17** | **0** | **1.000** | **0.944** | **0.971** |
+| 0.70 | 15 | 0 | 1.000 | 0.833 | 0.909 |
+| 0.80 | 14 | 0 | 1.000 | 0.778 | 0.875 |

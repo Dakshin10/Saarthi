@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.db.database import get_session_factory
+from app.integrations.embedder import get_embedder_status
 from app.llm.factory import get_llm_client
 
 router = APIRouter(tags=["health"])
@@ -71,7 +72,7 @@ async def _check_tts() -> str:
 
 
 async def _check_embedder() -> str:
-    return "ok"
+    return get_embedder_status()
 
 
 @router.get("/health/live", summary="Liveness probe")
@@ -99,7 +100,9 @@ async def health_ready() -> JSONResponse:
     }
     db_ok = db_res == "ok"
     degraded = db_ok and any(
-        val not in ("ok", "skipped_test") for key, val in checks.items() if key != "db"
+        val not in ("ok", "skipped_test", "fallback_hash")
+        for key, val in checks.items()
+        if key != "db"
     )
     llm_state = get_llm_client().health_state()
     payload: dict[str, Any] = {

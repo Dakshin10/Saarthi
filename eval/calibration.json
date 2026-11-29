@@ -1,0 +1,332 @@
+{
+  "embedder_model": "local-hash-v1",
+  "total_cases": 26,
+  "positive_cases": 18,
+  "negative_cases": 8,
+  "recommended_auto_plan_threshold": 0.65,
+  "recommended_confirm_threshold": 0.4,
+  "curve": [
+    {
+      "threshold": 0.25,
+      "tp": 18,
+      "fp": 4,
+      "precision": 0.8182,
+      "recall": 1.0,
+      "f1": 0.9
+    },
+    {
+      "threshold": 0.3,
+      "tp": 18,
+      "fp": 2,
+      "precision": 0.9,
+      "recall": 1.0,
+      "f1": 0.9474
+    },
+    {
+      "threshold": 0.35,
+      "tp": 18,
+      "fp": 1,
+      "precision": 0.9474,
+      "recall": 1.0,
+      "f1": 0.973
+    },
+    {
+      "threshold": 0.4,
+      "tp": 18,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    {
+      "threshold": 0.45,
+      "tp": 17,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.9444,
+      "f1": 0.9714
+    },
+    {
+      "threshold": 0.5,
+      "tp": 17,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.9444,
+      "f1": 0.9714
+    },
+    {
+      "threshold": 0.55,
+      "tp": 17,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.9444,
+      "f1": 0.9714
+    },
+    {
+      "threshold": 0.6,
+      "tp": 17,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.9444,
+      "f1": 0.9714
+    },
+    {
+      "threshold": 0.65,
+      "tp": 17,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.9444,
+      "f1": 0.9714
+    },
+    {
+      "threshold": 0.7,
+      "tp": 15,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.8333,
+      "f1": 0.9091
+    },
+    {
+      "threshold": 0.75,
+      "tp": 14,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.7778,
+      "f1": 0.875
+    },
+    {
+      "threshold": 0.8,
+      "tp": 14,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.7778,
+      "f1": 0.875
+    },
+    {
+      "threshold": 0.85,
+      "tp": 9,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667
+    },
+    {
+      "threshold": 0.9,
+      "tp": 7,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 0.3889,
+      "f1": 0.56
+    }
+  ],
+  "records": [
+    {
+      "query": "Make font size bigger in WhatsApp",
+      "lang": "en",
+      "expected_id": "wa.settings.chats.font_size",
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.679,
+      "correct_top1": true
+    },
+    {
+      "query": "increase text size in whatsapp",
+      "lang": "en",
+      "expected_id": "wa.settings.chats.font_size",
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.7157,
+      "correct_top1": true
+    },
+    {
+      "query": "turn off whatsapp notification sounds",
+      "lang": "en",
+      "expected_id": "wa.settings.notifications",
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.6567,
+      "correct_top1": true
+    },
+    {
+      "query": "change whatsapp chat wallpaper background",
+      "lang": "en",
+      "expected_id": "wa.settings.chats.wallpaper",
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.8428,
+      "correct_top1": true
+    },
+    {
+      "query": "make phone screen font bigger in settings",
+      "lang": "en",
+      "expected_id": "settings.display.font_size",
+      "top_id": "settings.display.font_size",
+      "top_score": 0.443,
+      "correct_top1": true
+    },
+    {
+      "query": "increase phone text size in settings",
+      "lang": "en",
+      "expected_id": "settings.display.font_size",
+      "top_id": "settings.display.font_size",
+      "top_score": 0.8423,
+      "correct_top1": true
+    },
+    {
+      "query": "எழுத்து அளவை பெரிதாக்கு",
+      "lang": "ta",
+      "expected_id": "wa.settings.chats.font_size",
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.8547,
+      "correct_top1": true
+    },
+    {
+      "query": "அறிவிப்புகளை நிறுத்து",
+      "lang": "ta",
+      "expected_id": "wa.settings.notifications",
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.8502,
+      "correct_top1": true
+    },
+    {
+      "query": "வால்பேப்பர் மாற்று",
+      "lang": "ta",
+      "expected_id": "wa.settings.chats.wallpaper",
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.8423,
+      "correct_top1": true
+    },
+    {
+      "query": "अक्षर बड़े करें",
+      "lang": "hi",
+      "expected_id": "wa.settings.chats.font_size",
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "नोटिफिकेशन बंद करें",
+      "lang": "hi",
+      "expected_id": "wa.settings.notifications",
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.8452,
+      "correct_top1": true
+    },
+    {
+      "query": "वॉलपेपर बदलें",
+      "lang": "hi",
+      "expected_id": "wa.settings.chats.wallpaper",
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.8027,
+      "correct_top1": true
+    },
+    {
+      "query": "WhatsApp-la font size perusa maathanum",
+      "lang": "ta_mixed",
+      "expected_id": "wa.settings.chats.font_size",
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "notification off pannanum",
+      "lang": "ta_mixed",
+      "expected_id": "wa.settings.notifications",
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "wallpaper maaththanum",
+      "lang": "ta_mixed",
+      "expected_id": "wa.settings.chats.wallpaper",
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "WhatsApp me font bada karna hai",
+      "lang": "hi_mixed",
+      "expected_id": "wa.settings.chats.font_size",
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "notification band karo",
+      "lang": "hi_mixed",
+      "expected_id": "wa.settings.notifications",
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "wallpaper badalna hai",
+      "lang": "hi_mixed",
+      "expected_id": "wa.settings.chats.wallpaper",
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.95,
+      "correct_top1": true
+    },
+    {
+      "query": "how to delete my whatsapp account permanently",
+      "lang": "en",
+      "expected_id": null,
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.2458,
+      "correct_top1": false
+    },
+    {
+      "query": "send location pin on whatsapp",
+      "lang": "en",
+      "expected_id": null,
+      "top_id": "wa.settings.notifications",
+      "top_score": 0.2977,
+      "correct_top1": false
+    },
+    {
+      "query": "make a video call on whatsapp",
+      "lang": "en",
+      "expected_id": null,
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.3501,
+      "correct_top1": false
+    },
+    {
+      "query": "set morning alarm in clock",
+      "lang": "en",
+      "expected_id": null,
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.3256,
+      "correct_top1": false
+    },
+    {
+      "query": "order food in swiggy",
+      "lang": "en",
+      "expected_id": null,
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.2123,
+      "correct_top1": false
+    },
+    {
+      "query": "check train status in maps",
+      "lang": "en",
+      "expected_id": null,
+      "top_id": "wa.settings.chats.wallpaper",
+      "top_score": 0.1839,
+      "correct_top1": false
+    },
+    {
+      "query": "instagram me friend se chat kaise kare",
+      "lang": "hi_mixed",
+      "expected_id": null,
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.1702,
+      "correct_top1": false
+    },
+    {
+      "query": "chrome-la bookmark save pannanum",
+      "lang": "ta_mixed",
+      "expected_id": null,
+      "top_id": "wa.settings.chats.font_size",
+      "top_score": 0.2515,
+      "correct_top1": false
+    }
+  ]
+}
