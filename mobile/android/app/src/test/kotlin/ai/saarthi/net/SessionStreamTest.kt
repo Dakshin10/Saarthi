@@ -78,6 +78,26 @@ class SessionStreamTest {
             "wss://saarthi-mumbai.example.run.app/v1/sessions/sess_abc123/stream?resume=true&last_ack_seq=7",
             wsUrl,
         )
+
+        val localWsUrl = BackendConfig.deriveWsUrl(
+            baseUrl = "http://localhost:8010",
+            sessionId = "sess_local",
+            resume = false,
+            lastAckSeq = 0,
+        )
+        assertEquals(
+            "ws://localhost:8010/v1/sessions/sess_local/stream?resume=false&last_ack_seq=0",
+            localWsUrl,
+        )
+    }
+
+    @Test
+    fun backend_config_acts_as_single_source_of_truth() {
+        BackendConfig.clear()
+        assertNull(BackendConfig.baseUrl)
+        BackendConfig.set("http://localhost:8010/")
+        assertEquals("http://localhost:8010", BackendConfig.baseUrl)
+        BackendConfig.clear()
     }
 
     @Test

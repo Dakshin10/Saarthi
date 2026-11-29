@@ -1,6 +1,7 @@
 """Database engine and session factory."""
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import event, text
@@ -13,6 +14,9 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import get_settings
+from app.core.logging import get_logger
+
+log = get_logger(__name__)
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -51,21 +55,48 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 
 async def init_db(*, drop_first: bool = False) -> None:
-    """Create all tables. Pass drop_first=True in tests to wipe state between runs."""
+    """Create all tables with exponential backoff on transient DB connection errors."""
+    settings = get_settings()
     engine = get_engine()
-    async with engine.begin() as conn:
-        if engine.dialect.name == "postgresql":
-            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        if drop_first:
-            await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
-        if engine.dialect.name == "postgresql":
-            await conn.execute(
-                text(
-                    "ALTER TABLE preferences ADD COLUMN IF NOT EXISTS "
-                    "consent_trace BOOLEAN NOT NULL DEFAULT FALSE"
-                )
+    delays = (0.5, 1.0, 2.0, 4.0, 8.0, 10.0)
+    attempts = (
+        1
+        if settings.app_env == "test" or engine.dialect.name == "sqlite"
+        else len(delays) + 1
+    )
+
+    last_exc: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            async with engine.begin() as conn:
+                if engine.dialect.name == "postgresql":
+                    await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                if drop_first:
+                    await conn.run_sync(Base.metadata.drop_all)
+                await conn.run_sync(Base.metadata.create_all)
+                if engine.dialect.name == "postgresql":
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE preferences ADD COLUMN IF NOT EXISTS "
+                            "consent_trace BOOLEAN NOT NULL DEFAULT FALSE"
+                        )
+                    )
+            return
+        except Exception as exc:
+            last_exc = exc
+            if attempt >= attempts:
+                break
+            delay = delays[attempt - 1]
+            log.warning(
+                "init_db_retry",
+                attempt=attempt,
+                delay_seconds=delay,
+                error=type(exc).__name__,
             )
+            await asyncio.sleep(delay)
+
+    if last_exc is not None:
+        raise last_exc
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

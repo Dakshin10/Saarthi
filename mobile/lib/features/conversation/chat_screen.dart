@@ -39,7 +39,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   late final SaarthiBackendApi _api = widget.backendApi ?? SaarthiBackendApi.shared;
   final List<ChatMessage> _messages = [];
@@ -50,6 +50,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_api.prewarmSession(appLanguage.value));
     if (widget.initialPrompt != null && widget.initialPrompt!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -60,6 +61,13 @@ class _ChatScreenState extends State<ChatScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _startVoiceOrOffline();
       });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_api.onAppResumed(appLanguage.value));
     }
   }
 
@@ -113,6 +121,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -237,6 +246,34 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           body: Column(
             children: [
+              if (_api.status == BackendStatus.degraded ||
+                  _api.status == BackendStatus.rateLimited)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: SaarthiColors.peachSoft,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: SaarthiColors.peachBorder),
+                  ),
+                  child: Text(
+                    _api.status == BackendStatus.rateLimited
+                        ? pickLang(
+                            lang,
+                            en: 'AI is busy — quick guide mode is active',
+                            ta: 'AI பிஸியாக உள்ளது — விரைவு வழிகாட்டி முறை செயல்படுகிறது',
+                            hi: 'AI व्यस्त है — क्विक गाइड मोड सक्रिय है',
+                          )
+                        : pickLang(
+                            lang,
+                            en: 'Quick guide mode (AI unavailable right now)',
+                            ta: 'விரைவு வழிகாட்டி முறை (AI இப்போது கிடைக்கவில்லை)',
+                            hi: 'क्विक गाइड मोड (AI अभी उपलब्ध नहीं है)',
+                          ),
+                    style: const TextStyle(fontSize: 12, color: SaarthiColors.inkDark),
+                  ),
+                ),
               if (_listening)
                 Container(
                   width: double.infinity,

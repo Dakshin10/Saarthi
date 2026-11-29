@@ -21,7 +21,7 @@ import kotlin.math.min
  * Invariant G3: only accepts RedactedSnapshot for screen payloads.
  */
 class SessionStreamClient(
-    private val baseUrl: String,
+    private val baseUrl: String? = null,
     private val sessionId: String,
     private val jwtProvider: () -> String?,
     private val onMessage: (StreamMessageDto) -> Unit,
@@ -29,7 +29,7 @@ class SessionStreamClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
         .build(),
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(),
 ) {
@@ -55,16 +55,12 @@ class SessionStreamClient(
             return min(delay, maxMs)
         }
 
-        fun buildStreamUrl(baseUrl: String, sessionId: String, resume: Boolean, lastAckSeq: Int): String {
-            val trimmed = baseUrl.trimEnd('/')
-            val wsBase = when {
-                trimmed.startsWith("https://") -> "wss://" + trimmed.removePrefix("https://")
-                trimmed.startsWith("http://") -> "ws://" + trimmed.removePrefix("http://")
-                else -> trimmed
-            }
-            return "$wsBase/v1/sessions/$sessionId/stream?resume=$resume&last_ack_seq=$lastAckSeq"
-        }
+        fun buildStreamUrl(baseUrl: String, sessionId: String, resume: Boolean, lastAckSeq: Int): String =
+            BackendConfig.deriveWsUrl(baseUrl, sessionId, resume = resume, lastAckSeq = lastAckSeq)
     }
+
+    private fun resolvedBaseUrl(): String? =
+        baseUrl?.takeIf { it.isNotBlank() } ?: BackendConfig.baseUrl
 
     fun isConnected(): Boolean = connected.get()
 
@@ -75,7 +71,8 @@ class SessionStreamClient(
 
     private fun openSocket(resume: Boolean) {
         if (closed.get()) return
-        val url = buildStreamUrl(baseUrl, sessionId, resume = resume, lastAckSeq = lastAckSeq.get())
+        val effectiveBase = resolvedBaseUrl() ?: return
+        val url = buildStreamUrl(effectiveBase, sessionId, resume = resume, lastAckSeq = lastAckSeq.get())
         val reqBuilder = Request.Builder().url(url)
         jwtProvider()?.let { reqBuilder.addHeader("Authorization", "Bearer $it") }
 

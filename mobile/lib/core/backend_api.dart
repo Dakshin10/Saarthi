@@ -6,6 +6,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_language.dart';
 import 'saarthi_bridge.dart';
 
+enum BackendStatus {
+  connected,
+  degraded,
+  rateLimited,
+  unreachable,
+}
+
+class CandidateProbeResult {
+  const CandidateProbeResult({
+    required this.url,
+    required this.ok,
+    required this.latencyMs,
+    this.statusCode,
+    this.error,
+  });
+
+  final String url;
+  final bool ok;
+  final int latencyMs;
+  final int? statusCode;
+  final String? error;
+}
+
+class ConnectionDiagnostics {
+  const ConnectionDiagnostics({
+    required this.candidates,
+    required this.status,
+    this.activeBase,
+    this.readyPayload,
+  });
+
+  final List<CandidateProbeResult> candidates;
+  final BackendStatus status;
+  final String? activeBase;
+  final Map<String, dynamic>? readyPayload;
+}
+
 class GuidanceStepItem {
   const GuidanceStepItem({
     required this.caption,
@@ -52,6 +89,7 @@ class GuidancePlan {
     this.isGroundedPlan = false,
     this.isLiveAgent = false,
     this.settingsAction,
+    this.backendStatus = BackendStatus.connected,
   });
 
   final String replyText;
@@ -62,12 +100,13 @@ class GuidancePlan {
   final bool isGroundedPlan;
   final bool isLiveAgent;
   final String? settingsAction;
+  final BackendStatus backendStatus;
 }
 
 /// Connects chat utterances to the local / LAN / cloud FastAPI backend,
 /// with dynamic PackageManager app resolution if the server is unreachable.
 class SaarthiBackendApi {
-  SaarthiBackendApi({http.Client? client})
+  SaarthiBackendApi({http.Client? client, this.isEmulatorOverride})
       : _client = client ?? http.Client(),
         _prefsLoaded = client != null;
 
@@ -75,20 +114,20 @@ class SaarthiBackendApi {
   static final SaarthiBackendApi shared = SaarthiBackendApi();
 
   static const String _prefBackendUrlKey = 'saarthi_backend_url';
-  static const String _envBackendUrl = String.fromEnvironment('SAARTHI_BACKEND_URL');
-  static const List<String> _defaultCandidates = [
-    'http://10.0.2.2:8010',
-    'http://localhost:8010',
-    'http://10.0.2.2:8000',
-    'http://localhost:8000',
-  ];
-  static const Duration _probeTimeout = Duration(milliseconds: 500);
+  static const String _envBaseUrl = String.fromEnvironment('SAARTHI_BASE_URL');
+  static const String _legacyEnvBackendUrl =
+      String.fromEnvironment('SAARTHI_BACKEND_URL');
+
+  static const Duration _firstProbeTimeout = Duration(milliseconds: 1500);
+  static const Duration _probeTimeout = Duration(milliseconds: 800);
   static const Duration _utteranceTimeout = Duration(milliseconds: 4500);
-  static const Duration _unreachableCooldown = Duration(seconds: 15);
+  static const Duration _unreachableCooldown = Duration(seconds: 10);
 
   final http.Client _client;
+  final bool? isEmulatorOverride;
   String? _customBaseUrl;
   bool _prefsLoaded = false;
+  bool? _isEmulatorCached;
   List<Map<String, String>> _installedApps = const [];
   String? _activeBase;
   String? _deviceJwt;
@@ -98,11 +137,15 @@ class SaarthiBackendApi {
   bool _consentTrace = false;
   bool _visualFallback = false;
   DateTime? _unreachableUntil;
+  BackendStatus _status = BackendStatus.unreachable;
+  Map<String, dynamic>? _lastReadyPayload;
   Future<void>? _ensureSessionInFlight;
 
   bool get isInUnreachableCooldown =>
       _unreachableUntil != null && DateTime.now().isBefore(_unreachableUntil!);
 
+  BackendStatus get status => _status;
+  Map<String, dynamic>? get lastReadyPayload => _lastReadyPayload;
   String? get customBaseUrl => _customBaseUrl;
 
   Future<String?> loadCustomBaseUrl() async {
@@ -137,19 +180,37 @@ class SaarthiBackendApi {
   static String? _normalizeBaseUrl(String? raw) {
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
-    final withScheme = (trimmed.startsWith('http://') || trimmed.startsWith('https://'))
-        ? trimmed
-        : 'http://$trimmed';
+    final withScheme =
+        (trimmed.startsWith('http://') || trimmed.startsWith('https://'))
+            ? trimmed
+            : 'http://$trimmed';
     return withScheme.replaceFirst(RegExp(r'/+$'), '');
   }
 
-  List<String> _effectiveCandidates() {
+  Future<bool> _detectEmulator() async {
+    if (isEmulatorOverride != null) return isEmulatorOverride!;
+    if (_isEmulatorCached != null) return _isEmulatorCached!;
+    final res = await SaarthiBridge.isEmulator();
+    _isEmulatorCached = res;
+    return res;
+  }
+
+  List<String> effectiveCandidatesSync({required bool isEmulator}) {
     final list = <String>[];
     final custom = _normalizeBaseUrl(_customBaseUrl);
-    final env = _normalizeBaseUrl(_envBackendUrl);
+    final envPrimary = _normalizeBaseUrl(_envBaseUrl);
+    final envLegacy = _normalizeBaseUrl(_legacyEnvBackendUrl);
     if (custom != null) list.add(custom);
-    if (env != null && !list.contains(env)) list.add(env);
-    for (final c in _defaultCandidates) {
+    if (envPrimary != null && !list.contains(envPrimary)) list.add(envPrimary);
+    if (envLegacy != null && !list.contains(envLegacy)) list.add(envLegacy);
+
+    final defaults = <String>[
+      'http://localhost:8010',
+      if (isEmulator) 'http://10.0.2.2:8010',
+      'http://localhost:8000',
+      if (isEmulator) 'http://10.0.2.2:8000',
+    ];
+    for (final c in defaults) {
       if (!list.contains(c)) list.add(c);
     }
     return list;
@@ -166,13 +227,97 @@ class SaarthiBackendApi {
     }
   }
 
+  void clearCooldown() {
+    _unreachableUntil = null;
+  }
+
+  Future<void> onAppResumed(AppLanguage lang) async {
+    clearCooldown();
+    if (_activeBase == null || _sessionId == null) {
+      await prewarmSession(lang);
+    }
+  }
+
+  void onConnectivityChanged(bool isOnline) {
+    if (isOnline) {
+      clearCooldown();
+    } else {
+      _activeBase = null;
+      _sessionId = null;
+      _status = BackendStatus.unreachable;
+    }
+  }
+
   void resetConnectionCache() {
     _unreachableUntil = null;
     _activeBase = null;
     _deviceJwt = null;
     _sessionId = null;
     _sessionLang = null;
+    _status = BackendStatus.unreachable;
+    _lastReadyPayload = null;
     _ensureSessionInFlight = null;
+  }
+
+  void _invalidateActiveHost() {
+    _activeBase = null;
+    _deviceJwt = null;
+    _sessionId = null;
+    _sessionLang = null;
+    _status = BackendStatus.unreachable;
+    _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+  }
+
+  void _markConnected(BackendStatus nextStatus) {
+    _unreachableUntil = null;
+    _status = nextStatus;
+  }
+
+  BackendStatus _deriveStatusFromReady(Map<String, dynamic> ready) {
+    final checks = ready['checks'];
+    if (checks is Map<String, dynamic>) {
+      final llm = checks['llm']?.toString() ?? '';
+      if (llm == 'rate_limited') {
+        return BackendStatus.rateLimited;
+      }
+      if (llm == 'missing_key' ||
+          llm == 'model_unavailable' ||
+          llm == 'down') {
+        return BackendStatus.degraded;
+      }
+      if (llm == 'ok' || llm == 'skipped_test') {
+        return BackendStatus.connected;
+      }
+    }
+    if (ready['degraded'] == true || ready['status'] == 'degraded') {
+      return BackendStatus.degraded;
+    }
+    return BackendStatus.connected;
+  }
+
+  Future<BackendStatus> _refreshReadyState(String base) async {
+    try {
+      final resp = await _client
+          .get(Uri.parse('$base/v1/health/ready'))
+          .timeout(_firstProbeTimeout);
+      if (resp.statusCode == 429) {
+        _markConnected(BackendStatus.rateLimited);
+        return BackendStatus.rateLimited;
+      }
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) {
+          _lastReadyPayload = decoded;
+          final st = _deriveStatusFromReady(decoded);
+          _markConnected(st);
+          return st;
+        }
+      }
+    } catch (_) {
+      // Keep connected if /live passed and /ready had transient hiccup
+    }
+    _markConnected(BackendStatus.connected);
+    return BackendStatus.connected;
   }
 
   Future<bool> updateConsentPreferences({
@@ -209,8 +354,16 @@ class SaarthiBackendApi {
             }),
           )
           .timeout(_probeTimeout);
-      return resp.statusCode == 200;
+      if (resp.statusCode == 200) {
+        clearCooldown();
+        return true;
+      }
+      if (resp.statusCode >= 500) {
+        _invalidateActiveHost();
+      }
+      return false;
     } catch (_) {
+      _invalidateActiveHost();
       return false;
     }
   }
@@ -221,7 +374,7 @@ class SaarthiBackendApi {
   int get eventSeq => _eventSeq;
 
   GuidancePlan offlinePlanFor(String message, AppLanguage lang) =>
-      _dynamicOfflineFallback(message, lang);
+      _dynamicOfflineFallback(message, lang, status: _status);
 
   Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
     if (_installedApps.isEmpty) {
@@ -249,19 +402,98 @@ class SaarthiBackendApi {
             )
             .timeout(_utteranceTimeout);
 
+        if (resp.statusCode == 429) {
+          _markConnected(BackendStatus.rateLimited);
+          final matched = await SaarthiBridge.resolveInstalledApp(message);
+          return _dynamicOfflineFallback(
+            message,
+            lang,
+            matchedDeviceApp: matched,
+            status: BackendStatus.rateLimited,
+          );
+        }
+
         if (resp.statusCode == 200) {
+          clearCooldown();
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final parsed = parseEventResponse(data, message, lang);
           if (parsed != null) return parsed;
+        } else if (resp.statusCode >= 500) {
+          _invalidateActiveHost();
         }
       }
     } catch (_) {
-      // Fall back honestly without hardcoded step hijacking
-      _sessionId = null;
-      _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+      // Drop failed cached host immediately so next call re-probes instead of sticking.
+      _invalidateActiveHost();
     }
     final matched = await SaarthiBridge.resolveInstalledApp(message);
-    return _dynamicOfflineFallback(message, lang, matchedDeviceApp: matched);
+    return _dynamicOfflineFallback(
+      message,
+      lang,
+      matchedDeviceApp: matched,
+      status: _status,
+    );
+  }
+
+  Future<ConnectionDiagnostics> diagnoseConnections(AppLanguage lang) async {
+    await loadCustomBaseUrl();
+    final isEmu = await _detectEmulator();
+    final candidates = effectiveCandidatesSync(isEmulator: isEmu);
+    final results = <CandidateProbeResult>[];
+    String? reachableUrl;
+
+    for (final base in candidates) {
+      final sw = Stopwatch()..start();
+      try {
+        final resp = await _client
+            .get(Uri.parse('$base/v1/health/live'))
+            .timeout(_firstProbeTimeout);
+        sw.stop();
+        final ok = resp.statusCode >= 200 && resp.statusCode < 300;
+        if (ok && reachableUrl == null) {
+          reachableUrl = base;
+        }
+        results.add(
+          CandidateProbeResult(
+            url: base,
+            ok: ok,
+            latencyMs: sw.elapsedMilliseconds,
+            statusCode: resp.statusCode,
+          ),
+        );
+      } catch (e) {
+        sw.stop();
+        results.add(
+          CandidateProbeResult(
+            url: base,
+            ok: false,
+            latencyMs: sw.elapsedMilliseconds,
+            error: e.runtimeType.toString(),
+          ),
+        );
+      }
+    }
+
+    Map<String, dynamic>? ready;
+    var finalStatus = BackendStatus.unreachable;
+    if (reachableUrl != null) {
+      _activeBase = reachableUrl;
+      await SaarthiBridge.setBackendBaseUrl(reachableUrl);
+      finalStatus = await _refreshReadyState(reachableUrl);
+      ready = _lastReadyPayload;
+      if (_sessionId == null) {
+        await prewarmSession(lang);
+      }
+    } else {
+      _invalidateActiveHost();
+    }
+
+    return ConnectionDiagnostics(
+      candidates: results,
+      status: finalStatus,
+      activeBase: reachableUrl,
+      readyPayload: ready,
+    );
   }
 
   static const Map<String, String> _knownAppPackages = {
@@ -298,12 +530,14 @@ class SaarthiBackendApi {
     final lower = query.toLowerCase();
     if (installedApps.isNotEmpty) {
       final sorted = List<Map<String, String>>.from(installedApps)
-        ..sort((a, b) => (b['label'] ?? '').length.compareTo((a['label'] ?? '').length));
+        ..sort((a, b) =>
+            (b['label'] ?? '').length.compareTo((a['label'] ?? '').length));
       for (final app in sorted) {
         final label = (app['label'] ?? '').trim().toLowerCase();
         final pkg = (app['packageName'] ?? '').trim();
         if (label.length < 2 || pkg.isEmpty) continue;
-        final pattern = RegExp('(^|[^a-z0-9])${RegExp.escape(label)}([^a-z0-9]|\$)');
+        final pattern =
+            RegExp('(^|[^a-z0-9])${RegExp.escape(label)}([^a-z0-9]|\$)');
         if (pattern.hasMatch(lower)) {
           return pkg;
         }
@@ -311,7 +545,8 @@ class SaarthiBackendApi {
     }
     for (final entry in _knownAppPackages.entries) {
       final keyword = entry.key;
-      final pattern = RegExp('(^|[^a-z0-9])${RegExp.escape(keyword)}([^a-z0-9]|\$)');
+      final pattern =
+          RegExp('(^|[^a-z0-9])${RegExp.escape(keyword)}([^a-z0-9]|\$)');
       if (pattern.hasMatch(lower)) {
         return entry.value;
       }
@@ -362,6 +597,13 @@ class SaarthiBackendApi {
     final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
     final directiveCaption = (directive['caption_text'] as String?) ??
         (directive['speech_text'] as String?);
+    final captionLower = (directiveCaption ?? '').toLowerCase();
+    final isQuickMode = captionLower.contains('quick guide mode') ||
+        captionLower.contains('rate limit');
+    if (isQuickMode && _status == BackendStatus.connected) {
+      _status = BackendStatus.rateLimited;
+    }
+
     final reply = directiveCaption ??
         pickLang(
           lang,
@@ -428,6 +670,7 @@ class SaarthiBackendApi {
           launchTargetOnStart: appPkg != null || settingsAction != null,
           isLiveAgent: serverLiveActive,
           settingsAction: settingsAction,
+          backendStatus: _status,
         );
       }
     }
@@ -458,7 +701,8 @@ class SaarthiBackendApi {
           speechText: stepText,
           labels: [stepText],
           expectedPackage: isFirstOpen ? appPkg : null,
-          expectedAfter: isFirstOpen && appPkg != null ? {'package': appPkg} : null,
+          expectedAfter:
+              isFirstOpen && appPkg != null ? {'package': appPkg} : null,
         );
       }).toList();
       return GuidancePlan(
@@ -475,6 +719,7 @@ class SaarthiBackendApi {
         isGroundedPlan: true,
         isLiveAgent: true,
         settingsAction: settingsAction,
+        backendStatus: _status,
       );
     }
 
@@ -509,6 +754,7 @@ class SaarthiBackendApi {
         launchTargetOnStart: true,
         isLiveAgent: true,
         settingsAction: settingsAction,
+        backendStatus: _status,
       );
     }
 
@@ -518,6 +764,7 @@ class SaarthiBackendApi {
         appPackage: null,
         steps: const [],
         launchTargetOnStart: false,
+        backendStatus: _status,
       );
     }
     return null;
@@ -534,8 +781,8 @@ class SaarthiBackendApi {
   }
 
   Future<void> _ensureSessionImpl(AppLanguage lang) async {
-    if (_sessionId != null && _deviceJwt != null) {
-      if (_sessionLang != lang && _activeBase != null) {
+    if (_sessionId != null && _deviceJwt != null && _activeBase != null) {
+      if (_sessionLang != lang) {
         try {
           final script = switch (lang) {
             AppLanguage.en => 'english',
@@ -562,7 +809,11 @@ class SaarthiBackendApi {
               )
               .timeout(_probeTimeout);
           _sessionLang = lang;
-        } catch (_) {}
+          clearCooldown();
+        } catch (_) {
+          _invalidateActiveHost();
+          return;
+        }
       }
       return;
     }
@@ -573,20 +824,51 @@ class SaarthiBackendApi {
       return;
     }
 
-    final candidates = _effectiveCandidates();
-    final winner = await _probeFirstReachableBase(lang, candidates);
-    if (winner == null) {
-      _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+    final isEmu = await _detectEmulator();
+    final candidates = effectiveCandidatesSync(isEmulator: isEmu);
+    final timeout = _activeBase == null ? _firstProbeTimeout : _probeTimeout;
+    final winnerBase = await _probeFirstReachableBase(candidates, timeout);
+    if (winnerBase == null) {
+      _invalidateActiveHost();
       return;
     }
 
-    _unreachableUntil = null;
-    _activeBase = winner.base;
-    _deviceJwt = winner.deviceToken;
+    _activeBase = winnerBase;
+    await SaarthiBridge.setBackendBaseUrl(winnerBase);
+    final reg = await _registerAndCreateSession(winnerBase, lang, timeout);
+    if (!reg) {
+      _invalidateActiveHost();
+      return;
+    }
+    await _refreshReadyState(winnerBase);
+  }
+
+  Future<bool> _registerAndCreateSession(
+    String base,
+    AppLanguage lang,
+    Duration timeout,
+  ) async {
     try {
+      final reg = await _client
+          .post(
+            Uri.parse('$base/v1/devices/register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'app_version': '0.1.0',
+              'platform': 'android',
+              'locale': lang.code,
+            }),
+          )
+          .timeout(timeout);
+      if (reg.statusCode != 201) return false;
+      final token = (jsonDecode(reg.body)
+          as Map<String, dynamic>)['device_token'] as String?;
+      if (token == null) return false;
+      _deviceJwt = token;
+
       final sess = await _client
           .post(
-            Uri.parse('${winner.base}/v1/sessions'),
+            Uri.parse('$base/v1/sessions'),
             headers: {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $_deviceJwt',
@@ -596,24 +878,25 @@ class SaarthiBackendApi {
               'ui_locale': lang.code,
             }),
           )
-          .timeout(_probeTimeout);
+          .timeout(timeout);
       if (sess.statusCode == 201) {
         _sessionId = (jsonDecode(sess.body)
             as Map<String, dynamic>)['session_id'] as String?;
         _sessionLang = lang;
-      } else {
-        _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+        clearCooldown();
+        return _sessionId != null;
       }
+      return false;
     } catch (_) {
-      _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+      return false;
     }
   }
 
-  Future<({String base, String deviceToken})?> _probeFirstReachableBase(
-    AppLanguage lang,
+  Future<String?> _probeFirstReachableBase(
     List<String> candidates,
+    Duration timeout,
   ) {
-    final completer = Completer<({String base, String deviceToken})?>();
+    final completer = Completer<String?>();
     var remaining = candidates.length;
     if (remaining == 0) {
       completer.complete(null);
@@ -623,23 +906,13 @@ class SaarthiBackendApi {
     for (final base in candidates) {
       () async {
         try {
-          final reg = await _client
-              .post(
-                Uri.parse('$base/v1/devices/register'),
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode({
-                  'app_version': '0.1.0',
-                  'platform': 'android',
-                  'locale': lang.code,
-                }),
-              )
-              .timeout(_probeTimeout);
-          if (reg.statusCode == 201) {
-            final token = (jsonDecode(reg.body)
-                as Map<String, dynamic>)['device_token'] as String?;
-            if (token != null && !completer.isCompleted) {
-              completer.complete((base: base, deviceToken: token));
-            }
+          final resp = await _client
+              .get(Uri.parse('$base/v1/health/live'))
+              .timeout(timeout);
+          if (resp.statusCode >= 200 &&
+              resp.statusCode < 300 &&
+              !completer.isCompleted) {
+            completer.complete(base);
           }
         } catch (_) {
           // Ignore individual candidate failure; fail only if all candidates fail.
@@ -655,10 +928,58 @@ class SaarthiBackendApi {
     return completer.future;
   }
 
+  String _statusMessage(
+    BackendStatus status,
+    AppLanguage lang, {
+    String? appName,
+  }) {
+    if (status == BackendStatus.degraded) {
+      return pickLang(
+        lang,
+        en: appName != null
+            ? 'Quick guide mode (AI unavailable right now). Opening $appName.'
+            : 'Quick guide mode — AI is unavailable right now, so saved guides and app opening still work.',
+        ta: appName != null
+            ? 'விரைவு வழிகாட்டி முறை (AI இப்போது கிடைக்கவில்லை). $appName திறக்கிறது.'
+            : 'விரைவு வழிகாட்டி முறை — AI இப்போது கிடைக்கவில்லை, சேமித்த வழிகாட்டிகள் வேலை செய்யும்.',
+        hi: appName != null
+            ? 'क्विक गाइड मोड (AI अभी उपलब्ध नहीं है)। $appName खोल रहा हूँ।'
+            : 'क्विक गाइड मोड — AI अभी उपलब्ध नहीं है, लेकिन सहेजी गई गाइड काम करेंगी।',
+      );
+    }
+    if (status == BackendStatus.rateLimited) {
+      return pickLang(
+        lang,
+        en: appName != null
+            ? 'AI is busy right now — using quick guide mode to open $appName.'
+            : 'AI is temporarily rate limited — using quick guide mode.',
+        ta: appName != null
+            ? 'AI இப்போது பிஸியாக உள்ளது — விரைவு வழிகாட்டியில் $appName திறக்கிறது.'
+            : 'AI தற்காலிக வரம்பில் உள்ளது — விரைவு வழிகாட்டி முறையில் உள்ளது.',
+        hi: appName != null
+            ? 'AI अभी व्यस्त है — क्विक गाइड मोड में $appName खोल रहा हूँ।'
+            : 'AI अस्थायी रूप से सीमित है — क्विक गाइड मोड सक्रिय है।',
+      );
+    }
+    return pickLang(
+      lang,
+      en: appName != null
+          ? "Saarthi server is not connected, so I'm opening $appName. Check connection for live step-by-step guidance."
+          : 'Saarthi server is not connected. Set the Server URL in Preferences or check your internet to guide dynamically.',
+      ta: appName != null
+          ? 'சாரதி சர்வர் இணைக்கப்படவில்லை, $appName-ஐத் திறக்கிறேன். நேரடி வழிகாட்டலுக்கு இணைப்பைச் சரிபார்க்கவும்.'
+          : 'சாரதி சர்வர் இணைக்கப்படவில்லை. Settings-ல் Server URL அல்லது இணையத்தைச் சரிபார்க்கவும்.',
+      hi: appName != null
+          ? 'सारथी सर्वर जुड़ा नहीं है, इसलिए $appName खोल रहा हूँ। लाइव गाइड के लिए कनेक्शन जाँचें।'
+          : 'सारथी सर्वर जुड़ा नहीं है। Preferences में Server URL या इंटरनेट जाँचें।',
+    );
+  }
+
   GuidancePlan _dynamicOfflineFallback(
     String message,
     AppLanguage lang, {
     Map<String, String>? matchedDeviceApp,
+    BackendStatus status = BackendStatus.unreachable,
   }) {
     final pkg = matchedDeviceApp?['packageName'] ??
         inferAppPackage(message, installedApps: _installedApps);
@@ -674,16 +995,12 @@ class SaarthiBackendApi {
         hi: '$appName खोलें',
       );
       return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Saarthi server is offline, so I'm opening $appName. Connect to the server for live step-by-step guidance.",
-          ta: 'சாரதி சர்வர் இணைப்பு இல்லை, $appName-ஐத் திறக்கிறேன். நேரடி வழிகாட்டலுக்கு சர்வருடன் இணைக்கவும்.',
-          hi: 'सारथी सर्वर ऑफ़लाइन है, इसलिए $appName खोल रहा हूँ। स्टेप-बाय-स्टेप गाइड के लिए सर्वर से जुड़ें।',
-        ),
+        replyText: _statusMessage(status, lang, appName: appName),
         appPackage: effectivePkg,
         settingsAction: settingsAction,
         launchTargetOnStart: true,
         isLiveAgent: true,
+        backendStatus: status,
         completionText: pickLang(
           lang,
           en: 'Opened $appName.',
@@ -702,14 +1019,10 @@ class SaarthiBackendApi {
     }
 
     return GuidancePlan(
-      replyText: pickLang(
-        lang,
-        en: 'Saarthi server is not connected. Set the Server URL in Preferences or check your internet so I can guide you dynamically in any app.',
-        ta: 'சாரதி சர்வர் இணைக்கப்படவில்லை. எந்த செயலியிலும் வழிகாட்ட Settings-ல் Server URL அல்லது இணையத்தைச் சரிபார்க்கவும்.',
-        hi: 'सारथी सर्वर जुड़ा नहीं है। किसी भी ऐप में लाइव गाइड के लिए Preferences में Server URL या इंटरनेट जाँचें।',
-      ),
+      replyText: _statusMessage(status, lang),
       appPackage: null,
       launchTargetOnStart: false,
+      backendStatus: status,
       steps: const [],
     );
   }

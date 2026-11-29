@@ -25,7 +25,6 @@
         android:label="Saarthi"
         android:name="${applicationName}"
         android:icon="@drawable/ic_launcher"
-        android:usesCleartextTraffic="true"
         android:allowBackup="false">
 
         <activity

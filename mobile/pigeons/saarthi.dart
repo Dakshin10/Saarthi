@@ -155,6 +155,14 @@ abstract class SaarthiHostApi {
   /// Check if Tamil TTS voice is installed.
   @async
   bool isTamilTtsAvailable();
+
+  /// Sync the resolved backend base URL from Flutter to Android native clients.
+  @async
+  void setBackendBaseUrl(String baseUrl);
+
+  /// Detect whether the current runtime is an Android emulator.
+  @async
+  bool isEmulator();
 }
 
 // ---------------------------------------------------------------------------

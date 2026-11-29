@@ -8,23 +8,42 @@ import 'package:http/testing.dart';
 import 'package:saarthi/core/app_language.dart';
 import 'package:saarthi/core/backend_api.dart';
 import 'package:saarthi/features/conversation/chat_screen.dart';
+import 'package:saarthi/features/preferences/preferences_screen.dart';
 
 void main() {
-  test('SaarthiBackendApi caches unreachable state so repeat utterances fall back fast',
+  test('SaarthiBackendApi caches unreachable cooldown and clears on resume or connectivity',
       () async {
     var requestCount = 0;
+    var serverHealthy = false;
     final mockClient = MockClient((request) async {
       requestCount++;
-      return http.Response('unavailable', 503);
+      if (!serverHealthy) {
+        return http.Response('unavailable', 503);
+      }
+      if (request.url.path == '/v1/health/live') {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      if (request.url.path == '/v1/health/ready') {
+        return http.Response(jsonEncode({'status': 'ok', 'degraded': false, 'checks': {'db': 'ok', 'llm': 'ok'}}), 200);
+      }
+      if (request.url.path == '/v1/devices/register') {
+        return http.Response(jsonEncode({'device_token': 'tok_recovered'}), 201);
+      }
+      if (request.url.path == '/v1/sessions') {
+        return http.Response(jsonEncode({'session_id': 'sess_recovered'}), 201);
+      }
+      return http.Response('not found', 404);
     });
 
-    final api = SaarthiBackendApi(client: mockClient);
+    final api = SaarthiBackendApi(client: mockClient, isEmulatorOverride: false);
 
     final firstPlan = await api.sendUtterance('mute whatsapp group', AppLanguage.en);
     expect(firstPlan.steps, isNotEmpty);
+    expect(firstPlan.backendStatus, equals(BackendStatus.unreachable));
     expect(api.isInUnreachableCooldown, isTrue);
     final initialRequests = requestCount;
-    expect(initialRequests, equals(4)); // All candidate URLs probed once in parallel.
+    // Physical device candidates: localhost:8010 and localhost:8000 (no 10.0.2.2)
+    expect(initialRequests, equals(2));
 
     final sw = Stopwatch()..start();
     final secondPlan = await api.sendUtterance('mute whatsapp group', AppLanguage.en);
@@ -34,16 +53,39 @@ void main() {
     expect(sw.elapsedMilliseconds, lessThan(200));
     expect(requestCount, equals(initialRequests));
 
-    api.resetConnectionCache();
+    // Cooldown clears on connectivity restore and on app resume (recovers once backend returns 200)
+    api.onConnectivityChanged(true);
     expect(api.isInUnreachableCooldown, isFalse);
+
+    await api.sendUtterance('mute whatsapp group', AppLanguage.en);
+    expect(api.isInUnreachableCooldown, isTrue);
+    serverHealthy = true;
+    await api.onAppResumed(AppLanguage.en);
+    expect(api.isInUnreachableCooldown, isFalse);
+    expect(api.sessionId, equals('sess_recovered'));
   });
 
-  test('SaarthiBackendApi concurrent probe picks fast healthy host immediately',
+  test('SaarthiBackendApi probes /v1/health/live, syncs base URL, and detects degraded quick guide mode',
       () async {
+    final liveProbed = <String>[];
     final mockClient = MockClient((request) async {
-      if (request.url.host == '10.0.2.2') {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        return http.Response('timeout', 504);
+      if (request.url.path == '/v1/health/live') {
+        liveProbed.add('${request.url.host}:${request.url.port}');
+        if (request.url.host == '10.0.2.2') {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          return http.Response('timeout', 504);
+        }
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      if (request.url.path == '/v1/health/ready') {
+        return http.Response(
+          jsonEncode({
+            'status': 'degraded',
+            'degraded': true,
+            'checks': {'db': 'ok', 'llm': 'missing_key'},
+          }),
+          200,
+        );
       }
       if (request.url.path == '/v1/devices/register') {
         return http.Response(jsonEncode({'device_token': 'tok_fast'}), 201);
@@ -78,25 +120,51 @@ void main() {
       return http.Response('not found', 404);
     });
 
-    final api = SaarthiBackendApi(client: mockClient);
+    final api = SaarthiBackendApi(client: mockClient, isEmulatorOverride: true);
     final sw = Stopwatch()..start();
     final plan = await api.sendUtterance('mute group', AppLanguage.en);
     sw.stop();
 
     expect(api.activeBase, equals('http://localhost:8010'));
     expect(api.sessionId, equals('sess_fast'));
+    expect(api.status, equals(BackendStatus.degraded));
     expect(api.isInUnreachableCooldown, isFalse);
+    expect(plan.backendStatus, equals(BackendStatus.degraded));
     expect(plan.replyText, equals('Ready to guide'));
     expect(plan.steps.first.caption, equals('Tap More options'));
+    expect(liveProbed, contains('localhost:8010'));
     expect(sw.elapsedMilliseconds, lessThan(200));
+
+    // Verify offline/fallback message under degraded status never reports offline
+    final degradedMsg = api.offlinePlanFor('mute group', AppLanguage.en).replyText.toLowerCase();
+    expect(degradedMsg, contains('quick guide mode'));
+    expect(degradedMsg, isNot(contains('offline')));
+  });
+
+  test('SaarthiBackendApi candidate order excludes 10.0.2.2 on physical phones', () {
+    final api = SaarthiBackendApi(isEmulatorOverride: false);
+    final physical = api.effectiveCandidatesSync(isEmulator: false);
+    expect(physical, equals(['http://localhost:8010', 'http://localhost:8000']));
+
+    final emulator = api.effectiveCandidatesSync(isEmulator: true);
+    expect(
+      emulator,
+      equals([
+        'http://localhost:8010',
+        'http://10.0.2.2:8010',
+        'http://localhost:8000',
+        'http://10.0.2.2:8000',
+      ]),
+    );
   });
 
   test('SaarthiBackendApi offline unknown query has no hardcoded font-size fallback and resolves dynamic installed apps',
       () async {
     final mockClient = MockClient((request) async => http.Response('offline', 503));
-    final api = SaarthiBackendApi(client: mockClient);
+    final api = SaarthiBackendApi(client: mockClient, isEmulatorOverride: false);
 
-    final unknownPlan = await api.sendUtterance('how to turn on dark mode on unknown device', AppLanguage.en);
+    final unknownPlan =
+        await api.sendUtterance('how to turn on dark mode on unknown device', AppLanguage.en);
     expect(unknownPlan.steps, isEmpty);
     expect(unknownPlan.appPackage, isNull);
     expect(unknownPlan.replyText, isNot(contains('Font size')));
@@ -118,6 +186,8 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(hostChannel, (call) async {
       calls.add(call);
+      if (call.method == 'isEmulator') return false;
+      if (call.method == 'getInstalledApps') return const <Map<String, String>>[];
       return true;
     });
     addTearDown(() {
@@ -126,6 +196,15 @@ void main() {
     });
 
     final slowBackend = MockClient((request) async {
+      if (request.url.path == '/v1/health/live') {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      if (request.url.path == '/v1/health/ready') {
+        return http.Response(
+          jsonEncode({'status': 'ok', 'degraded': false, 'checks': {'db': 'ok', 'llm': 'ok'}}),
+          200,
+        );
+      }
       if (request.url.path == '/v1/devices/register') {
         return http.Response(jsonEncode({'device_token': 'tok'}), 201);
       }
@@ -143,7 +222,7 @@ void main() {
       );
     });
 
-    final api = SaarthiBackendApi(client: slowBackend);
+    final api = SaarthiBackendApi(client: slowBackend, isEmulatorOverride: false);
     await api.prewarmSession(AppLanguage.en);
 
     await tester.pumpWidget(
@@ -161,10 +240,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 140));
 
     expect(calls.where((c) => c.method == 'showPreparingGuide').length, equals(1));
+    expect(calls.where((c) => c.method == 'setBackendBaseUrl').isNotEmpty, isTrue);
 
     await tester.pump(const Duration(milliseconds: 120));
     await tester.pumpAndSettle();
 
     expect(calls.where((c) => c.method == 'startGuidance').length, equals(1));
+  });
+
+  testWidgets('PreferencesScreen Test connection button renders without overflow', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: PreferencesScreen()));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('test_connection_button')),
+      200,
+    );
+    expect(find.byKey(const Key('test_connection_button')), findsOneWidget);
   });
 }

@@ -22,6 +22,8 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
   bool _visualFallback = false;
   bool _shareContactNames = false;
   String? _serverStatus;
+  ConnectionDiagnostics? _diagnostics;
+  bool _testingConnection = false;
 
   @override
   void initState() {
@@ -42,23 +44,32 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
 
   Future<void> _saveServerUrl(AppLanguage lang) async {
     await SaarthiBackendApi.shared.setCustomBaseUrl(_serverController.text);
-    await SaarthiBackendApi.shared.prewarmSession(lang);
+    await _runConnectionDiagnostics(lang);
+  }
+
+  Future<void> _runConnectionDiagnostics(AppLanguage lang) async {
+    setState(() => _testingConnection = true);
+    final diag = await SaarthiBackendApi.shared.diagnoseConnections(lang);
     if (!mounted) return;
-    final connected = SaarthiBackendApi.shared.sessionId != null;
     setState(() {
-      _serverStatus = connected
-          ? pickLang(
-              lang,
-              en: 'Connected: ${SaarthiBackendApi.shared.activeBase}',
-              ta: 'இணைக்கப்பட்டது: ${SaarthiBackendApi.shared.activeBase}',
-              hi: 'जुड़ गया: ${SaarthiBackendApi.shared.activeBase}',
-            )
-          : pickLang(
-              lang,
-              en: 'Saved URL (server currently unreachable)',
-              ta: 'URL சேமிக்கப்பட்டது (சர்வர் இப்போது கிடைக்கவில்லை)',
-              hi: 'URL सहेजा गया (सर्वर अभी उपलब्ध नहीं है)',
-            );
+      _testingConnection = false;
+      _diagnostics = diag;
+      if (diag.activeBase != null) {
+        final modeLabel = switch (diag.status) {
+          BackendStatus.connected => 'Connected',
+          BackendStatus.degraded => 'Connected (quick guide mode — AI degraded)',
+          BackendStatus.rateLimited => 'Connected (rate limited)',
+          BackendStatus.unreachable => 'Unreachable',
+        };
+        _serverStatus = '$modeLabel: ${diag.activeBase}';
+      } else {
+        _serverStatus = pickLang(
+          lang,
+          en: 'Server unreachable on all candidates',
+          ta: 'எந்த முகவரியிலும் சர்வர் கிடைக்கவில்லை',
+          hi: 'किसी भी पते पर सर्वर उपलब्ध नहीं है',
+        );
+      }
     });
   }
 
@@ -223,19 +234,31 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           FilledButton(
                             onPressed: () => _saveServerUrl(lang),
                             child: Text(pickLang(lang, en: 'Save & Test', ta: 'சேமித்து சோதி', hi: 'सहेजें और जाँचें')),
                           ),
-                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            key: const Key('test_connection_button'),
+                            onPressed: _testingConnection
+                                ? null
+                                : () => _runConnectionDiagnostics(lang),
+                            child: Text(pickLang(lang, en: 'Test connection', ta: 'இணைப்பைச் சோதி', hi: 'कनेक्शन जाँचें')),
+                          ),
                           TextButton(
                             onPressed: () async {
                               _serverController.clear();
                               await SaarthiBackendApi.shared.setCustomBaseUrl(null);
                               if (mounted) {
-                                setState(() => _serverStatus = null);
+                                setState(() {
+                                  _serverStatus = null;
+                                  _diagnostics = null;
+                                });
                               }
                             },
                             child: Text(pickLang(lang, en: 'Reset', ta: 'மீட்டமை', hi: 'रीसेट')),
@@ -244,7 +267,23 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                       ),
                       if (_serverStatus != null) ...[
                         const SizedBox(height: 6),
-                        Text(_serverStatus!, style: const TextStyle(fontSize: 13)),
+                        Text(_serverStatus!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ],
+                      if (_diagnostics != null) ...[
+                        const SizedBox(height: 8),
+                        ..._diagnostics!.candidates.map(
+                          (c) => Text(
+                            '${c.ok ? "OK" : "FAIL"} ${c.url} (${c.latencyMs}ms${c.statusCode != null ? ", HTTP ${c.statusCode}" : ""}${c.error != null ? ", ${c.error}" : ""})',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        if (_diagnostics!.readyPayload?['checks'] is Map) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '/ready: ${(_diagnostics!.readyPayload!['checks'] as Map).entries.map((e) => '${e.key}=${e.value}').join(', ')}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
                       ],
                     ],
                   ),

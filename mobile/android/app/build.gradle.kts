@@ -1,11 +1,45 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val debugNetResDir = layout.buildDirectory.dir("generated/debugNetRes")
+val saarthiLanIp = (project.findProperty("saarthi.lanIp") as String?)?.trim().orEmpty()
+
+fun writeDebugNetworkSecurityConfig(dir: File, lanIp: String) {
+    val xmlDir = File(dir, "xml")
+    xmlDir.mkdirs()
+    val extraDomain = if (lanIp.isNotEmpty() && lanIp !in listOf("localhost", "127.0.0.1", "10.0.2.2")) {
+        "\n        <domain includeSubdomains=\"false\">$lanIp</domain>"
+    } else {
+        ""
+    }
+    File(xmlDir, "network_security_config.xml").writeText(
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <network-security-config>
+            <domain-config cleartextTrafficPermitted="true">
+                <domain includeSubdomains="false">localhost</domain>
+                <domain includeSubdomains="false">127.0.0.1</domain>
+                <domain includeSubdomains="false">10.0.2.2</domain>$extraDomain
+            </domain-config>
+        </network-security-config>
+        """.trimIndent() + "\n"
+    )
+}
+
+writeDebugNetworkSecurityConfig(debugNetResDir.get().asFile, saarthiLanIp)
+
 android {
     namespace = "ai.saarthi"
+    sourceSets {
+        getByName("debug") {
+            res.srcDir(debugNetResDir)
+        }
+    }
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     defaultConfig {

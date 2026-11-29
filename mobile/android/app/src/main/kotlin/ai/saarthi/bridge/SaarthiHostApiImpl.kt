@@ -2,6 +2,7 @@ package ai.saarthi.bridge
 
 import ai.saarthi.accessibility.SaarthiAccessibilityService
 import ai.saarthi.device.DeviceContextProvider
+import ai.saarthi.net.BackendConfig
 import ai.saarthi.overlay.AssistantUiState
 import ai.saarthi.overlay.FloatingOverlayService
 import ai.saarthi.resolve.AppLaunchHelper
@@ -218,6 +219,15 @@ class SaarthiHostApiImpl(
                 "isOnline" -> {
                     result.success(OfflinePromptPlayer.isOnline(context))
                 }
+                "setBackendBaseUrl" -> {
+                    val baseUrl = call.argument<String>("baseUrl")
+                    BackendConfig.set(baseUrl)
+                    SaarthiAccessibilityService.instance?.updateBackendBaseUrl(baseUrl)
+                    result.success(null)
+                }
+                "isEmulator" -> {
+                    result.success(isEmulatorDevice())
+                }
                 "playOfflineVoicePrompt" -> {
                     val lang = call.argument<String>("language") ?: "en"
                     OfflinePromptPlayer.playOfflineClip(context, lang)
@@ -372,5 +382,22 @@ class SaarthiHostApiImpl(
         val intent = resolveLaunchIntent(pkgOrName, userRequest) ?: return false
         context.startActivity(intent)
         return true
+    }
+
+    private fun isEmulatorDevice(): Boolean {
+        val fp = Build.FINGERPRINT.lowercase(Locale.US)
+        val model = Build.MODEL.lowercase(Locale.US)
+        val product = Build.PRODUCT.lowercase(Locale.US)
+        val hardware = Build.HARDWARE.lowercase(Locale.US)
+        return fp.contains("generic") ||
+            fp.startsWith("unknown") ||
+            model.contains("google_sdk") ||
+            model.contains("emulator") ||
+            model.contains("android sdk built for") ||
+            hardware.contains("goldfish") ||
+            hardware.contains("ranchu") ||
+            product.contains("sdk_gphone") ||
+            product.contains("emulator") ||
+            product.contains("simulator")
     }
 }

@@ -18,9 +18,14 @@ import java.util.concurrent.TimeUnit
  * Invariant G3: only accepts RedactedSnapshot (enforced at compile time).
  */
 class BackendClient(
-    private val baseUrl: String,
-    private val tokenStore: TokenStore,
+    private val configuredBaseUrl: String? = null,
+    private val tokenStore: TokenStore = TokenStore(),
 ) {
+    private val baseUrl: String
+        get() = (configuredBaseUrl?.takeIf { it.isNotBlank() } ?: BackendConfig.baseUrl)
+            ?.trimEnd('/')
+            ?: throw IllegalStateException("Backend base URL not initialized")
+
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)

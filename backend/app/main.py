@@ -13,9 +13,11 @@ from app.agent.schemas import ErrorBody, ErrorDetail
 from app.api.v1 import devices, health, nav_admin, preferences, safety, sessions, voice
 from app.core.config import get_settings
 from app.core.errors import ApiError
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, get_logger
 from app.core.tracing import configure_tracing
 from app.db.database import init_db
+
+log = get_logger(__name__)
 
 
 @asynccontextmanager
@@ -23,6 +25,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings = get_settings()
     configure_logging(settings.log_level)
     configure_tracing()
+    log.info(
+        "saarthi_startup_config",
+        app_env=settings.app_env,
+        groq_key_set=bool((settings.groq_api_key or "").strip()),
+        groq_model=settings.groq_model,
+        groq_vision_model=settings.groq_vision_model,
+        embedding_model=settings.embedding_model,
+        redis_enabled=settings.redis_enabled,
+    )
     await init_db()
     yield
 

@@ -112,6 +112,21 @@ class SaarthiBridge {
     }
   }
 
+  static Future<void> setBackendBaseUrl(String baseUrl) async {
+    try {
+      await _channel.invokeMethod<void>('setBackendBaseUrl', {'baseUrl': baseUrl});
+    } catch (_) {}
+  }
+
+  static Future<bool> isEmulator() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('isEmulator');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> playOfflineVoicePrompt(AppLanguage language) async {
     try {
       await _channel.invokeMethod<bool>(

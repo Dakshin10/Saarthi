@@ -5,6 +5,7 @@ import ai.saarthi.ai.ModelRouter
 import ai.saarthi.ai.PerceptionStrategy
 import ai.saarthi.circle.CircleSession
 import ai.saarthi.net.BackendClient
+import ai.saarthi.net.BackendConfig
 import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.DirectiveDto
@@ -163,6 +164,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var cachedNavHeightPx: Float = -1f
 
     private var backendClient: BackendClient? = null
+    private var backendDeviceJwt: String? = null
     private var streamClient: SessionStreamClient? = null
     private var planAheadExecutor: PlanAheadExecutor? = null
     private var backendSessionId: String? = null
@@ -459,13 +461,18 @@ class SaarthiAccessibilityService : AccessibilityService() {
         ensureTtsInitialized()
         speakInLanguage(steps[initialIdx].speechText)
 
-        if (!backendUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
-            backendClient = BackendClient(backendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
+        val effectiveBackendUrl = backendUrl?.takeIf { it.isNotBlank() } ?: BackendConfig.baseUrl
+        if (!effectiveBackendUrl.isNullOrBlank()) {
+            BackendConfig.set(effectiveBackendUrl)
+        }
+        backendDeviceJwt = deviceJwt
+        if (!effectiveBackendUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
+            backendClient = BackendClient(effectiveBackendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
             backendSessionId = sessionId
             backendEventSeq = eventSeq
             streamClient?.close()
             streamClient = SessionStreamClient(
-                baseUrl = backendUrl,
+                baseUrl = effectiveBackendUrl,
                 sessionId = sessionId,
                 jwtProvider = { deviceJwt },
                 onMessage = { msg -> handleStreamMessage(msg) },
@@ -1604,6 +1611,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
         return rect to (el?.contentDesc ?: el?.text ?: "More options")
     }
 
+    fun updateBackendBaseUrl(url: String?) {
+        BackendConfig.set(url)
+        val eff = BackendConfig.baseUrl ?: return
+        backendClient = BackendClient(eff, TokenStore()).apply {
+            backendDeviceJwt?.let { setDeviceJwt(it) }
+        }
+    }
+
     /**
      * Launches Circle-to-Ask over the current foreground app:
      * resolves circled controls against RedactedSnapshot first (ACCESSIBILITY_ONLY)
@@ -1620,8 +1635,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
         ensureTtsInitialized()
         this.language = GuidedStrings.normalizeLang(lang)
 
-        if (!backendUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
-            backendClient = BackendClient(backendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
+        val effectiveUrl = backendUrl?.takeIf { it.isNotBlank() } ?: BackendConfig.baseUrl
+        if (!effectiveUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
+            BackendConfig.set(effectiveUrl)
+            backendDeviceJwt = deviceJwt
+            backendClient = BackendClient(effectiveUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
             backendSessionId = sessionId
         }
 
