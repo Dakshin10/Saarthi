@@ -43,7 +43,15 @@ object ScreenNormalizer {
             var sensitive = isDenyPkg
             val visibleNodes = rawNodes.filter { it.visible }
             val truncated = visibleNodes.size > MAX_ELEMENTS
-            val capped = visibleNodes.take(MAX_ELEMENTS)
+            val capped = visibleNodes.withIndex()
+                .sortedWith(
+                    compareByDescending<IndexedValue<RawNode>> { it.value.clickable }
+                        .thenByDescending { !it.value.text.isNullOrBlank() || !it.value.desc.isNullOrBlank() }
+                        .thenByDescending { !it.value.viewId.isNullOrBlank() }
+                        .thenBy { it.index },
+                )
+                .take(MAX_ELEMENTS)
+                .map { it.value }
 
             val elements = capped.mapIndexed { idx, node ->
                 if (node.isPassword) {

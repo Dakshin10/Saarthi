@@ -146,7 +146,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         info.flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
             AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-            AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY
+            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
         info.notificationTimeout = 100
         serviceInfo = info
     }
@@ -892,7 +892,6 @@ class SaarthiAccessibilityService : AccessibilityService() {
         offscreenNodes: MutableList<ScreenNormalizer.RawNode>,
         offscreenRects: MutableList<RectF>,
     ) {
-        if (outNodes.size >= ScreenNormalizer.MAX_ELEMENTS) return
         val visible = node.isVisibleToUser
         val rect = Rect()
         node.getBoundsInScreen(rect)
@@ -935,7 +934,6 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
         for (i in 0 until node.childCount) {
-            if (outNodes.size >= ScreenNormalizer.MAX_ELEMENTS) break
             val child = node.getChild(i) ?: continue
             collectNodes(
                 node = child,

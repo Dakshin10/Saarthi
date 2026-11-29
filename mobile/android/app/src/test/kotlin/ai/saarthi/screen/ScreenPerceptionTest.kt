@@ -45,6 +45,28 @@ class ScreenPerceptionTest {
     }
 
     @Test
+    fun normalizer_prioritizes_clickable_labelled_target_before_cap() {
+        val nodes = (0 until 80).map { idx ->
+            ScreenNormalizer.RawNode(
+                text = if (idx == 75) "Continue" else "Decorative row $idx",
+                desc = null,
+                viewId = if (idx == 75) "continue_button" else null,
+                role = "text",
+                boundsNorm = listOf(0.1, 0.1, 0.9, 0.2),
+                clickable = idx == 75,
+                checked = null,
+                visible = true,
+            )
+        }
+
+        val snap = ScreenNormalizer.normalizeAndRedact("s1", "com.example", null, nodes)!!
+
+        assertTrue(snap.truncated)
+        assertEquals(60, snap.elements.size)
+        assertTrue(snap.elements.any { it.text == "Continue" && it.clickable })
+    }
+
+    @Test
     fun debouncer_and_signature_ignore_typing_burst_and_own_overlay() {
         val debouncer = EventDebouncer(windowDebounceMs = 300L, contentDebounceMs = 400L)
         assertFalse(debouncer.shouldProcess("ai.saarthi", isWindowStateChange = true, nowMs = 1000L))

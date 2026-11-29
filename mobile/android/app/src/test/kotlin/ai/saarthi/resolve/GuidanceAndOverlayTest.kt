@@ -18,6 +18,29 @@ import org.junit.Test
 class GuidanceAndOverlayTest {
 
     @Test
+    fun stepResolver_does_not_match_labels_inside_larger_words() {
+        fun snapshotWith(text: String) = RedactedSnapshot(
+            snapshotId = "s1",
+            packageName = "com.example",
+            windowClass = null,
+            elements = listOf(
+                RedactedElement("e0", text, null, null, "text", listOf(0f, 0f, 1f, 1f), "middle_center", true, true),
+            ),
+            truncated = false,
+            imeVisible = false,
+            uiLocaleGuess = "en",
+            signature = "sig",
+        )
+
+        val booking = StepResolver.resolve(TargetSpecDto(labels = listOf("ok")), snapshotWith("booking"))
+        val notifications = StepResolver.resolve(TargetSpecDto(labels = listOf("on")), snapshotWith("notifications"))
+        assertEquals(StepResolver.Status.NOT_FOUND, booking.status)
+        assertEquals(StepResolver.Status.NOT_FOUND, notifications.status)
+        assertEquals(0.10f, booking.score, 0.001f)
+        assertEquals(0.10f, notifications.score, 0.001f)
+    }
+
+    @Test
     fun stepResolver_resolves_unique_target_and_flags_duplicate_labels_ambiguous() {
         val snap = RedactedSnapshot(
             snapshotId = "s1",
