@@ -92,6 +92,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
             if (cleanText != null) return cleanText
             return hintText?.trim()?.takeIf { it.isNotEmpty() }
         }
+
+        fun computeInitialStepIndex(
+            steps: List<GuidedStepSpec>,
+            targetPackage: String?,
+            launchTargetOnStart: Boolean,
+        ): Int {
+            if (!launchTargetOnStart || targetPackage.isNullOrBlank() || steps.size <= 1) return 0
+            val firstExpPkg = steps.firstOrNull()?.expectedPackage ?: return 0
+            return if (PostconditionEvaluator.matchesPackage(targetPackage, firstExpPkg)) 1 else 0
+        }
     }
 
     private lateinit var overlayManager: OverlayManager
@@ -105,6 +115,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         get() = sessionActive
 
     private var sessionActive = false
+    private var preparingActive = false
     private var cardVisible = true
     private var isTransitioningStep = false
     private var steps: List<GuidedStepSpec> = emptyList()
@@ -285,7 +296,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     fun showBubbleOnly() {
-        if (sessionActive) return
+        if (sessionActive || preparingActive) return
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         overlayManager.showFloatingBubble(
             onTap = {
@@ -313,6 +324,48 @@ class SaarthiAccessibilityService : AccessibilityService() {
         overlayManager.setRmsLevel(level)
     }
 
+    fun showPreparingBanner(caption: String, lang: String = this.language) {
+        if (sessionActive) return
+        if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
+        this.language = GuidedStrings.normalizeLang(lang)
+        preparingActive = true
+        overlayManager.showStep(
+            stepIndex = 1,
+            stepTotal = 1,
+            captionText = caption,
+            targetBoundsPx = null,
+            targetCalloutText = caption,
+            language = this.language,
+            isHold = false,
+            onRepeat = {},
+            onBack = {},
+            onStop = {
+                preparingActive = false
+                overlayManager.stopGuidanceAndRestoreBubble { launchMainScreen() }
+            },
+        )
+    }
+
+    private fun showImmediateStepCard(idx: Int) {
+        if (!cardVisible || steps.isEmpty()) return
+        val spec = steps[idx.coerceIn(0, steps.lastIndex)]
+        overlayManager.showStep(
+            stepIndex = idx + 1,
+            stepTotal = steps.size,
+            captionText = spec.caption,
+            targetBoundsPx = null,
+            targetCalloutText = spec.caption,
+            language = language,
+            noticeText = recoveryNotice,
+            isHold = false,
+            onRepeat = { speakInLanguage(spec.speechText) },
+            onBack = { goBackOneStep() },
+            onNext = { advanceStepManually() },
+            onStop = { stopGuidance() },
+            targetRegionHint = spec.regionHint,
+        )
+    }
+
     fun startGuidance(
         stepsJson: String,
         language: String = "en",
@@ -325,15 +378,24 @@ class SaarthiAccessibilityService : AccessibilityService() {
         launchTargetOnStart: Boolean = false,
     ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
-        SafetyConfigCache.loadFromPrefs(this)
-        ensureTtsInitialized()
         cancelAllGuidedTimers()
+        preparingActive = false
 
         this.language = GuidedStrings.normalizeLang(language)
         this.completionText = completionText.ifBlank { GuidedStrings.defaultDone(this.language) }
         steps = parseSteps(stepsJson)
+        if (steps.isEmpty()) {
+            FloatingOverlayService.isGuidanceActive = false
+            sessionActive = false
+            return
+        }
+
+        val hasTargetLaunch = launchTargetOnStart && !targetPackage.isNullOrBlank()
+        val initialIdx = computeInitialStepIndex(steps, targetPackage, launchTargetOnStart)
+
         stepEngine = StepEngine(steps)
-        currentStep = 0
+        stepEngine.jumpToIndex(initialIdx)
+        currentStep = initialIdx
         lastMatchedBounds = null
         recentMatchedBounds = null
         recentMatchedBoundsAtMs = 0L
@@ -343,7 +405,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         lastStepAdvanceMs = 0L
         lastUserClickAdvanceMs = 0L
         lastWrongTapMs = 0L
-        lastSpokenStepIndex = -1
+        lastSpokenStepIndex = initialIdx
         lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
         lastHoldSpoken = false
         recoveryNotice = null
@@ -352,16 +414,27 @@ class SaarthiAccessibilityService : AccessibilityService() {
         recoveryTriggeredForStep = -1
         isTransitioningStep = false
 
-        val firstExpPkg = steps.firstOrNull()?.expectedPackage
-        if (launchTargetOnStart && !targetPackage.isNullOrBlank() &&
-            firstExpPkg != null && PostconditionEvaluator.matchesPackage(targetPackage, firstExpPkg)
-        ) {
+        if (hasTargetLaunch) {
             autoLaunchPackage = targetPackage
             autoLaunchGraceUntilMs = System.currentTimeMillis() + AUTO_LAUNCH_GRACE_MS
         } else {
             autoLaunchPackage = null
             autoLaunchGraceUntilMs = 0L
         }
+
+        FloatingOverlayService.isGuidanceActive = true
+        sessionActive = true
+        cardVisible = true
+        debouncer.reset()
+        coordinator.nextTurn()
+        coordinator.startGuidedFlow(steps.size)
+        coordinator.jumpToGuidedStep(initialIdx)
+
+        // Show the bottom bar synchronously BEFORE TTS init, WebSocket connect, or tree scan.
+        showImmediateStepCard(initialIdx)
+
+        ensureTtsInitialized()
+        speakInLanguage(steps[initialIdx].speechText)
 
         if (!backendUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
             backendClient = BackendClient(backendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
@@ -408,18 +481,6 @@ class SaarthiAccessibilityService : AccessibilityService() {
             backendEventSeq = 0
         }
 
-        if (steps.isEmpty()) {
-            FloatingOverlayService.isGuidanceActive = false
-            sessionActive = false
-            return
-        }
-
-        FloatingOverlayService.isGuidanceActive = true
-        sessionActive = true
-        cardVisible = true
-        debouncer.reset()
-        coordinator.nextTurn()
-        coordinator.startGuidedFlow(steps.size)
         updateOverlayFromLiveTree(allowSkipAhead = true)
         scheduleFollowUpScans()
         if (autoLaunchPackage != null) {
@@ -474,6 +535,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         FloatingOverlayService.isGuidanceActive = false
         coordinator.nextTurn()
         circleSession.clear()
+        preparingActive = false
         sessionActive = false
         isTransitioningStep = false
         steps = emptyList()
@@ -809,15 +871,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val primaryRoot = roots.firstOrNull()
         val pkg = primaryRoot?.packageName?.toString().orEmpty()
 
-        // Grace window while launchPackage() brings the target app to foreground so Step 1
-        // ("Open WhatsApp") doesn't flash or speak unnecessarily during app launch.
+        // Grace window while launchPackage() brings the target app to foreground: keep the bottom
+        // guide bar visible immediately without scanning Saarthi's own screen or starting recovery timers.
         val pendingLaunchPkg = autoLaunchPackage
-        if (idx == 0 && pendingLaunchPkg != null) {
+        if (pendingLaunchPkg != null) {
             if (pkg.isNotEmpty() && matchesExpectedPackage(pkg, pendingLaunchPkg)) {
                 autoLaunchPackage = null
                 autoLaunchGraceUntilMs = 0L
                 mainHandler.removeCallbacks(autoLaunchGraceRunnable)
             } else if ((pkg.isEmpty() || pkg == "ai.saarthi") && System.currentTimeMillis() < autoLaunchGraceUntilMs) {
+                showImmediateStepCard(idx)
                 return
             } else if (System.currentTimeMillis() >= autoLaunchGraceUntilMs) {
                 autoLaunchPackage = null

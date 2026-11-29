@@ -63,12 +63,15 @@ class GuidancePlan {
 class SaarthiBackendApi {
   SaarthiBackendApi({http.Client? client}) : _client = client ?? http.Client();
 
+  /// Shared instance so Home/Chat share prewarmed session and unreachable cache.
+  static final SaarthiBackendApi shared = SaarthiBackendApi();
+
   static const List<String> _baseCandidates = [
     'http://10.0.2.2:8000',
     'http://localhost:8000',
   ];
-  static const Duration _probeTimeout = Duration(milliseconds: 700);
-  static const Duration _utteranceTimeout = Duration(milliseconds: 2500);
+  static const Duration _probeTimeout = Duration(milliseconds: 350);
+  static const Duration _utteranceTimeout = Duration(milliseconds: 1500);
   static const Duration _unreachableCooldown = Duration(seconds: 15);
 
   final http.Client _client;
@@ -80,9 +83,47 @@ class SaarthiBackendApi {
   bool _consentTrace = false;
   bool _visualFallback = false;
   DateTime? _unreachableUntil;
+  Future<void>? _ensureSessionInFlight;
 
   bool get isInUnreachableCooldown =>
       _unreachableUntil != null && DateTime.now().isBefore(_unreachableUntil!);
+
+  Future<void> prewarmSession(AppLanguage lang) async {
+    try {
+      await _ensureSession(lang);
+    } catch (_) {
+      // Best-effort warmup; offline fallback handles unreachable backends.
+    }
+  }
+
+  /// Returns curated multi-step plans synchronously (0 ms) without waiting on network.
+  GuidancePlan? instantLocalPlanFor(String message, AppLanguage lang) {
+    final lower = message.toLowerCase();
+    final hasFontIntent = lower.contains('font') ||
+        lower.contains('text size') ||
+        lower.contains('text bigger') ||
+        lower.contains('larger text') ||
+        lower.contains('bigger text') ||
+        message.contains('फ़ॉन्ट') ||
+        message.contains('எழுத்து');
+    final isCurated = lower.contains('notification') ||
+        lower.contains('mute') ||
+        lower.contains('notify') ||
+        message.contains('अधिसूचना') ||
+        message.contains('नोटिफिकेशन') ||
+        message.contains('அறிவிப்பு') ||
+        lower.contains('wallpaper') ||
+        lower.contains('background') ||
+        lower.contains('theme') ||
+        message.contains('वॉलपेपर') ||
+        message.contains('வால்பேப்பர்') ||
+        lower.contains('wi-fi') ||
+        lower.contains('wifi') ||
+        lower.contains('internet') ||
+        hasFontIntent;
+    if (!isCurated) return null;
+    return _fallbackPlan(message, lang);
+  }
 
   void resetConnectionCache() {
     _unreachableUntil = null;
@@ -90,6 +131,7 @@ class SaarthiBackendApi {
     _deviceJwt = null;
     _sessionId = null;
     _sessionLang = null;
+    _ensureSessionInFlight = null;
   }
 
   Future<bool> updateConsentPreferences({
@@ -392,7 +434,17 @@ class SaarthiBackendApi {
     return null;
   }
 
-  Future<void> _ensureSession(AppLanguage lang) async {
+  Future<void> _ensureSession(AppLanguage lang) {
+    final inflight = _ensureSessionInFlight;
+    if (inflight != null) return inflight;
+    final future = _ensureSessionImpl(lang).whenComplete(() {
+      _ensureSessionInFlight = null;
+    });
+    _ensureSessionInFlight = future;
+    return future;
+  }
+
+  Future<void> _ensureSessionImpl(AppLanguage lang) async {
     if (_sessionId != null && _deviceJwt != null) {
       if (_sessionLang != lang && _activeBase != null) {
         try {

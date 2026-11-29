@@ -112,6 +112,14 @@ class OverlayManager(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private inline fun runOnMainImmediate(crossinline block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post { block() }
+        }
+    }
+
     private var highlightView: HighlightCanvasView? = null
     private var stepCardView: StepCardView? = null
     private var stepCardParams: WindowManager.LayoutParams? = null
@@ -299,7 +307,7 @@ class OverlayManager(private val context: Context) {
         } else if (currentUiState != AssistantUiState.SPEAKING && currentUiState != AssistantUiState.LISTENING) {
             currentUiState = AssistantUiState.GUIDING
         }
-        mainHandler.post {
+        runOnMainImmediate {
             // Strictly two windows in Guided Mode: remove floating orb if present.
             removeFloatingBubbleNow()
 
@@ -574,7 +582,7 @@ class OverlayManager(private val context: Context) {
             onComplete?.invoke()
             return
         }
-        mainHandler.post {
+        runOnMainImmediate {
             highlightView?.showTickMode()
             if (onComplete != null) {
                 mainHandler.postDelayed(onComplete, 130L)
@@ -583,7 +591,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun hideHighlight() {
-        mainHandler.post { removeHighlightNow() }
+        runOnMainImmediate { removeHighlightNow() }
     }
 
     /** Immediately removes the highlight on window-state transitions without waiting for settle. */
@@ -604,7 +612,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun hideStepCard() {
-        mainHandler.post { removeStepCardNow() }
+        runOnMainImmediate { removeStepCardNow() }
     }
 
     private fun removeStepCardNow() {
@@ -623,7 +631,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun stopGuidanceAndRestoreBubble(onBubbleTap: () -> Unit) {
-        mainHandler.post {
+        runOnMainImmediate {
             removeHighlightNow()
             removeStepCardNow()
             showFloatingBubble(onTap = onBubbleTap, state = MicBubbleView.BubbleState.IDLE)
@@ -687,7 +695,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun hideAll() {
-        mainHandler.post {
+        runOnMainImmediate {
             removeCircleSelectionNow()
             removeHighlightNow()
             removeStepCardNow()

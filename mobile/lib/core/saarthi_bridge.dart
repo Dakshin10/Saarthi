@@ -41,6 +41,18 @@ class SaarthiBridge {
     } catch (_) {}
   }
 
+  static Future<void> showPreparingGuide({
+    required String caption,
+    required AppLanguage language,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('showPreparingGuide', {
+        'caption': caption,
+        'language': language.code,
+      });
+    } catch (_) {}
+  }
+
   static Future<bool> showFloatingBubble() async {
     try {
       final ok = await _channel.invokeMethod<bool>('showFloatingBubble');

@@ -31,6 +31,7 @@ class FloatingOverlayService : Service() {
 
         const val ACTION_SHOW_BUBBLE = "ai.saarthi.ACTION_SHOW_BUBBLE"
         const val ACTION_START_GUIDANCE = "ai.saarthi.ACTION_START_GUIDANCE"
+        const val ACTION_SYNC_GUIDANCE_NOTIFICATION = "ai.saarthi.ACTION_SYNC_GUIDANCE_NOTIFICATION"
         const val ACTION_STOP_GUIDANCE = "ai.saarthi.ACTION_STOP_GUIDANCE"
         const val EXTRA_STEPS_JSON = "steps_json"
         const val EXTRA_LANGUAGE = "language"
@@ -84,6 +85,18 @@ class FloatingOverlayService : Service() {
             }
         }
 
+        fun syncGuidanceNotification(context: Context) {
+            isGuidanceActive = true
+            val intent = Intent(context, FloatingOverlayService::class.java).apply {
+                action = ACTION_SYNC_GUIDANCE_NOTIFICATION
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
         fun stop(context: Context) {
             isGuidanceActive = false
             context.stopService(Intent(context, FloatingOverlayService::class.java))
@@ -102,9 +115,24 @@ class FloatingOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val chan = NotificationChannel(
+                CHANNEL_ID,
+                "Saarthi Floating Guide",
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            getSystemService(NotificationManager::class.java).createNotificationChannel(chan)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIF_ID, buildNotification())
         when (intent?.action) {
+            ACTION_SYNC_GUIDANCE_NOTIFICATION -> {
+                isGuidanceActive = true
+            }
             ACTION_STOP_GUIDANCE -> {
                 isGuidanceActive = false
                 SaarthiAccessibilityService.instance?.stopGuidance()
@@ -258,14 +286,6 @@ class FloatingOverlayService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val chan = NotificationChannel(
-                CHANNEL_ID,
-                "Saarthi Floating Guide",
-                NotificationManager.IMPORTANCE_LOW,
-            )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(chan)
-        }
         val pi = PendingIntent.getActivity(
             this,
             0,

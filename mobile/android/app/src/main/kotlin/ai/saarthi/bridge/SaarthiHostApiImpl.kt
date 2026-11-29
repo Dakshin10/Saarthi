@@ -50,13 +50,51 @@ class SaarthiHostApiImpl(
                     val deviceJwt = call.argument<String>("deviceJwt")
                     val eventSeq = call.argument<Int>("eventSeq") ?: 0
 
-                    val launched = if (!targetPkg.isNullOrBlank()) {
-                        launchPackage(targetPkg).also { ok ->
-                            if (!ok && launchOnStart) {
-                                // Offer Play Store listing if the requested app is not installed
-                                runCatching {
-                                    context.startActivity(AppLaunchHelper.buildPlayStoreIntent(targetPkg))
-                                }
+                    val resolvedIntent = if (!targetPkg.isNullOrBlank()) {
+                        resolveLaunchIntent(targetPkg)
+                    } else {
+                        null
+                    }
+                    val launched = resolvedIntent != null
+
+                    val a11y = SaarthiAccessibilityService.instance
+                    if (a11y != null) {
+                        // Pop up the bottom guide bar synchronously BEFORE switching activities
+                        // so the bar appears the exact instant a query starts.
+                        a11y.startGuidance(
+                            stepsJson = stepsJson,
+                            language = language,
+                            completionText = completionText,
+                            backendUrl = backendUrl,
+                            sessionId = sessionId,
+                            deviceJwt = deviceJwt,
+                            eventSeq = eventSeq,
+                            targetPackage = targetPkg,
+                            launchTargetOnStart = launched,
+                        )
+                        FloatingOverlayService.syncGuidanceNotification(context)
+                    } else {
+                        FloatingOverlayService.startGuidance(
+                            context = context,
+                            stepsJson = stepsJson,
+                            language = language,
+                            completionText = completionText,
+                            backendUrl = backendUrl,
+                            sessionId = sessionId,
+                            deviceJwt = deviceJwt,
+                            eventSeq = eventSeq,
+                            targetPackage = targetPkg,
+                            launchTargetOnStart = launched,
+                        )
+                    }
+
+                    if (!targetPkg.isNullOrBlank()) {
+                        if (resolvedIntent != null) {
+                            context.startActivity(resolvedIntent)
+                        } else if (launchOnStart) {
+                            // Offer Play Store listing if the requested app is not installed
+                            runCatching {
+                                context.startActivity(AppLaunchHelper.buildPlayStoreIntent(targetPkg))
                             }
                         }
                     } else {
@@ -66,22 +104,19 @@ class SaarthiHostApiImpl(
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                         context.startActivity(home)
-                        false
                     }
-
-                    FloatingOverlayService.startGuidance(
-                        context = context,
-                        stepsJson = stepsJson,
-                        language = language,
-                        completionText = completionText,
-                        backendUrl = backendUrl,
-                        sessionId = sessionId,
-                        deviceJwt = deviceJwt,
-                        eventSeq = eventSeq,
-                        targetPackage = targetPkg,
-                        launchTargetOnStart = launched,
-                    )
                     result.success(true)
+                }
+                "showPreparingGuide" -> {
+                    val caption = call.argument<String>("caption") ?: "Preparing guide..."
+                    val language = call.argument<String>("language") ?: "en"
+                    val svc = SaarthiAccessibilityService.instance
+                    if (svc != null) {
+                        svc.showPreparingBanner(caption = caption, lang = language)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
                 }
                 "stopGuidance" -> {
                     FloatingOverlayService.stop(context)
@@ -259,12 +294,12 @@ class SaarthiHostApiImpl(
         return obj
     }
 
-    private fun launchPackage(pkgOrName: String, userRequest: String? = null): Boolean {
+    private fun resolveLaunchIntent(pkgOrName: String, userRequest: String? = null): Intent? {
         if (!userRequest.isNullOrBlank()) {
             val deviceCtx = DeviceContextProvider.snapshot(context)
             val resolution = deviceCtx.resolveApp(pkgOrName)
             if (SafetyGuard.validateLaunchAuthorization(userRequest, resolution, userSelectedPackage = pkgOrName) is SafetyGuard.Verdict.Block) {
-                return false
+                return null
             }
         }
         val pm = context.packageManager
@@ -272,8 +307,7 @@ class SaarthiHostApiImpl(
             ?: if (pkgOrName == "com.whatsapp") pm.getLaunchIntentForPackage("com.whatsapp.w4b") else null
         if (direct != null) {
             direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(direct)
-            return true
+            return direct
         }
         // Fallback: search installed launcher apps by package substring or app label
         val mainIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -284,10 +318,15 @@ class SaarthiHostApiImpl(
             val p = info.activityInfo.packageName.lowercase()
             val lbl = info.loadLabel(pm).toString().trim().lowercase()
             p == query || lbl == query || lbl.contains(query) || query.contains(lbl)
-        } ?: return false
-        val resolvedIntent = pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false
-        resolvedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(resolvedIntent)
+        } ?: return null
+        return pm.getLaunchIntentForPackage(match.activityInfo.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    private fun launchPackage(pkgOrName: String, userRequest: String? = null): Boolean {
+        val intent = resolveLaunchIntent(pkgOrName, userRequest) ?: return false
+        context.startActivity(intent)
         return true
     }
 }

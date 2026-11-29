@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
@@ -25,11 +27,13 @@ class ChatScreen extends StatefulWidget {
     this.initialPrompt,
     this.startListening = false,
     this.connectivityChecker,
+    this.backendApi,
   });
 
   final String? initialPrompt;
   final bool startListening;
   final Future<bool> Function()? connectivityChecker;
+  final SaarthiBackendApi? backendApi;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -37,7 +41,7 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _controller = TextEditingController();
-  final SaarthiBackendApi _api = SaarthiBackendApi();
+  late final SaarthiBackendApi _api = widget.backendApi ?? SaarthiBackendApi.shared;
   final List<ChatMessage> _messages = [];
   bool _sending = false;
   bool _listening = false;
@@ -46,6 +50,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(_api.prewarmSession(appLanguage.value));
     if (widget.initialPrompt != null && widget.initialPrompt!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _sendMessage(widget.initialPrompt!);
@@ -76,6 +81,19 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  Future<void> _launchPlanGuidance(GuidancePlan plan) async {
+    if (plan.appPackage != null && plan.launchTargetOnStart) {
+      if (plan.steps.isNotEmpty) {
+        final started = await _startFloatingGuidance(plan);
+        if (!started && mounted) {
+          await SaarthiBridge.launchPackage(plan.appPackage!);
+        }
+      } else {
+        await SaarthiBridge.launchPackage(plan.appPackage!);
+      }
+    }
+  }
+
   void _openOfflinePlan(String prompt) {
     final lang = appLanguage.value;
     final plan = _api.offlinePlanFor(prompt, lang);
@@ -90,6 +108,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       );
     });
+    unawaited(_launchPlanGuidance(plan));
   }
 
   @override
@@ -104,12 +123,51 @@ class _ChatScreenState extends State<ChatScreen> {
     _controller.clear();
     final lang = appLanguage.value;
 
+    final instant = _api.instantLocalPlanFor(text, lang);
+    if (instant != null) {
+      setState(() {
+        _messages.add(ChatMessage(isUser: true, text: text));
+        _messages.add(
+          ChatMessage(
+            isUser: false,
+            text: instant.replyText,
+            plan: instant.steps.isNotEmpty ? instant : null,
+          ),
+        );
+      });
+      await _launchPlanGuidance(instant);
+      return;
+    }
+
     setState(() {
       _messages.add(ChatMessage(isUser: true, text: text));
       _sending = true;
     });
 
-    final plan = await _api.sendUtterance(text, lang);
+    Timer? preparingTimer;
+    if (!_api.isInUnreachableCooldown) {
+      preparingTimer = Timer(const Duration(milliseconds: 120), () {
+        if (!mounted || !_sending) return;
+        unawaited(
+          SaarthiBridge.showPreparingGuide(
+            caption: pickLang(
+              lang,
+              en: 'Preparing your step-by-step guide…',
+              ta: 'உங்கள் வழிகாட்டியை தயார் செய்கிறேன்…',
+              hi: 'आपकी गाइड तैयार कर रहा हूँ…',
+            ),
+            language: lang,
+          ),
+        );
+      });
+    }
+
+    final GuidancePlan plan;
+    try {
+      plan = await _api.sendUtterance(text, lang);
+    } finally {
+      preparingTimer?.cancel();
+    }
     if (!mounted) return;
     setState(() {
       _sending = false;
@@ -121,16 +179,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       );
     });
-    if (plan.appPackage != null && plan.launchTargetOnStart) {
-      if (plan.steps.isNotEmpty) {
-        final started = await _startFloatingGuidance(plan);
-        if (!started && mounted) {
-          await SaarthiBridge.launchPackage(plan.appPackage!);
-        }
-      } else {
-        await SaarthiBridge.launchPackage(plan.appPackage!);
-      }
-    }
+    await _launchPlanGuidance(plan);
   }
 
   Future<bool> _startFloatingGuidance(GuidancePlan plan) async {

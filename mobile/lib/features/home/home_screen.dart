@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
 import '../../core/app_theme.dart';
+import '../../core/backend_api.dart';
 import '../../core/saarthi_bridge.dart';
 import '../conversation/chat_screen.dart';
 import '../history/history_screen.dart';
@@ -30,6 +33,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(SaarthiBackendApi.shared.prewarmSession(appLanguage.value));
     _refreshPermissions();
   }
 

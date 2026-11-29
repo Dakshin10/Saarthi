@@ -1,6 +1,8 @@
 package ai.saarthi.overlay
 
 import ai.saarthi.accessibility.EventDebouncer
+import ai.saarthi.accessibility.SaarthiAccessibilityService
+import ai.saarthi.resolve.GuidanceStepNavigator
 import ai.saarthi.screen.ScreenNormalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,5 +110,37 @@ class FastThemeAndPerceptionTest {
         assertNotNull(suppressedSnap)
         assertTrue(suppressedSnap!!.isSensitive)
         assertEquals("", suppressedSnap.signature)
+    }
+
+    @Test
+    fun computeInitialStepIndexSkipsOpenStepImmediatelyWhenLaunchingTargetApp() {
+        val multiStep = listOf(
+            GuidanceStepNavigator.StepSpec(
+                stepId = "open",
+                caption = "Tap on WhatsApp",
+                speechText = "Tap on WhatsApp",
+                labels = listOf("WhatsApp"),
+                expectedPackage = "com.whatsapp",
+            ),
+            GuidanceStepNavigator.StepSpec(
+                stepId = "menu",
+                caption = "Tap three dots",
+                speechText = "Tap three dots",
+                labels = listOf("More options"),
+            ),
+        )
+        assertEquals(
+            1,
+            SaarthiAccessibilityService.computeInitialStepIndex(multiStep, "com.whatsapp", launchTargetOnStart = true),
+        )
+        assertEquals(
+            0,
+            SaarthiAccessibilityService.computeInitialStepIndex(multiStep, "com.whatsapp", launchTargetOnStart = false),
+        )
+        // Single-step open app plan stays on index 0
+        assertEquals(
+            0,
+            SaarthiAccessibilityService.computeInitialStepIndex(multiStep.take(1), "com.whatsapp", launchTargetOnStart = true),
+        )
     }
 }
