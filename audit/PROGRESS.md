@@ -13,3 +13,10 @@
 - Tests added: exact English false-positive and true-positive cases; Tamil/Hindi payment and OTP cases; blocked Accessibility/Developer options cases; blocked directive ends rather than asks.
 - Commands run: `cd backend && ruff check .` — passed. `cd backend && pytest tests/agent/test_agent_p8.py -q` — 8 passed (one pytest cache permission warning only).
 - Leftovers: none.
+
+## R1/R2 regression follow-up — DONE-UNVERIFIED
+
+- Files changed: `backend/app/safety/policy.py`, `backend/tests/agent/test_agent_p8.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
+- Tests added: all recipe step labels are non-blocked; bare Accessibility is non-blocked while Accessibility services and Permission grants are blocked; real Tamil `font_size_v2.json` label resolves through the Unicode tokenizer.
+- Commands run: `cd backend && ruff check .` — passed. `cd backend && pytest tests/agent/test_agent_p8.py -q` — 9 passed (one pytest cache permission warning only). Android unit test remains unverified because `mobile/android/local.properties` and Flutter SDK are absent.
+- Leftovers: configure `flutter.sdk` in `mobile/android/local.properties` and run `./gradlew testDebugUnitTest` to verify the Tamil regression on the Kotlin runtime.

@@ -16,7 +16,7 @@ _HIGH_RISK_LABELS = frozenset([
 ])
 
 _BLOCKED_LABELS = frozenset([
-    "accessibility", "accessibility settings", "permission", "permission grants",
+    "accessibility services", "permission grants",
     "developer options", "device admin", "factory reset", "recovery",
     "seed phrase", "seed phrases", "recovery phrase", "recovery phrases",
 ])

@@ -41,6 +41,31 @@ class GuidanceAndOverlayTest {
     }
 
     @Test
+    fun stepResolver_matches_tamil_recipe_label_with_combining_marks() {
+        val tamilMoreOptions = "மேலும் விருப்பங்கள்" // font_size_v2.json
+        val snapshot = RedactedSnapshot(
+            snapshotId = "s1",
+            packageName = "com.whatsapp",
+            windowClass = null,
+            elements = listOf(
+                RedactedElement(
+                    "e0", "திறக்க $tamilMoreOptions இப்போது", null, null, "text",
+                    listOf(0f, 0f, 1f, 1f), "middle_center", true, true,
+                ),
+            ),
+            truncated = false,
+            imeVisible = false,
+            uiLocaleGuess = "ta",
+            signature = "sig",
+        )
+
+        val result = StepResolver.resolve(TargetSpecDto(labels = listOf(tamilMoreOptions), roles = listOf("text")), snapshot)
+
+        assertEquals(StepResolver.Status.RESOLVED, result.status)
+        assertEquals("e0", result.elementId)
+    }
+
+    @Test
     fun stepResolver_resolves_unique_target_and_flags_duplicate_labels_ambiguous() {
         val snap = RedactedSnapshot(
             snapshotId = "s1",

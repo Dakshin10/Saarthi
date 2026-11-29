@@ -44,8 +44,22 @@ def test_safety_policy_uses_whole_tokens_and_localized_terms() -> None:
         "ओटीपी",
     ]:
         assert compute_risk_tier(label, None, None) == "high"
-    for label in ["Accessibility", "Developer options"]:
+    assert compute_risk_tier("Accessibility", None, None) != "blocked"
+    for label in ["Accessibility services", "Permission grants", "Developer options"]:
         assert compute_risk_tier(label, None, None) == "blocked"
+
+
+def test_recipe_step_labels_are_never_blocked() -> None:
+    recipes_dir = Path(__file__).resolve().parents[2] / "app" / "recipes"
+    labels = [
+        label
+        for recipe_path in recipes_dir.rglob("*.json")
+        for step in json.loads(recipe_path.read_text(encoding="utf-8")).get("steps", [])
+        for label in step.get("target_spec", {}).get("labels", [])
+    ]
+
+    assert labels
+    assert all(compute_risk_tier(label, None, None) != "blocked" for label in labels)
 
 
 def _sample_snapshot(
