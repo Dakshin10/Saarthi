@@ -14,7 +14,9 @@ from app.agent.schemas import (
     SpeakDirective,
 )
 from app.agent.state import SessionState
+from app.db.database import get_session_factory
 from app.integrations.gemini import call_gemini_structured
+from app.nav.planner import plan_from_nav_kb
 from app.recipes.loader import find_recipe
 
 
@@ -33,12 +35,46 @@ def _app_to_package(app: str | None) -> str | None:
 
 async def plan_node(state: SessionState) -> dict[str, Any]:
     """
-    Generate a validated Plan using matching recipe as prior + Gemini structured output.
+    Generate a validated Plan using Navigation KB fast path, else recipe prior + Gemini.
     """
     if state.directive is not None:
         return {}
 
     app_pkg = _app_to_package(state.app)
+    snap = state.snapshot or {}
+    raw_transcript = (state.transcript or "").strip()
+    raw_goal = state.goal.replace("_", " ").strip() if state.goal else ""
+    query_candidates = [q for q in dict.fromkeys([raw_transcript, raw_goal]) if q]
+
+    kb_result = None
+    if query_candidates:
+        try:
+            async with get_session_factory()() as db:
+                for q_text in query_candidates:
+                    kb_result = await plan_from_nav_kb(
+                        db,
+                        query=q_text,
+                        app_package=app_pkg,
+                        from_signature=snap.get("screen_signature"),
+                        current_package=snap.get("package"),
+                        language=state.prefs.language,
+                        oem=state.oem,
+                    )
+                    if kb_result is not None:
+                        break
+        except Exception:
+            kb_result = None
+
+    if kb_result is not None:
+        kb_plan, kb_dest = kb_result
+        return {
+            "plan": kb_plan.model_dump(),
+            "plan_version": kb_plan.plan_version,
+            "current_step": 0,
+            "nav_destination_id": kb_dest.id,
+            "gemini_calls": state.gemini_calls,
+        }
+
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)
 
@@ -102,15 +138,31 @@ async def confirm_node(state: SessionState) -> dict[str, Any]:
     should_echo = state.prefs.echo_enabled and len(plan.steps) >= 2
 
     if should_echo:
-        # Intent echo <= 10 words
-        echo_speech = f"{state.app or 'Idha'} maathanum, sariya?"
-        echo_caption = f"{plan.goal} — right?"
+        # Intent echo <= 15 words, single active language
+        lang = state.prefs.language
+        goal_short = " ".join(plan.goal.split()[:8])
+        if lang == "en":
+            echo_speech = f"{goal_short} — right?"
+            echo_caption = f"{plan.goal} — right?"
+            chips = ["Yes", "No"]
+        elif lang == "ta":
+            echo_speech = f"{goal_short} — சரியா?"
+            echo_caption = f"{plan.goal} — சரியா?"
+            chips = ["ஆம்", "இல்லை"]
+        elif lang == "hi":
+            echo_speech = f"{goal_short} — सही है?"
+            echo_caption = f"{plan.goal} — सही है?"
+            chips = ["हाँ", "नहीं"]
+        else:
+            echo_speech = f"{state.app or 'Idha'} maathanum, sariya?"
+            echo_caption = f"{plan.goal} — right?"
+            chips = ["Aama", "Illa"]
         return {
             "phase": "confirming",
             "directive": ConfirmIntentDirective(
                 speech_text=echo_speech,
                 caption_text=echo_caption,
-                chips=["Aama", "Illa"],
+                chips=chips,
             ).model_dump(),
         }
 

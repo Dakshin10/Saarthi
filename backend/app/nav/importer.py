@@ -66,6 +66,52 @@ _RECIPE_META: dict[str, dict[str, Any]] = {
         },
         "target_control_step_id": "s6",
     },
+    "whatsapp.notifications.v1": {
+        "display_name": "WhatsApp",
+        "destination_id": "wa.settings.notifications",
+        "breadcrumb": "WhatsApp > Settings > Notifications",
+        "descriptions": {
+            "en": [
+                "turn off WhatsApp notifications",
+                "stop WhatsApp message alert sounds",
+                "change WhatsApp notification settings",
+            ],
+            "ta": [
+                "WhatsApp அறிவிப்புகளை நிறுத்து",
+                "WhatsApp நோட்டிபிகேஷன் சத்தம் நிறுத்து",
+                "செய்தி ஒலி அமைப்பு மாற்று",
+            ],
+            "hi": [
+                "WhatsApp नोटिफिकेशन बंद करें",
+                "WhatsApp संदेश आवाज़ बंद करें",
+                "अलर्ट टोन बदलें",
+            ],
+        },
+        "target_control_step_id": "n5",
+    },
+    "whatsapp.wallpaper.v1": {
+        "display_name": "WhatsApp",
+        "destination_id": "wa.settings.chats.wallpaper",
+        "breadcrumb": "WhatsApp > Settings > Chats > Wallpaper",
+        "descriptions": {
+            "en": [
+                "change wallpaper in WhatsApp",
+                "change WhatsApp chat background",
+                "set new background picture in WhatsApp",
+            ],
+            "ta": [
+                "WhatsApp வால்பேப்பர் மாற்று",
+                "WhatsApp பின்னணி படம் மாற்று",
+                "அரட்டை பின்னணி மாற்று",
+            ],
+            "hi": [
+                "WhatsApp में वॉलपेपर बदलें",
+                "WhatsApp चैट का बैकग्राउंड बदलें",
+                "चैट स्क्रीन की तस्वीर बदलें",
+            ],
+        },
+        "target_control_step_id": "w6",
+    },
     "settings.display_font_size.v1": {
         "display_name": "Settings",
         "destination_id": "settings.display.font_size",
@@ -343,7 +389,7 @@ async def upsert_nav_destination(
     db: AsyncSession,
     app_row: NavAppRow,
     dest: NavDestination,
-    embedding: list[float] | None,
+    embedding: list[float] | None = None,
 ) -> NavDestinationRow:
     res = await db.execute(
         select(NavDestinationRow).where(
@@ -416,7 +462,7 @@ async def import_all_recipes(
         app = NavApp(
             package=pkg,
             display_name=display_name,
-            version_range=str(recipe.get("version", "*")),
+            version_range="*",
             oem="generic",
             system_lang="en",
         )

@@ -87,7 +87,11 @@ def _lexical_score(query: str, lang_descs: list[str], breadcrumb: str) -> float:
             if overlap > 0:
                 jaccard = overlap / len(q_tokens | d_tokens)
                 recall = overlap / len(q_tokens)
-                best = max(best, 0.45 * jaccard + 0.50 * recall)
+                d_recall = overlap / len(d_tokens)
+                token_score = 0.35 * jaccard + 0.35 * recall + 0.30 * d_recall
+                if d_tokens <= q_tokens:
+                    token_score = max(token_score, 0.70)
+                best = max(best, token_score)
     return min(best, 1.0)
 
 
@@ -144,15 +148,6 @@ async def search_destinations(
     with cosine distance on Postgres+pgvector or in-memory cosine/lexical scoring on SQLite.
     """
     lang = normalize_search_lang(language, query)
-    q_vec: list[float] | None = None
-    rate_limited = False
-    try:
-        q_vec = await embed_text(query, task_type="RETRIEVAL_QUERY")
-    except GeminiRateLimitedError:
-        if not fallback_on_rate_limit:
-            raise
-        rate_limited = True
-        q_vec = None
 
     stmt = select(NavDestinationRow, NavAppRow).join(
         NavAppRow, NavDestinationRow.app_id == NavAppRow.id
@@ -167,13 +162,31 @@ async def search_destinations(
         stmt = stmt.where(NavDestinationRow.system_lang == system_lang)
 
     rows = list((await db.execute(stmt)).all())
-    results: list[DestinationSearchResult] = []
+    if not rows:
+        return []
+
+    candidates: list[tuple[NavDestinationRow, NavDestination, list[str]]] = []
     for dr, app_row in rows:
         dest = _row_to_destination(dr, app_row)
         lang_descs = _descriptions_for_lang(dest.descriptions, lang)
-        if not lang_descs:
-            continue
+        if lang_descs:
+            candidates.append((dr, dest, lang_descs))
 
+    if not candidates:
+        return []
+
+    q_vec: list[float] | None = None
+    rate_limited = False
+    try:
+        q_vec = await embed_text(query, task_type="RETRIEVAL_QUERY")
+    except GeminiRateLimitedError:
+        if not fallback_on_rate_limit:
+            raise
+        rate_limited = True
+        q_vec = None
+
+    results: list[DestinationSearchResult] = []
+    for dr, dest, lang_descs in candidates:
         if q_vec is not None and dr.embedding:
             vec_score = cosine_similarity(q_vec, dr.embedding)
             lex = _lexical_score(query, lang_descs, dest.breadcrumb)
@@ -183,7 +196,7 @@ async def search_destinations(
             score = _lexical_score(query, lang_descs, dest.breadcrumb)
             used_emb = False
 
-        if score > 0.0:
+        if score >= 0.1:
             results.append(
                 DestinationSearchResult(
                     destination=dest,

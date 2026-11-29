@@ -63,6 +63,7 @@ class SaarthiBackendApi {
   String? _activeBase;
   String? _deviceJwt;
   String? _sessionId;
+  AppLanguage? _sessionLang;
   int _eventSeq = 0;
 
   String? get activeBase => _activeBase;
@@ -72,7 +73,7 @@ class SaarthiBackendApi {
 
   Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
     try {
-      await _ensureSession();
+      await _ensureSession(lang);
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
         _eventSeq++;
         final resp = await http
@@ -100,11 +101,17 @@ class SaarthiBackendApi {
           final planMap = data['plan'] as Map<String, dynamic>?;
           if (planMap != null && planMap['steps'] is List) {
             final rawSteps = planMap['steps'] as List<dynamic>;
-            if (rawSteps.length >= 3) {
+            if (rawSteps.isNotEmpty) {
               final steps = rawSteps.map((s) {
                 final step = s as Map<String, dynamic>;
                 final spec = (step['target_spec'] as Map<String, dynamic>?) ?? {};
                 final expectedAfter = (step['expected_after'] as Map<String, dynamic>?) ?? {};
+                final assist = step['assist'] as Map<String, dynamic>?;
+                final key = step['instruction_key']?.toString() ?? '';
+                final isOpenApp = assist?['type'] == 'OPEN_APP' ||
+                    key == 'open_app' ||
+                    key == 'ensure_whatsapp_open' ||
+                    key.startsWith('open_');
                 final caption = (step['caption_text'] as String?) ?? 'Tap here';
                 final speech = (step['speech_text'] as String?) ?? caption;
                 return GuidanceStepItem(
@@ -121,15 +128,17 @@ class SaarthiBackendApi {
                       .map((e) => e.toString())
                       .toList(),
                   regionHint: spec['region_hint'] as String?,
-                  expectedPackage: (step['instruction_key'] == 'open_app' ||
-                          step['instruction_key'] == 'ensure_whatsapp_open')
-                      ? (expectedAfter['package'] as String? ?? 'com.whatsapp')
+                  expectedPackage: isOpenApp
+                      ? (assist?['package'] as String? ??
+                          expectedAfter['package'] as String? ??
+                          planMap['app_package'] as String?)
                       : null,
                 );
               }).toList();
+              final appPkg = planMap['app_package'] as String?;
               return GuidancePlan(
                 replyText: reply,
-                appPackage: planMap['app_package'] as String?,
+                appPackage: appPkg,
                 steps: steps,
                 completionText: pickLang(
                   lang,
@@ -137,7 +146,9 @@ class SaarthiBackendApi {
                   ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
                   hi: 'हो गया! कार्य पूरा हुआ।',
                 ),
-                launchTargetOnStart: false,
+                launchTargetOnStart: appPkg != null &&
+                    steps.isNotEmpty &&
+                    steps.first.expectedPackage == null,
               );
             }
           }
@@ -149,15 +160,49 @@ class SaarthiBackendApi {
     return _fallbackPlan(message, lang);
   }
 
-  Future<void> _ensureSession() async {
-    if (_sessionId != null && _deviceJwt != null) return;
+  Future<void> _ensureSession(AppLanguage lang) async {
+    if (_sessionId != null && _deviceJwt != null) {
+      if (_sessionLang != lang && _activeBase != null) {
+        try {
+          final script = switch (lang) {
+            AppLanguage.en => 'english',
+            AppLanguage.ta => 'tamil',
+            AppLanguage.hi => 'latin',
+          };
+          await http
+              .put(
+                Uri.parse('$_activeBase/v1/preferences'),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer $_deviceJwt',
+                },
+                body: jsonEncode({
+                  'language': lang.code,
+                  'caption_script': script,
+                  'speech_rate': 0.85,
+                  'guidance_mode': 'step_by_step',
+                  'echo_enabled': true,
+                  'visual_fallback': false,
+                  'share_contact_names': false,
+                }),
+              )
+              .timeout(const Duration(seconds: 2));
+          _sessionLang = lang;
+        } catch (_) {}
+      }
+      return;
+    }
     for (final base in _baseCandidates) {
       try {
         final reg = await http
             .post(
               Uri.parse('$base/v1/devices/register'),
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'app_version': '0.1.0', 'platform': 'android'}),
+              body: jsonEncode({
+                'app_version': '0.1.0',
+                'platform': 'android',
+                'locale': lang.code,
+              }),
             )
             .timeout(const Duration(seconds: 2));
         if (reg.statusCode == 201) {
@@ -170,11 +215,15 @@ class SaarthiBackendApi {
                   'Content-Type': 'application/json',
                   'Authorization': 'Bearer $_deviceJwt',
                 },
-                body: jsonEncode({'entry_point': 'chat_msg'}),
+                body: jsonEncode({
+                  'entry_point': 'chat_msg',
+                  'ui_locale': lang.code,
+                }),
               )
               .timeout(const Duration(seconds: 2));
           if (sess.statusCode == 201) {
             _sessionId = (jsonDecode(sess.body) as Map<String, dynamic>)['session_id'] as String?;
+            _sessionLang = lang;
           }
           return;
         }
@@ -184,7 +233,151 @@ class SaarthiBackendApi {
 
   GuidancePlan _fallbackPlan(String message, AppLanguage lang) {
     final lower = message.toLowerCase();
-    if (lower.contains('whatsapp') || lower.contains('font') || lower.contains('text')) {
+    if (lower.contains('notification') ||
+        lower.contains('mute') ||
+        lower.contains('notify') ||
+        message.contains('अधिसूचना') ||
+        message.contains('नोटिफिकेशन') ||
+        message.contains('அறிவிப்பு')) {
+      final n1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐத் தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
+      final n2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
+      final n3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');
+      final n4 = pickLang(lang, en: 'Tap on Notifications', ta: 'Notifications-ஐத் தட்டவும்', hi: 'Notifications पर दबाएँ');
+      final n5 = pickLang(lang, en: 'Tap Conversation tones to toggle sounds', ta: 'Conversation tones-ஐத் தட்டி ஒலியை மாற்றவும்', hi: 'आवाज़ बदलने के लिए Conversation tones दबाएँ');
+      return GuidancePlan(
+        replyText: pickLang(
+          lang,
+          en: "Sure! I'll guide you to manage WhatsApp notifications.",
+          ta: 'சரி! WhatsApp அறிவிப்புகளை மாற்ற உதவுகிறேன்.',
+          hi: 'ज़रूर! WhatsApp नोटिफिकेशन बदलने में मदद करूँगा।',
+        ),
+        appPackage: 'com.whatsapp',
+        launchTargetOnStart: false,
+        completionText: pickLang(
+          lang,
+          en: 'Done! Notification settings opened',
+          ta: 'முடிந்தது! அறிவிப்பு அமைப்பு தயார்',
+          hi: 'हो गया! नोटिफिकेशन सेटिंग खुल गई',
+        ),
+        steps: [
+          GuidanceStepItem(
+            caption: n1,
+            speechText: n1,
+            labels: const ['WhatsApp'],
+            roles: const ['text', 'button', 'image_button', 'other'],
+            expectedPackage: 'com.whatsapp',
+          ),
+          GuidanceStepItem(
+            caption: n2,
+            speechText: n2,
+            labels: const ['More options', 'Menu', 'More', 'Overflow', 'மேலும் விருப்பங்கள்', 'अधिक विकल्प'],
+            viewIdHints: const ['menuitem_overflow', 'overflow', 'more_options', 'menu'],
+            roles: const ['image_button', 'button', 'image'],
+            regionHint: 'top_right',
+          ),
+          GuidanceStepItem(
+            caption: n3,
+            speechText: n3,
+            labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
+            viewIdHints: const ['settings', 'title'],
+            roles: const ['text', 'button', 'other'],
+          ),
+          GuidanceStepItem(
+            caption: n4,
+            speechText: n4,
+            labels: const ['Notifications', 'அறிவிப்புகள்', 'नोटिफिकेशन'],
+            viewIdHints: const ['notifications', 'title'],
+            roles: const ['text', 'link_or_row', 'other'],
+          ),
+          GuidanceStepItem(
+            caption: n5,
+            speechText: n5,
+            labels: const ['Conversation tones', 'Notification tone', 'Mute notifications'],
+            viewIdHints: const ['conversation_sound_switch', 'switchWidget', 'title'],
+            roles: const ['switch', 'text', 'other'],
+          ),
+        ],
+      );
+    }
+    if (lower.contains('wallpaper') ||
+        lower.contains('background') ||
+        lower.contains('theme') ||
+        message.contains('वॉलपेपर') ||
+        message.contains('வால்பேப்பர்')) {
+      final w1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐத் தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
+      final w2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
+      final w3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');
+      final w4 = pickLang(lang, en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
+      final w5 = pickLang(lang, en: 'Tap on Wallpaper', ta: 'Wallpaper-ஐத் தட்டவும்', hi: 'Wallpaper पर दबाएँ');
+      final w6 = pickLang(lang, en: 'Choose Bright, Dark, or Solid Colors', ta: 'Bright, Dark அல்லது Solid Colors தேர்ந்தெடுக்கவும்', hi: 'Bright, Dark या Solid Colors चुनें');
+      return GuidancePlan(
+        replyText: pickLang(
+          lang,
+          en: "Sure! I'll help you change your WhatsApp chat wallpaper.",
+          ta: 'சரி! WhatsApp வால்பேப்பரை மாற்ற உதவுகிறேன்.',
+          hi: 'ज़रूर! WhatsApp वॉलपेपर बदलने में मदद करूँगा।',
+        ),
+        appPackage: 'com.whatsapp',
+        launchTargetOnStart: false,
+        completionText: pickLang(
+          lang,
+          en: 'Done! Choose your preferred wallpaper',
+          ta: 'முடிந்தது! உங்கள் வால்பேப்பரைத் தேர்ந்தெடுக்கவும்',
+          hi: 'हो गया! अपना पसंदीदा वॉलपेपर चुनें',
+        ),
+        steps: [
+          GuidanceStepItem(
+            caption: w1,
+            speechText: w1,
+            labels: const ['WhatsApp'],
+            roles: const ['text', 'button', 'image_button', 'other'],
+            expectedPackage: 'com.whatsapp',
+          ),
+          GuidanceStepItem(
+            caption: w2,
+            speechText: w2,
+            labels: const ['More options', 'Menu', 'More', 'Overflow', 'மேலும் விருப்பங்கள்', 'अधिक विकल्प'],
+            viewIdHints: const ['menuitem_overflow', 'overflow', 'more_options', 'menu'],
+            roles: const ['image_button', 'button', 'image'],
+            regionHint: 'top_right',
+          ),
+          GuidanceStepItem(
+            caption: w3,
+            speechText: w3,
+            labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
+            viewIdHints: const ['settings', 'title'],
+            roles: const ['text', 'button', 'other'],
+          ),
+          GuidanceStepItem(
+            caption: w4,
+            speechText: w4,
+            labels: const ['Chats', 'அரட்டைகள்', 'चैट'],
+            viewIdHints: const ['chats_settings', 'title'],
+            roles: const ['text', 'other'],
+          ),
+          GuidanceStepItem(
+            caption: w5,
+            speechText: w5,
+            labels: const ['Wallpaper', 'வால்பேப்பர்', 'वॉलपेपर'],
+            viewIdHints: const ['wallpaper', 'pref_wallpaper', 'title'],
+            roles: const ['text', 'other'],
+          ),
+          GuidanceStepItem(
+            caption: w6,
+            speechText: w6,
+            labels: const ['Bright', 'Dark', 'Solid Colors', 'Change', 'My Photos'],
+            viewIdHints: const ['change_wallpaper', 'title'],
+            roles: const ['button', 'text', 'link_or_row'],
+          ),
+        ],
+      );
+    }
+    final wantsSettings = (lower.contains('phone') ||
+            lower.contains('display') ||
+            lower.contains('settings')) &&
+        !lower.contains('whatsapp');
+    if (!wantsSettings &&
+        (lower.contains('whatsapp') || lower.contains('font') || lower.contains('text'))) {
       final s1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐ தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
       final s2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
       final s3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');

@@ -38,3 +38,6 @@ class SessionState(BaseModel):
     directive: dict[str, Any] | None = None
     turns: list[dict[str, str]] = Field(default_factory=list)
     recipe_stale: bool = False
+    oem: str | None = None
+    device_model: str | None = None
+    nav_destination_id: str | None = None

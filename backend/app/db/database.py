@@ -50,9 +50,12 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
-async def init_db() -> None:
+async def init_db(*, drop_first: bool = False) -> None:
+    """Create all tables. Pass drop_first=True in tests to wipe state between runs."""
     engine = get_engine()
     async with engine.begin() as conn:
+        if drop_first:
+            await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
 
 

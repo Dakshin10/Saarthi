@@ -237,11 +237,14 @@ async def ingest_crawl_records(
                     "status": NavEdgeStatus.active,
                 }
             )
+            # Only call increment_verified on subsequent ingestions (edge already exists).
+            # First insert sets verified_count = 1 without counting as a "re-verification".
+            is_re_ingestion = existing is not None
             row = await upsert_nav_edge(
-                db, app_row, crawled_edge, el_row.id, increment_verified=True
+                db, app_row, crawled_edge, el_row.id, increment_verified=is_re_ingestion
             )
             summary.edges += 1
-            if prior_count > 0 and row.verified_count > prior_count:
+            if is_re_ingestion and row.verified_count > prior_count:
                 summary.verified_increments += 1
 
     await db.commit()

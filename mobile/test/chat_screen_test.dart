@@ -58,4 +58,45 @@ void main() {
     expect(steps.isNotEmpty, isTrue);
     expect((steps.first as Map)['speechText'], isNotEmpty);
   });
+
+  testWidgets('Offline notifications plan renders 5 steps in English', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+
+    await tester.enterText(find.byType(TextField), 'Turn off WhatsApp notifications');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Start Guidance'), findsOneWidget);
+    await tester.tap(find.text('Start Guidance'));
+    await tester.pumpAndSettle();
+
+    expect(capturedCall?.method, 'startGuidance');
+    final args = capturedCall?.arguments as Map<dynamic, dynamic>;
+    expect(args['language'], 'en');
+    final steps = args['steps'] as List<dynamic>;
+    expect(steps.length, 5);
+    expect((steps.last as Map)['labels'], contains('Conversation tones'));
+  });
+
+  testWidgets('Offline wallpaper plan renders 6 steps in Tamil', (tester) async {
+    appLanguage.value = AppLanguage.ta;
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+
+    await tester.enterText(find.byType(TextField), 'WhatsApp வால்பேப்பர் மாற்று');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    final startBtn = find.text('வழிகாட்டுதலைத் தொடங்கு');
+    await tester.ensureVisible(startBtn);
+    await tester.tap(startBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedCall?.method, 'startGuidance');
+    final args = capturedCall?.arguments as Map<dynamic, dynamic>;
+    expect(args['language'], 'ta');
+    final steps = args['steps'] as List<dynamic>;
+    expect(steps.length, 6);
+    expect((steps[4] as Map)['labels'], contains('Wallpaper'));
+  });
 }

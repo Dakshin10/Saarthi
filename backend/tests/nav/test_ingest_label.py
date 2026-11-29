@@ -88,7 +88,7 @@ def _sample_trace() -> list[dict[str, object]]:
 
 @pytest.mark.asyncio
 async def test_ingest_crawl_dedupes_screens_and_increments_verified_count() -> None:
-    await init_db()
+    # clean_db autouse fixture (conftest.py) already wiped the DB for this test
     records = _sample_trace()
 
     async with get_session_factory()() as db:

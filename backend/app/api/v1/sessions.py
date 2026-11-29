@@ -36,9 +36,10 @@ from app.core.errors import session_not_found, stale_event
 from app.core.logging import get_logger
 from app.core.ratelimit import record_voice_usage
 from app.db.database import get_db
-from app.db.models import LangGraphCheckpoint, Preference, StepEvent, TaskRun
+from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
 from app.db.models import Session as DbSession
 from app.integrations.gemini import GeminiRateLimitedError
+from app.nav.planner import infer_oem_from_device_model
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = get_logger(__name__)
@@ -48,7 +49,36 @@ _GRAPH = create_graph()
 
 class CreateSessionRequest(BaseModel):
     entry_point: str = "home_mic"
-    ui_locale: str = "en-IN"
+    ui_locale: str | None = None
+
+
+def _locale_to_language(locale: str | None) -> str | None:
+    if not locale:
+        return None
+    low = locale.strip().lower()
+    if low in ("ta_mixed", "tanglish"):
+        return "ta_mixed"
+    if low.startswith("ta"):
+        return "ta"
+    if low.startswith("hi"):
+        return "hi"
+    if low.startswith("en"):
+        return "en"
+    return None
+
+
+def _prefs_from_row(pref_row: Preference | None) -> Preferences:
+    if pref_row is None:
+        return Preferences()
+    return Preferences(
+        language=pref_row.language,  # type: ignore[arg-type]
+        caption_script=pref_row.caption_script,  # type: ignore[arg-type]
+        speech_rate=pref_row.speech_rate,
+        guidance_mode=pref_row.guidance_mode,  # type: ignore[arg-type]
+        echo_enabled=pref_row.echo_enabled,
+        visual_fallback=pref_row.visual_fallback,
+        share_contact_names=pref_row.share_contact_names,
+    )
 
 
 class CreateSessionResponse(BaseModel):
@@ -145,6 +175,7 @@ async def _run_agent(
     install_id: str,
     event: Event,
     cp_row: LangGraphCheckpoint | None,
+    db: AsyncSession,
 ) -> EventResponse:
     """Invoke the LangGraph agent and update the session checkpoint."""
     if _GRAPH is None:
@@ -156,6 +187,21 @@ async def _run_agent(
         if raw_cp and raw_cp != "{}"
         else SessionState(session_id=session_id, install_id=install_id)
     )
+    inst_res = await db.execute(
+        select(Install).where(Install.install_id == install_id)
+    )
+    inst_row = inst_res.scalar_one_or_none()
+    if inst_row is not None:
+        state.device_model = inst_row.device_model
+        state.oem = infer_oem_from_device_model(inst_row.device_model)
+
+    pref_res = await db.execute(
+        select(Preference).where(Preference.install_id == install_id)
+    )
+    pref_row = pref_res.scalar_one_or_none()
+    if pref_row is not None:
+        state.prefs = _prefs_from_row(pref_row)
+
     state.event_type = event.type
     state.directive = None
     if event.utterance:
@@ -219,19 +265,24 @@ async def create_session(
         select(Preference).where(Preference.install_id == install_id)
     )
     pref_row = pref_res.scalar_one_or_none()
-    prefs = (
-        Preferences(
-            language=pref_row.language,  # type: ignore[arg-type]
-            caption_script=pref_row.caption_script,  # type: ignore[arg-type]
-            speech_rate=pref_row.speech_rate,
-            guidance_mode=pref_row.guidance_mode,  # type: ignore[arg-type]
-            echo_enabled=pref_row.echo_enabled,
-            visual_fallback=pref_row.visual_fallback,
-            share_contact_names=pref_row.share_contact_names,
+    mapped_lang = _locale_to_language(body.ui_locale if body else None)
+    if mapped_lang is not None:
+        caption_script = (
+            "english"
+            if mapped_lang == "en"
+            else ("tamil" if mapped_lang in ("ta", "ta_mixed") else "latin")
         )
-        if pref_row
-        else Preferences()
-    )
+        if pref_row is None:
+            pref_row = Preference(
+                install_id=install_id,
+                language=mapped_lang,
+                caption_script=caption_script,
+            )
+            db.add(pref_row)
+        else:
+            pref_row.language = mapped_lang
+            pref_row.caption_script = caption_script
+    prefs = _prefs_from_row(pref_row)
 
     await db.commit()
     log.info("session_created", session_id=session_id, install_id=install_id)
@@ -299,7 +350,7 @@ async def handle_event(
             )
         )
         cp_row = cp_res.scalar_one_or_none()
-        response = await _run_agent(session_id, install_id, body, cp_row)
+        response = await _run_agent(session_id, install_id, body, cp_row, db)
 
     db_sess.last_event_seq = body.event_seq
     db_sess.last_response_json = response.model_dump_json()

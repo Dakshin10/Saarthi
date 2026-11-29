@@ -197,7 +197,7 @@ def test_dijkstra_penalizes_unverified_or_failing_edges_and_skips_stale() -> Non
 
 @pytest.mark.asyncio
 async def test_semantic_search_uses_embeddings_filters_language_and_handles_429() -> None:
-    await init_db()
+    # clean_db autouse fixture (conftest.py) already wiped the DB for this test
     async with get_session_factory()() as db:
         await import_all_recipes(db, compute_embeddings=False)
         # Attach distinct synthetic embeddings to verify vector ranking directly
