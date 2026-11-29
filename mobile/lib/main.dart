@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_language.dart';
 import 'core/app_theme.dart';
+import 'core/backend_api.dart';
 import 'core/saarthi_bridge.dart';
 import 'features/conversation/chat_screen.dart';
 import 'features/home/home_screen.dart';
@@ -26,10 +27,28 @@ class _SaarthiAppState extends State<SaarthiApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SaarthiBridge.setDefaultVoiceTranscriptHandler((text, _, provider) async {
+      final lang = appLanguage.value;
+      final api = SaarthiBackendApi.shared;
+      final plan = await api.sendUtterance(text, lang, sttProvider: provider);
+      if (plan.steps.isEmpty) return;
+      await SaarthiBridge.startGuidance(
+        steps: plan.steps.map((s) => s.toMap()).toList(),
+        language: lang,
+        completionText: plan.completionText,
+        packageName: plan.appPackage,
+        launchTargetOnStart: plan.launchTargetOnStart,
+        backendUrl: api.activeBase,
+        sessionId: api.sessionId,
+        deviceJwt: api.deviceJwt,
+        eventSeq: api.eventSeq,
+      );
+    });
   }
 
   @override
   void dispose() {
+    SaarthiBridge.setDefaultVoiceTranscriptHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -38,7 +57,11 @@ class _SaarthiAppState extends State<SaarthiApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Show floating bubble when leaving Saarthi if permissions are granted.
     if (state == AppLifecycleState.paused) {
-      SaarthiBridge.showFloatingBubble();
+      SaarthiBridge.showFloatingBubble(
+        language: appLanguage.value,
+        backendUrl: SaarthiBackendApi.shared.activeBase,
+        deviceJwt: SaarthiBackendApi.shared.deviceJwt,
+      );
     }
   }
 

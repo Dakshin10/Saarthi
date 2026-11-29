@@ -360,6 +360,9 @@ class GuidanceAndOverlayTest {
                 GuidedStrings.circleNeedsVision(lang),
                 GuidedStrings.circleNothingFound(lang),
                 GuidedStrings.circleAsk(lang),
+                GuidedStrings.circleBlocked(lang),
+                GuidedStrings.wisprUnavailable(lang),
+                GuidedStrings.androidSpeechUnavailable(lang),
             )
             for (s in strings) {
                 assertTrue(s.isNotBlank())

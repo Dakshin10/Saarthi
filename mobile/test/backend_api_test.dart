@@ -33,5 +33,9 @@ void main() {
     final dispPlan = OfflineRecipes.match('make phone text size bigger', AppLanguage.ta);
     expect(dispPlan.appPackage, equals('com.android.settings'));
     expect(dispPlan.steps, isNotEmpty);
+
+    final unmatched = OfflineRecipes.match('Turn on Wi-Fi', AppLanguage.en);
+    expect(unmatched.appPackage, isNull);
+    expect(unmatched.steps, isEmpty);
   });
 }

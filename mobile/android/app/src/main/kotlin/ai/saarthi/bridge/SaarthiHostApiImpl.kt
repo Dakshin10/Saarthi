@@ -33,12 +33,18 @@ class SaarthiHostApiImpl(
                 channel.invokeMethod("onVoiceState", mapOf("state" to state))
             }
 
-            override fun onVoiceTranscript(text: String, language: String?) {
-                channel.invokeMethod("onVoiceTranscript", mapOf("text" to text, "language" to language))
+            override fun onVoiceTranscript(text: String, language: String?, provider: String) {
+                channel.invokeMethod(
+                    "onVoiceTranscript",
+                    mapOf("text" to text, "language" to language, "provider" to provider),
+                )
             }
 
-            override fun onVoiceError(code: String) {
-                channel.invokeMethod("onVoiceError", mapOf("code" to code))
+            override fun onVoiceError(code: String, provider: String) {
+                channel.invokeMethod(
+                    "onVoiceError",
+                    mapOf("code" to code, "provider" to provider),
+                )
             }
         }
         channel.setMethodCallHandler { call, result ->
@@ -86,8 +92,16 @@ class SaarthiHostApiImpl(
                     result.success(true)
                 }
                 "showFloatingBubble" -> {
+                    val language = call.argument<String>("language")
+                    val backendUrl = call.argument<String>("backendUrl")
+                    val deviceJwt = call.argument<String>("deviceJwt")
                     if (SaarthiAccessibilityService.instance != null || Settings.canDrawOverlays(context)) {
-                        FloatingOverlayService.startBubble(context)
+                        FloatingOverlayService.startBubble(
+                            context = context,
+                            language = language,
+                            backendUrl = backendUrl,
+                            deviceJwt = deviceJwt,
+                        )
                         result.success(true)
                     } else {
                         result.success(false)
@@ -108,6 +122,14 @@ class SaarthiHostApiImpl(
                         backendUrl = backendUrl,
                         deviceJwt = deviceJwt,
                         wsUrl = wsUrl,
+                    )
+                    result.success(true)
+                }
+                "startAndroidFallbackVoice" -> {
+                    val language = call.argument<String>("language") ?: "en"
+                    FloatingOverlayService.startAndroidFallbackVoice(
+                        context = context,
+                        language = language,
                     )
                     result.success(true)
                 }

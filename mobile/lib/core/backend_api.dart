@@ -78,6 +78,8 @@ class SaarthiBackendApi {
 
   static List<String> get _baseCandidates => baseCandidatesFor();
 
+  static final SaarthiBackendApi shared = SaarthiBackendApi();
+
   String? _activeBase;
   String? _deviceJwt;
   String? _sessionId;
@@ -88,11 +90,25 @@ class SaarthiBackendApi {
   String? get sessionId => _sessionId;
   int get eventSeq => _eventSeq;
 
-  Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
+  /// Ensures device registration and an active backend session before starting Wispr voice capture.
+  Future<bool> ensureReady() async {
+    await _ensureSession();
+    return _activeBase != null && _deviceJwt != null;
+  }
+
+  Future<GuidancePlan> sendUtterance(
+    String message,
+    AppLanguage lang, {
+    String? sttProvider,
+  }) async {
     try {
       await _ensureSession();
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
         _eventSeq++;
+        final utterancePayload = <String, dynamic>{'text': message};
+        if (sttProvider != null && sttProvider.isNotEmpty) {
+          utterancePayload['stt_provider'] = sttProvider;
+        }
         final resp = await http
             .post(
               Uri.parse('$_activeBase/v1/sessions/$_sessionId/events'),
@@ -103,7 +119,7 @@ class SaarthiBackendApi {
               body: jsonEncode({
                 'event_seq': _eventSeq,
                 'type': 'UTTERANCE',
-                'utterance': {'text': message},
+                'utterance': utterancePayload,
               }),
             )
             .timeout(const Duration(seconds: 5));

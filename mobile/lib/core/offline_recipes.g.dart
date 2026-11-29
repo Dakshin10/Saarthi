@@ -231,7 +231,21 @@ class OfflineRecipes {
         best = recipe;
       }
     }
-    final chosen = best ?? all.first;
+    if (best == null) {
+      return GuidancePlan(
+        replyText: pickLang(
+          lang,
+          en: "I'm offline and don't have a saved guide for that yet. Try WhatsApp font size or Phone text size, or connect to the server.",
+          ta: 'இணையம் இல்லாததால் இதற்கான வழிகாட்டி இல்லை. WhatsApp அல்லது போன் எழுத்து அளவை முயற்சிக்கவும்.',
+          hi: 'ऑफ़लाइन होने के कारण इसका गाइड उपलब्ध नहीं है। WhatsApp या फ़ोन टेक्स्ट साइज़ आज़माएँ, या सर्वर से जुड़ें।',
+        ),
+        appPackage: null,
+        steps: const [],
+        completionText: '',
+        launchTargetOnStart: false,
+      );
+    }
+    final chosen = best;
     final rawSteps = (chosen['steps'] as List<dynamic>).cast<Map<String, dynamic>>();
     final steps = rawSteps
         .map(

@@ -70,8 +70,9 @@ class BackendClient(
         transcript: String? = null,
         snapshot: RedactedSnapshot? = null, // G3: RedactedSnapshot only
         stepId: String? = null,
+        sttProvider: String? = null,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val payload = buildEventPayload(eventSeq, eventType, transcript, snapshot, stepId)
+        val payload = buildEventPayload(eventSeq, eventType, transcript, snapshot, stepId, sttProvider)
         val req = authBuilder("$baseUrl/v1/sessions/$sessionId/events")
             .post(payload.toString().toRequestBody(jsonMedia))
             .build()
@@ -86,6 +87,7 @@ class BackendClient(
         transcript: String? = null,
         snapshot: RedactedSnapshot? = null,
         stepId: String? = null,
+        sttProvider: String? = null,
     ): JSONObject = JSONObject().apply {
         put("event_seq", eventSeq)
         if (snapshot != null && snapshot.isSensitive) {
@@ -102,7 +104,13 @@ class BackendClient(
         } else {
             put("type", eventType)
             if (transcript != null) {
-                put("utterance", JSONObject().put("text", transcript))
+                put(
+                    "utterance",
+                    JSONObject().apply {
+                        put("text", transcript)
+                        if (!sttProvider.isNullOrBlank()) put("stt_provider", sttProvider)
+                    },
+                )
             }
             if (snapshot != null) {
                 put("screen", snapshotToJson(snapshot))

@@ -163,6 +163,24 @@ object GuidedStrings {
         "hi" -> "माइक दबाकर इसके बारे में पूछें।"
         else -> "Tap the mic to ask about this."
     }
+
+    fun circleBlocked(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "பாதுகாப்பான திரை — இங்கே பகுப்பாய்வு தடைசெய்யப்பட்டுள்ளது."
+        "hi" -> "संवेदनशील स्क्रीन — यहाँ विश्लेषण बंद है।"
+        else -> "Sensitive screen — circled analysis is blocked here."
+    }
+
+    fun wisprUnavailable(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "Wispr கிடைக்கவில்லை — மீண்டும் முயலவும், Android குரலை முயற்சிக்கவும் அல்லது தட்டச்சு செய்யவும்."
+        "hi" -> "Wispr उपलब्ध नहीं है — फिर कोशिश करें, Android वॉइस चुनें या लिखें।"
+        else -> "Wispr is unavailable — retry Wispr, try Android voice input, or type."
+    }
+
+    fun androidSpeechUnavailable(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "Android குரல் உள்ளீடு வேலை செய்யவில்லை — மீண்டும் முயலவும் அல்லது தட்டச்சு செய்யவும்."
+        "hi" -> "Android वॉइस काम नहीं कर रहा — फिर कोशिश करें या नीचे लिखें।"
+        else -> "Android voice input couldn't finish — please retry or type below."
+    }
 }
 
 /**

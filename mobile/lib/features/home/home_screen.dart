@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
 import '../../core/app_theme.dart';
+import '../../core/backend_api.dart';
 import '../../core/saarthi_bridge.dart';
 import '../conversation/chat_screen.dart';
 import '../history/history_screen.dart';
@@ -44,7 +45,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _refreshPermissions();
     } else if (state == AppLifecycleState.paused) {
-      SaarthiBridge.showFloatingBubble();
+      SaarthiBridge.showFloatingBubble(
+        language: appLanguage.value,
+        backendUrl: SaarthiBackendApi.shared.activeBase,
+        deviceJwt: SaarthiBackendApi.shared.deviceJwt,
+      );
     }
   }
 

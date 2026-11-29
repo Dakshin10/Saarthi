@@ -1,5 +1,6 @@
 package ai.saarthi.circle
 
+import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.screen.PerceptionStrategy
 import ai.saarthi.screen.RedactedElement
 import ai.saarthi.screen.RedactedSnapshot
@@ -125,7 +126,7 @@ class CircleSession {
                 decision = decision,
                 matchedElement = null,
                 assessment = null,
-                blockedMessage = "Sensitive screen — circled analysis is blocked here.",
+                blockedMessage = GuidedStrings.circleBlocked(language),
             ).also { lastResult = it }
         }
 

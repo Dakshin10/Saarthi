@@ -8,164 +8,206 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.util.Base64
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.TimeUnit
+import android.util.Log
 
 /**
- * FallbackRecognizer (P5, 02 §8, H6) — L2 Wispr REST & L3 Android SpeechRecognizer
- * fallback chain with 5-minute circuit breaker.
- * After 2 consecutive Wispr failures, routes to Android SpeechRecognizer for 5 minutes.
+ * FallbackRecognizer — manages Wispr Flow retry cooldown and explicit user-initiated
+ * Android native SpeechRecognizer fallback.
+ *
+ * Rules:
+ * - Wispr Flow is ALWAYS the primary/default STT provider.
+ * - Android SpeechRecognizer is NEVER triggered silently or automatically on Wispr failure;
+ *   it runs ONLY when the user explicitly selects "Try Android voice input".
+ * - Zero raw audio or transcript text is ever logged.
  */
 class FallbackRecognizer(
-    private val circuitBreakMs: Long = 5 * 60 * 1000L,
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build(),
+    private val circuitBreakMs: Long = 60_000L,
+    private val maxConsecutiveFailures: Int = 2,
+    private val speechAdapter: AndroidSpeechAdapter = PlatformAndroidSpeechAdapter(),
 ) {
-    enum class Tier { L1_WISPR_WS, L2_WISPR_REST, L3_ANDROID_STT, L4_TYPED_INPUT }
+    enum class Tier { WISPR_WS, WISPR_RETRY, TYPED_INPUT }
+
+    interface AndroidSpeechAdapter {
+        fun isAvailable(context: Context): Boolean
+        fun start(
+            context: Context,
+            languageTag: String,
+            onResult: (String) -> Unit,
+            onError: (String) -> Unit,
+        )
+        fun cancel()
+    }
 
     private var consecutiveErrors = 0
     private var openUntilMs = 0L
 
+    @Synchronized
     fun currentTier(nowMs: Long = System.currentTimeMillis(), networkAvailable: Boolean = true): Tier {
-        if (!networkAvailable) return Tier.L4_TYPED_INPUT
-        if (nowMs < openUntilMs) return Tier.L3_ANDROID_STT
-        return Tier.L1_WISPR_WS
+        if (!networkAvailable) return Tier.TYPED_INPUT
+        if (nowMs < openUntilMs) return Tier.TYPED_INPUT
+        return Tier.WISPR_WS
     }
 
+    @Synchronized
     fun recordWisprFailure(nowMs: Long = System.currentTimeMillis()): Tier {
         consecutiveErrors++
-        if (consecutiveErrors >= 2) {
+        if (consecutiveErrors >= maxConsecutiveFailures) {
             openUntilMs = nowMs + circuitBreakMs
-            return Tier.L3_ANDROID_STT
+            return Tier.TYPED_INPUT
         }
-        return Tier.L2_WISPR_REST
+        return Tier.WISPR_RETRY
     }
 
+    @Synchronized
     fun recordWisprSuccess() {
         consecutiveErrors = 0
         openUntilMs = 0L
     }
 
-    /** L2 Wispr REST fallback: encodes 16 kHz mono PCM16 as WAV and posts to Wispr REST API. */
-    fun recognizeViaWisprRest(
-        restUrl: String,
-        token: String,
-        pcm16: ShortArray,
-        sampleRate: Int = 16_000,
-        language: String = "en-IN",
-    ): String? {
-        if (token.isBlank() || pcm16.isEmpty()) return null
-        val wavBytes = encodePcm16AsWav(pcm16, sampleRate)
-        val b64 = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
-        val payload = JSONObject().apply {
-            put("audio", b64)
-            put("languages", JSONArray(listOf(language)))
-        }
-        val req = Request.Builder()
-            .url(restUrl)
-            .addHeader("Authorization", "Bearer $token")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        return runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    recordWisprFailure()
-                    return@use null
-                }
-                val text = JSONObject(resp.body?.string() ?: "{}").optString("text", "").trim()
-                if (text.isNotEmpty()) {
-                    recordWisprSuccess()
-                    text
-                } else {
-                    null
-                }
-            }
-        }.onFailure { recordWisprFailure() }.getOrNull()
+    @Synchronized
+    fun resetForManualRetry() {
+        consecutiveErrors = 0
+        openUntilMs = 0L
     }
 
-    /** L3 Android SpeechRecognizer fallback (must run on main looper). */
+    @Synchronized
+    fun consecutiveFailures(): Int = consecutiveErrors
+
+    fun isAndroidSpeechAvailable(context: Context): Boolean =
+        runCatching { speechAdapter.isAvailable(context) }.getOrDefault(false)
+
+    /**
+     * Explicit user-initiated fallback to Android's native SpeechRecognizer.
+     * Never called automatically when Wispr Flow fails.
+     */
     fun startAndroidSpeechFallback(
         context: Context,
         languageTag: String = "en-IN",
         onResult: (String) -> Unit,
-        onError: (Int) -> Unit,
+        onError: (String) -> Unit,
     ) {
-        Handler(Looper.getMainLooper()).post {
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                onError(SpeechRecognizer.ERROR_CLIENT)
-                return@post
-            }
-            val sr = SpeechRecognizer.createSpeechRecognizer(context)
-            sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-                override fun onError(error: Int) {
-                    sr.destroy()
-                    onError(error)
+        if (!isAndroidSpeechAvailable(context)) {
+            onError("ANDROID_SPEECH_UNAVAILABLE")
+            return
+        }
+        speechAdapter.start(
+            context = context,
+            languageTag = languageTag,
+            onResult = onResult,
+            onError = onError,
+        )
+    }
+
+    fun cancelAndroidSpeech() {
+        runCatching { speechAdapter.cancel() }
+    }
+
+    private class PlatformAndroidSpeechAdapter : AndroidSpeechAdapter {
+        private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile
+        private var activeRecognizer: SpeechRecognizer? = null
+
+        override fun isAvailable(context: Context): Boolean =
+            SpeechRecognizer.isRecognitionAvailable(context)
+
+        override fun start(
+            context: Context,
+            languageTag: String,
+            onResult: (String) -> Unit,
+            onError: (String) -> Unit,
+        ) {
+            mainHandler.post {
+                cleanupNow()
+                if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                    onError("ANDROID_SPEECH_UNAVAILABLE")
+                    return@post
                 }
-                override fun onResults(results: Bundle?) {
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val best = matches?.firstOrNull()?.trim().orEmpty()
-                    sr.destroy()
-                    if (best.isNotEmpty()) onResult(best) else onError(SpeechRecognizer.ERROR_NO_MATCH)
+                val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+                if (sr == null) {
+                    onError("ANDROID_SPEECH_UNAVAILABLE")
+                    return@post
                 }
-            })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                activeRecognizer = sr
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                    override fun onError(error: Int) {
+                        val code = mapSpeechError(error)
+                        runCatching { Log.w(TAG, "android_speech_error code=$code raw=$error") }
+                        cleanupNow()
+                        onError(code)
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val best = matches?.firstOrNull()?.trim().orEmpty()
+                        cleanupNow()
+                        if (best.isNotEmpty()) {
+                            onResult(best)
+                        } else {
+                            onError("ANDROID_SPEECH_NO_MATCH")
+                        }
+                    }
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                    )
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                runCatching { sr.startListening(intent) }.onFailure {
+                    cleanupNow()
+                    onError("ANDROID_SPEECH_FAILED")
+                }
             }
-            sr.startListening(intent)
+        }
+
+        override fun cancel() {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                cleanupNow()
+            } else {
+                mainHandler.post { cleanupNow() }
+            }
+        }
+
+        private fun cleanupNow() {
+            activeRecognizer?.let { sr ->
+                runCatching {
+                    sr.cancel()
+                    sr.destroy()
+                }
+            }
+            activeRecognizer = null
+        }
+
+        private fun mapSpeechError(error: Int): String = when (error) {
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "RECORD_AUDIO_DENIED"
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            -> "ANDROID_SPEECH_NO_MATCH"
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            -> "ANDROID_SPEECH_NETWORK_ERROR"
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            SpeechRecognizer.ERROR_SERVER,
+            SpeechRecognizer.ERROR_AUDIO,
+            SpeechRecognizer.ERROR_CLIENT,
+            -> "ANDROID_SPEECH_FAILED"
+            else -> "ANDROID_SPEECH_FAILED"
         }
     }
 
-    internal fun encodePcm16AsWav(pcm16: ShortArray, sampleRate: Int = 16_000): ByteArray {
-        val dataLen = pcm16.size * 2
-        val byteRate = sampleRate * 2
-        val riffLen = 36 + dataLen
-        val out = ByteArrayOutputStream(44 + dataLen)
-        fun writeInt(v: Int) {
-            out.write(v and 0xff)
-            out.write((v shr 8) and 0xff)
-            out.write((v shr 16) and 0xff)
-            out.write((v shr 24) and 0xff)
-        }
-        fun writeShort(v: Int) {
-            out.write(v and 0xff)
-            out.write((v shr 8) and 0xff)
-        }
-        out.write("RIFF".toByteArray(Charsets.US_ASCII))
-        writeInt(riffLen)
-        out.write("WAVE".toByteArray(Charsets.US_ASCII))
-        out.write("fmt ".toByteArray(Charsets.US_ASCII))
-        writeInt(16)
-        writeShort(1)
-        writeShort(1)
-        writeInt(sampleRate)
-        writeInt(byteRate)
-        writeShort(2)
-        writeShort(16)
-        out.write("data".toByteArray(Charsets.US_ASCII))
-        writeInt(dataLen)
-        for (s in pcm16) {
-            val v = s.toInt()
-            out.write(v and 0xff)
-            out.write((v shr 8) and 0xff)
-        }
-        return out.toByteArray()
+    private companion object {
+        private const val TAG = "SaarthiVoice"
     }
 }

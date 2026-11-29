@@ -224,6 +224,28 @@ class SaarthiAccessibilityService : AccessibilityService() {
         startActivity(launch)
     }
 
+    fun updateLanguage(lang: String) {
+        language = GuidedStrings.normalizeLang(lang)
+    }
+
+    fun repeatCurrentStep() {
+        if (!sessionActive || steps.isEmpty()) return
+        val idx = currentStep.coerceIn(0, steps.lastIndex)
+        speakInLanguage(steps[idx].speechText)
+    }
+
+    fun goBackStep() {
+        if (sessionActive) goBackOneStep()
+    }
+
+    fun slowerSpeech() {
+        if (::ttsSpeaker.isInitialized) ttsSpeaker.slower()
+    }
+
+    fun confirmLocalYes() {
+        coordinator.onLocalYes()
+    }
+
     fun showBubbleOnly() {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         overlayManager.showFloatingBubble(
@@ -273,10 +295,20 @@ class SaarthiAccessibilityService : AccessibilityService() {
             val top = ((el.boundsNorm.getOrNull(1) ?: 0f) * screenH).toInt()
             val right = ((el.boundsNorm.getOrNull(2) ?: 0f) * screenW).toInt()
             val bottom = ((el.boundsNorm.getOrNull(3) ?: 0f) * screenH).toInt()
+            val elLeft = el.boundsNorm.getOrNull(0) ?: 0f
+            val elTop = el.boundsNorm.getOrNull(1) ?: 0f
+            val elRight = el.boundsNorm.getOrNull(2) ?: 0f
+            val elBottom = el.boundsNorm.getOrNull(3) ?: 0f
             val matchingRaw = rawNodes.firstOrNull { raw ->
                 raw.boundsNorm.size >= 4 &&
-                    kotlin.math.abs(raw.boundsNorm[0].toFloat() - (el.boundsNorm.getOrNull(0) ?: 0f)) < 0.002f &&
-                    kotlin.math.abs(raw.boundsNorm[1].toFloat() - (el.boundsNorm.getOrNull(1) ?: 0f)) < 0.002f
+                    kotlin.math.abs(raw.boundsNorm[0].toFloat() - elLeft) < 0.002f &&
+                    kotlin.math.abs(raw.boundsNorm[1].toFloat() - elTop) < 0.002f &&
+                    kotlin.math.abs(raw.boundsNorm[2].toFloat() - elRight) < 0.002f &&
+                    kotlin.math.abs(raw.boundsNorm[3].toFloat() - elBottom) < 0.002f
+            } ?: rawNodes.firstOrNull { raw ->
+                raw.boundsNorm.size >= 4 &&
+                    kotlin.math.abs(raw.boundsNorm[0].toFloat() - elLeft) < 0.002f &&
+                    kotlin.math.abs(raw.boundsNorm[1].toFloat() - elTop) < 0.002f
             }
             CircleSession.PlacedNode(
                 element = el,
