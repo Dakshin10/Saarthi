@@ -60,7 +60,7 @@ class EmbeddingVector(TypeDecorator[list[float]]):
         return json.dumps(floats)
 
     def process_result_value(
-        self, value: Any, _dialect: Dialect
+        self, value: Any, dialect: Dialect
     ) -> list[float] | None:
         if value is None:
             return None

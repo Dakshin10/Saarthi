@@ -77,6 +77,6 @@ async def mint_voice_token(
         ),
         token=str(wispr_data["token"]),
         expires_at=str(wispr_data.get("expires_at", default_exp)),
-        languages=["ta", "en"],
+        languages=["ta", "en", "hi"],
         limits=VoiceLimits(max_utterance_s=20, remaining_daily_s=remaining_s),
     )

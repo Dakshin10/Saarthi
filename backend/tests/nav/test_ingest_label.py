@@ -256,6 +256,8 @@ async def test_label_screens_generates_short_linted_descriptions_with_needs_revi
         assert dest.needs_review is True
         assert dest.source == "crawl"
         assert dest.breadcrumb == "Settings > Display"
+        assert dest.target_control_json is not None
+        assert json.loads(dest.target_control_json)["text"]["en"] == "Font size"
         descs = cast(dict[str, list[str]], json.loads(dest.descriptions_json))
         for lang in ("en", "ta", "hi"):
             for phrase in descs[lang]:

@@ -4,13 +4,21 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-RiskTier = Literal["none", "low", "medium", "high"]
+RiskTier = Literal["none", "low", "medium", "high", "blocked"]
 
 # Labels / screen classes that always raise to high risk regardless of model output
 _HIGH_RISK_LABELS = frozenset([
-    "pay", "confirm payment", "send money", "upi pin", "transfer",
-    "delete chat", "delete account", "clear chat",
+    "pay", "payments", "confirm payment", "send money", "upi pin", "transfer",
+    "delete chat", "delete account", "clear chat", "password",
     "otp", "one time password",
+    "கட்டணம்", "செலுத்து", "ஒருமுறை கடவுச்சொல்", "கடவுச்சொல்",
+    "भुगतान", "ओटीपी", "पासवर्ड",
+])
+
+_BLOCKED_LABELS = frozenset([
+    "accessibility services", "permission grants",
+    "developer options", "device admin", "factory reset", "recovery",
+    "seed phrase", "seed phrases", "recovery phrase", "recovery phrases",
 ])
 
 _DENY_PACKAGES = frozenset([
@@ -37,12 +45,13 @@ def compute_risk_tier(
         effective = "high"
 
     if target_label:
-        lower = target_label.lower()
-        if any(h in lower for h in _HIGH_RISK_LABELS):
+        if any(contains_token_sequence(target_label, label) for label in _BLOCKED_LABELS):
+            effective = "blocked"
+        elif any(contains_token_sequence(target_label, label) for label in _HIGH_RISK_LABELS):
             effective = "high"
 
-    # Escalate order: none < low < medium < high
-    _order = {"none": 0, "low": 1, "medium": 2, "high": 3}
+    # Escalate order: none < low < medium < high < blocked
+    _order = {"none": 0, "low": 1, "medium": 2, "high": 3, "blocked": 4}
     if _order.get(effective, 0) < _order.get(model_risk, 0):
         effective = model_risk
 
@@ -68,7 +77,19 @@ def is_refused_intent(goal: str | None) -> bool:
     """Returns True if the user's goal should be refused outright."""
     if not goal:
         return False
-    lower = goal.lower()
-    if any(r in lower for r in REFUSE_INTENTS):
+    if any(contains_token_sequence(goal, intent) for intent in REFUSE_INTENTS):
         return True
-    return any(p.search(lower) for p in _REFUSE_PATTERNS)
+    return any(p.search(goal.lower()) for p in _REFUSE_PATTERNS)
+
+
+def contains_token_sequence(candidate: str, label: str) -> bool:
+    """Match complete Unicode word tokens without relying on ASCII-only boundaries."""
+    candidate_tokens = re.findall(r"[^\W_]+", candidate.lower(), flags=re.UNICODE)
+    label_tokens = re.findall(r"[^\W_]+", label.lower(), flags=re.UNICODE)
+    if not candidate_tokens or not label_tokens or len(label_tokens) > len(candidate_tokens):
+        return False
+    width = len(label_tokens)
+    return any(
+        candidate_tokens[i : i + width] == label_tokens
+        for i in range(len(candidate_tokens) - width + 1)
+    )

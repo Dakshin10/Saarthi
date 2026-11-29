@@ -19,6 +19,12 @@ object ScreenNormalizer {
         "in.org.npci.upiapp",
     )
 
+    fun isDenyListedPackage(packageName: String): Boolean = packageName in DENY_PACKAGES
+
+    /** Text extraction fallback for empty input fields: text -> hintText. */
+    fun resolveNodeText(rawText: String?, hintText: String?): String? =
+        rawText?.takeIf { it.isNotBlank() } ?: hintText?.takeIf { it.isNotBlank() }
+
     data class RawNode(
         val text: String?,
         val desc: String?,
@@ -37,13 +43,22 @@ object ScreenNormalizer {
         windowClass: String?,
         rawNodes: List<RawNode>,
         imeVisible: Boolean = false,
+        allowedTargetLabels: Set<String> = emptySet(),
     ): RedactedSnapshot? {
         return try {
             val isDenyPkg = packageName in DENY_PACKAGES
             var sensitive = isDenyPkg
             val visibleNodes = rawNodes.filter { it.visible }
             val truncated = visibleNodes.size > MAX_ELEMENTS
-            val capped = visibleNodes.take(MAX_ELEMENTS)
+            val capped = visibleNodes.withIndex()
+                .sortedWith(
+                    compareByDescending<IndexedValue<RawNode>> { it.value.clickable }
+                        .thenByDescending { !it.value.text.isNullOrBlank() || !it.value.desc.isNullOrBlank() }
+                        .thenByDescending { !it.value.viewId.isNullOrBlank() }
+                        .thenBy { it.index },
+                )
+                .take(MAX_ELEMENTS)
+                .map { it.value }
 
             val elements = capped.mapIndexed { idx, node ->
                 if (node.isPassword) {
@@ -54,11 +69,11 @@ object ScreenNormalizer {
 
                 val redactedText = rawText?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true
-                    Redactor.redactText(it)
+                    Redactor.redactChatRowText(packageName, node.viewId, it, allowedTargetLabels)
                 }
                 val redactedDesc = rawDesc?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true
-                    Redactor.redactText(it)
+                    Redactor.redactChatRowText(packageName, node.viewId, it, allowedTargetLabels)
                 }
 
                 RedactedElement(
@@ -71,6 +86,7 @@ object ScreenNormalizer {
                     region = computeRegion(node.boundsNorm),
                     clickable = node.clickable,
                     visible = node.visible,
+                    checked = node.checked,
                 )
             }
 

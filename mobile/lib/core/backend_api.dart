@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'app_language.dart';
+import 'offline_recipes.g.dart';
 
 class GuidanceStepItem {
   const GuidanceStepItem({
@@ -55,10 +57,28 @@ class GuidancePlan {
 /// Connects chat utterances to the local Docker / cloud FastAPI backend,
 /// with an offline curated fallback if the server is unreachable.
 class SaarthiBackendApi {
-  static const List<String> _baseCandidates = [
-    'http://10.0.2.2:8000',
-    'http://localhost:8000',
-  ];
+  static const String _envBaseUrl = String.fromEnvironment('SAARTHI_BACKEND_URL');
+
+  static List<String> baseCandidatesFor({
+    bool releaseMode = kReleaseMode,
+    String envUrl = _envBaseUrl,
+  }) {
+    final trimmed = envUrl.trim();
+    if (trimmed.isNotEmpty) {
+      return [trimmed];
+    }
+    if (releaseMode) {
+      return const [];
+    }
+    return const [
+      'http://10.0.2.2:8000',
+      'http://localhost:8000',
+    ];
+  }
+
+  static List<String> get _baseCandidates => baseCandidatesFor();
+
+  static final SaarthiBackendApi shared = SaarthiBackendApi();
 
   String? _activeBase;
   String? _deviceJwt;
@@ -70,11 +90,25 @@ class SaarthiBackendApi {
   String? get sessionId => _sessionId;
   int get eventSeq => _eventSeq;
 
-  Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
+  /// Ensures device registration and an active backend session before starting Wispr voice capture.
+  Future<bool> ensureReady() async {
+    await _ensureSession();
+    return _activeBase != null && _deviceJwt != null;
+  }
+
+  Future<GuidancePlan> sendUtterance(
+    String message,
+    AppLanguage lang, {
+    String? sttProvider,
+  }) async {
     try {
       await _ensureSession();
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
         _eventSeq++;
+        final utterancePayload = <String, dynamic>{'text': message};
+        if (sttProvider != null && sttProvider.isNotEmpty) {
+          utterancePayload['stt_provider'] = sttProvider;
+        }
         final resp = await http
             .post(
               Uri.parse('$_activeBase/v1/sessions/$_sessionId/events'),
@@ -85,7 +119,7 @@ class SaarthiBackendApi {
               body: jsonEncode({
                 'event_seq': _eventSeq,
                 'type': 'UTTERANCE',
-                'utterance': {'text': message},
+                'utterance': utterancePayload,
               }),
             )
             .timeout(const Duration(seconds: 5));
@@ -95,7 +129,7 @@ class SaarthiBackendApi {
           final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
           final reply = (directive['caption_text'] as String?) ??
               (directive['speech_text'] as String?) ??
-              _fallbackPlan(message, lang).replyText;
+              OfflineRecipes.match(message, lang).replyText;
 
           final planMap = data['plan'] as Map<String, dynamic>?;
           if (planMap != null && planMap['steps'] is List) {
@@ -146,7 +180,7 @@ class SaarthiBackendApi {
     } catch (_) {
       // Fall back to curated offline plan
     }
-    return _fallbackPlan(message, lang);
+    return OfflineRecipes.match(message, lang);
   }
 
   Future<void> _ensureSession() async {
@@ -180,118 +214,5 @@ class SaarthiBackendApi {
         }
       } catch (_) {}
     }
-  }
-
-  GuidancePlan _fallbackPlan(String message, AppLanguage lang) {
-    final lower = message.toLowerCase();
-    if (lower.contains('whatsapp') || lower.contains('font') || lower.contains('text')) {
-      final s1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐ தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final s2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final s3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');
-      final s4 = pickLang(lang, en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
-      final s5 = pickLang(lang, en: 'Tap on Font size', ta: 'Font size-ஐத் தட்டவும்', hi: 'Font size पर दबाएँ');
-      final s6 = pickLang(lang, en: 'Select Large to increase font size', ta: 'Large-ஐத் தேர்ந்தெடுக்கவும்', hi: 'फ़ॉन्ट बड़ा करने के लिए Large चुनें');
-      return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Sure! I'll help you increase the font size in WhatsApp.",
-          ta: 'சரி! WhatsApp-ல் எழுத்து அளவை பெரிதாக்க உதவுகிறேன்.',
-          hi: 'ज़रूर! मैं WhatsApp में फ़ॉन्ट बड़ा करने में मदद करूँगा।',
-        ),
-        appPackage: 'com.whatsapp',
-        launchTargetOnStart: false,
-        completionText: pickLang(
-          lang,
-          en: 'Done! Your font is now Large',
-          ta: 'முடிந்தது! எழுத்து அளவு இப்போது பெரியதாகிவிட்டது',
-          hi: 'हो गया! आपका फ़ॉन्ट अब बड़ा है',
-        ),
-        steps: [
-          GuidanceStepItem(
-            caption: s1,
-            speechText: s1,
-            labels: const ['WhatsApp'],
-            roles: const ['text', 'button', 'image_button', 'other'],
-            expectedPackage: 'com.whatsapp',
-          ),
-          GuidanceStepItem(
-            caption: s2,
-            speechText: s2,
-            labels: const ['More options', 'Menu', 'More', 'Overflow', 'மேலும் விருப்பங்கள்', 'अधिक विकल्प'],
-            viewIdHints: const ['menuitem_overflow', 'overflow', 'more_options', 'menu'],
-            roles: const ['image_button', 'button', 'image'],
-            regionHint: 'top_right',
-          ),
-          GuidanceStepItem(
-            caption: s3,
-            speechText: s3,
-            labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
-            viewIdHints: const ['settings', 'title'],
-            roles: const ['text', 'button', 'other'],
-          ),
-          GuidanceStepItem(
-            caption: s4,
-            speechText: s4,
-            labels: const ['Chats', 'அரட்டைகள்', 'चैट'],
-            viewIdHints: const ['chats_settings', 'title'],
-            roles: const ['text', 'other'],
-          ),
-          GuidanceStepItem(
-            caption: s5,
-            speechText: s5,
-            labels: const ['Font size', 'எழுத்து அளவு', 'फ़ॉन्ट का आकार'],
-            viewIdHints: const ['font_size', 'pref_font_size', 'title'],
-            roles: const ['text', 'other'],
-          ),
-          GuidanceStepItem(
-            caption: s6,
-            speechText: s6,
-            labels: const ['Large', 'பெரியது', 'बड़ा'],
-            viewIdHints: const ['font_large'],
-            roles: const ['radio', 'text', 'button'],
-          ),
-        ],
-      );
-    }
-    if (lower.contains('wi-fi') || lower.contains('wifi') || lower.contains('internet')) {
-      final s1 = pickLang(lang, en: 'Tap on Network & internet', ta: 'Network & internet-ஐத் தட்டவும்', hi: 'Network & internet पर दबाएँ');
-      final s2 = pickLang(lang, en: 'Tap on Internet', ta: 'Internet-ஐத் தட்டவும்', hi: 'Internet पर दबाएँ');
-      final s3 = pickLang(lang, en: 'Turn on the Wi-Fi switch', ta: 'Wi-Fi சுவிட்சை இயக்கவும்', hi: 'वाई-फ़ाई स्विच चालू करें');
-      return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Sure! I'll guide you to turn on Wi-Fi in Settings.",
-          ta: 'சரி! Settings-ல் Wi-Fi இயக்க வழிகாட்டுகிறேன்.',
-          hi: 'ज़रूर! सेटिंग्स में वाई-फ़ाई चालू करने में मदद करूँगा।',
-        ),
-        appPackage: 'com.android.settings',
-        launchTargetOnStart: true,
-        completionText: pickLang(lang, en: 'Done! Wi-Fi settings ready', ta: 'முடிந்தது! Wi-Fi அமைப்பு தயார்', hi: 'हो गया! वाई-फ़ाई सेटिंग तैयार है'),
-        steps: [
-          GuidanceStepItem(caption: s1, speechText: s1, labels: const ['Network & internet', 'Connections', 'Wi-Fi']),
-          GuidanceStepItem(caption: s2, speechText: s2, labels: const ['Internet', 'Wi-Fi']),
-          GuidanceStepItem(caption: s3, speechText: s3, labels: const ['Wi-Fi', 'Use Wi-Fi'], roles: const ['switch', 'text']),
-        ],
-      );
-    }
-    final d1 = pickLang(lang, en: 'Tap on Display', ta: 'Display-ஐத் தட்டவும்', hi: 'Display पर दबाएँ');
-    final d2 = pickLang(lang, en: 'Tap on Display size and text', ta: 'Display size and text-ஐத் தட்டவும்', hi: 'Display size and text पर दबाएँ');
-    final d3 = pickLang(lang, en: 'Tap on Font size', ta: 'Font size-ஐத் தட்டவும்', hi: 'Font size पर दबाएँ');
-    return GuidancePlan(
-      replyText: pickLang(
-        lang,
-        en: "Sure! Here's how to make phone text bigger in Settings.",
-        ta: 'சரி! Phone Settings-ல் எழுத்து அளவை பெரிதாக்கலாம்.',
-        hi: 'ज़रूर! फ़ोन सेटिंग्स में टेक्स्ट बड़ा करने में मदद करूँगा।',
-      ),
-      appPackage: 'com.android.settings',
-      launchTargetOnStart: true,
-      completionText: pickLang(lang, en: 'Done! Text size updated', ta: 'முடிந்தது! எழுத்து அளவு மாற்றப்பட்டது', hi: 'हो गया! टेक्स्ट का आकार बदल गया'),
-      steps: [
-        GuidanceStepItem(caption: d1, speechText: d1, labels: const ['Display', 'Display & touch']),
-        GuidanceStepItem(caption: d2, speechText: d2, labels: const ['Display size and text', 'Font size', 'Font size and style']),
-        GuidanceStepItem(caption: d3, speechText: d3, labels: const ['Font size']),
-      ],
-    );
   }
 }

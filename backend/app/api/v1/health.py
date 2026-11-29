@@ -6,6 +6,7 @@ from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.api.v1.sessions import get_canned_fallback_count
 from app.core.config import get_settings
 from app.db.database import get_session_factory
 
@@ -45,6 +46,10 @@ async def health() -> JSONResponse:
     db_ok = checks["db"] == "ok"
     code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(
-        content={"status": "ok" if db_ok else "degraded", "checks": checks},
+        content={
+            "status": "ok" if db_ok else "degraded",
+            "checks": checks,
+            "canned_fallback_count": get_canned_fallback_count(),
+        },
         status_code=code,
     )

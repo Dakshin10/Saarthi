@@ -12,7 +12,7 @@ from app.agent.nodes.plan import confirm_node, plan_node
 from app.agent.schemas import Plan, Preferences
 from app.agent.state import SessionState
 from app.integrations.gemini import call_gemini_structured
-from app.recipes.loader import load_all_recipes
+from app.recipes.loader import find_recipe, load_all_recipes
 
 
 def test_whatsapp_recipe_validates_against_plan_schema() -> None:
@@ -27,6 +27,22 @@ def test_whatsapp_recipe_validates_against_plan_schema() -> None:
         completion_check=raw["completion_check"],
     )
     assert len(plan.steps) >= 5
+
+
+def test_find_recipe_matches_multi_word_phrases() -> None:
+    settings_recipe = find_recipe(
+        ["Make", "phone", "text", "size", "bigger"],
+        app_package="com.android.settings",
+    )
+    assert settings_recipe is not None
+    assert settings_recipe["recipe_id"] == "settings.display_font_size.v1"
+
+    wa_recipe = find_recipe(
+        ["WhatsApp", "font", "size"],
+        app_package="com.whatsapp",
+    )
+    assert wa_recipe is not None
+    assert wa_recipe["recipe_id"] == "whatsapp.font_size.v2"
 
 
 @pytest.mark.asyncio

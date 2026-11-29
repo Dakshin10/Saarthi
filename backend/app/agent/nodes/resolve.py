@@ -8,10 +8,14 @@ from pydantic import BaseModel
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import (
     AskDirective,
+    CompleteDirective,
+    EndDirective,
     GuideStepDirective,
     Plan,
+    ProposeActionDirective,
     ScreenSnapshot,
     ScrollHintDirective,
+    SpeakDirective,
 )
 from app.agent.state import SessionState
 from app.core.config import get_settings
@@ -58,9 +62,96 @@ def validate_and_rewrite_resolution(
     return res
 
 
+def _handle_idle_or_control(state: SessionState) -> dict[str, Any] | None:
+    """Handle USER_IDLE and terminal/confirming CONTROL events without needing a snapshot."""
+    if state.event_type == "USER_IDLE":
+        return {
+            "directive": AskDirective(
+                speech_text="Innum irukkeengala? Thodaralama?",
+                caption_text="Still there? Shall we continue?",
+                chips=["Aama", "Stop"],
+            ).model_dump()
+        }
+    if state.event_type != "CONTROL":
+        return None
+
+    cmd = state.control_command
+    if cmd in ("STOP", "NO"):
+        return {
+            "phase": "done",
+            "directive": EndDirective(
+                speech_text="Sari, ippo niruthalaam.",
+                caption_text="Okay, stopped.",
+                summary="User stopped session",
+            ).model_dump(),
+        }
+    if cmd == "DONE":
+        return {
+            "phase": "done",
+            "directive": CompleteDirective(
+                speech_text="Mudinjidhu! Vera udhavi venuma?",
+                caption_text="Done! Need anything else?",
+            ).model_dump(),
+        }
+
+    if state.plan is not None:
+        plan = Plan.model_validate(state.plan)
+        idx = min(state.current_step, len(plan.steps) - 1)
+        step = plan.steps[idx]
+        if cmd == "YES" and state.phase == "confirming":
+            if step.assist and step.assist.type == "OPEN_APP":
+                return {
+                    "phase": "guiding",
+                    "directive": ProposeActionDirective(
+                        action_type="OPEN_APP",
+                        package=step.assist.package,
+                        speech_text=step.speech_text,
+                        caption_text=step.caption_text,
+                    ).model_dump(),
+                }
+            if state.snapshot is None:
+                return {
+                    "phase": "guiding",
+                    "directive": GuideStepDirective(
+                        snapshot_id="snap_0",
+                        step_id=step.step_id,
+                        step_index=idx + 1,
+                        step_total=len(plan.steps),
+                        target_id=None,
+                        speech_text=step.speech_text,
+                        caption_text=step.caption_text,
+                        plan_version=plan.plan_version,
+                    ).model_dump(),
+                }
+        elif state.snapshot is None and cmd in ("REPEAT", "SLOWER", "LOUDER", "HELP"):
+            return {
+                "directive": SpeakDirective(
+                    speech_text=step.speech_text,
+                    caption_text=step.caption_text,
+                ).model_dump()
+            }
+
+    if state.snapshot is None:
+        return {
+            "directive": AskDirective(
+                speech_text="Eppadi udhavi seiyalam?",
+                caption_text="How can I help you?",
+                chips=["WhatsApp Font", "Phone Settings"],
+            ).model_dump()
+        }
+    return None
+
+
 async def resolve_node(state: SessionState) -> dict[str, Any]:
     """Resolve current step against snapshot using Gemini (3 s timeout)."""
-    if state.directive is not None or state.plan is None or state.snapshot is None:
+    if state.directive is not None:
+        return {}
+
+    control_out = _handle_idle_or_control(state)
+    if control_out is not None:
+        return control_out
+
+    if state.plan is None or state.snapshot is None:
         return {}
 
     plan = Plan.model_validate(state.plan)

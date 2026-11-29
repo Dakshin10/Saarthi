@@ -65,7 +65,7 @@ object StepResolver {
         if (candidates.any { it in labelsNorm }) {
             score += 0.45f
         } else if (candidates.any { c ->
-                labelsNorm.any { l -> tokenRatio(c, l) >= 0.85f || c.contains(l) }
+                labelsNorm.any { l -> tokenRatio(c, l) >= 0.85f || containsTokenSequence(c, l) }
             }
         ) {
             score += 0.35f
@@ -93,4 +93,21 @@ object StepResolver {
         val bSet = b.split(" ").toSet()
         return aSet.intersect(bSet).size.toFloat() / maxOf(aSet.size, bSet.size).toFloat()
     }
+
+    /**
+     * Finds a whole sequence of Unicode word tokens. This deliberately avoids `\\b`, whose
+     * boundary rules are not reliable for every Indic script.
+     */
+    private fun containsTokenSequence(candidate: String, label: String): Boolean {
+        val candidateTokens = unicodeTokens(candidate)
+        val labelTokens = unicodeTokens(label)
+        if (candidateTokens.isEmpty() || labelTokens.isEmpty() || labelTokens.size > candidateTokens.size) return false
+        return candidateTokens.indices.any { start ->
+            start + labelTokens.size <= candidateTokens.size &&
+                candidateTokens.subList(start, start + labelTokens.size) == labelTokens
+        }
+    }
+
+    private fun unicodeTokens(value: String): List<String> =
+        Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(value.lowercase()).map { it.value }.toList()
 }

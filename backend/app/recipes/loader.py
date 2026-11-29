@@ -25,12 +25,28 @@ def load_all_recipes() -> dict[str, dict[str, Any]]:
 def find_recipe(
     intent_keywords: list[str], app_package: str | None = None
 ) -> dict[str, Any] | None:
-    """Simple keyword-based recipe lookup (embedding similarity in backlog)."""
+    """Keyword and multi-word phrase lookup across JSON recipes."""
     recipes = load_all_recipes()
+    cleaned_inputs = [kw.strip().lower() for kw in intent_keywords if kw and kw.strip()]
+    joined_input = " ".join(cleaned_inputs)
+    best_recipe: dict[str, Any] | None = None
+    best_score = 0
+
     for recipe in recipes.values():
         if app_package and recipe.get("app_package") != app_package:
             continue
-        for kw in intent_keywords:
-            if kw.lower() in [k.lower() for k in recipe.get("intent_keywords", [])]:
-                return recipe
-    return None
+        recipe_kws = [
+            str(k).strip().lower()
+            for k in recipe.get("intent_keywords", [])
+            if str(k).strip()
+        ]
+        score = 0
+        for rk in recipe_kws:
+            if rk in cleaned_inputs:
+                score = max(score, 200 + len(rk))
+            elif rk in joined_input:
+                score = max(score, 100 + len(rk))
+        if score > best_score:
+            best_score = score
+            best_recipe = recipe
+    return best_recipe

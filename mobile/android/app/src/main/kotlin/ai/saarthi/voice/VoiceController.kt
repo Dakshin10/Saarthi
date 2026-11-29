@@ -35,6 +35,7 @@ class VoiceController(
         fun onRepromptNoSpeech()
         fun onNoSpeechStop()
         fun onPacketReady(packet: Packetizer.Packet)
+        fun onRecorderError(code: String) {}
     }
 
     private var recordJob: Job? = null
@@ -62,13 +63,22 @@ class VoiceController(
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(FRAME_SAMPLES * 4)
 
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBuf,
-        )
+        val recorder = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf,
+            )
+        }.getOrNull()
+        if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { recorder?.release() }
+            isListening = false
+            isAnyListening = false
+            callback.onRecorderError("AUDIO_INIT_FAILED")
+            return
+        }
         audioRecord = recorder
 
         if (NoiseSuppressor.isAvailable()) {
@@ -81,7 +91,12 @@ class VoiceController(
         val vad = Vad()
         val packetizer = Packetizer()
         vad.reset()
-        recorder.startRecording()
+        val startedOk = runCatching { recorder.startRecording() }.isSuccess
+        if (!startedOk) {
+            stopListening()
+            callback.onRecorderError("AUDIO_INIT_FAILED")
+            return
+        }
 
         recordJob = scope.launch(Dispatchers.IO) {
             val frame = ShortArray(FRAME_SAMPLES)

@@ -27,7 +27,27 @@ class SaarthiHostApiImpl(
     }
 
     fun register(engine: FlutterEngine) {
-        MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
+        FloatingOverlayService.voiceEventListener = object : FloatingOverlayService.Companion.VoiceEventListener {
+            override fun onVoiceState(state: String) {
+                channel.invokeMethod("onVoiceState", mapOf("state" to state))
+            }
+
+            override fun onVoiceTranscript(text: String, language: String?, provider: String) {
+                channel.invokeMethod(
+                    "onVoiceTranscript",
+                    mapOf("text" to text, "language" to language, "provider" to provider),
+                )
+            }
+
+            override fun onVoiceError(code: String, provider: String) {
+                channel.invokeMethod(
+                    "onVoiceError",
+                    mapOf("code" to code, "provider" to provider),
+                )
+            }
+        }
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startGuidance" -> {
                     val rawSteps = call.argument<List<Map<String, Any?>>>("steps") ?: emptyList()
@@ -52,7 +72,10 @@ class SaarthiHostApiImpl(
                         eventSeq = eventSeq,
                     )
 
-                    if (launchOnStart && !targetPkg.isNullOrBlank()) {
+                    if (!targetPkg.isNullOrBlank()) {
+                        coordinator.authorizePackage(targetPkg)
+                    }
+                    if (launchOnStart && !targetPkg.isNullOrBlank() && coordinator.isPackageAuthorized(targetPkg)) {
                         launchPackage(targetPkg)
                     } else {
                         // Go to Home Launcher so Step 1 highlights the app icon (e.g. WhatsApp)
@@ -69,8 +92,16 @@ class SaarthiHostApiImpl(
                     result.success(true)
                 }
                 "showFloatingBubble" -> {
+                    val language = call.argument<String>("language")
+                    val backendUrl = call.argument<String>("backendUrl")
+                    val deviceJwt = call.argument<String>("deviceJwt")
                     if (SaarthiAccessibilityService.instance != null || Settings.canDrawOverlays(context)) {
-                        FloatingOverlayService.startBubble(context)
+                        FloatingOverlayService.startBubble(
+                            context = context,
+                            language = language,
+                            backendUrl = backendUrl,
+                            deviceJwt = deviceJwt,
+                        )
                         result.success(true)
                     } else {
                         result.success(false)
@@ -78,6 +109,32 @@ class SaarthiHostApiImpl(
                 }
                 "hideFloatingBubble" -> {
                     FloatingOverlayService.stop(context)
+                    result.success(true)
+                }
+                "startVoice" -> {
+                    val language = call.argument<String>("language") ?: "en"
+                    val backendUrl = call.argument<String>("backendUrl")
+                    val deviceJwt = call.argument<String>("deviceJwt")
+                    val wsUrl = call.argument<String>("wsUrl")
+                    FloatingOverlayService.startVoice(
+                        context = context,
+                        language = language,
+                        backendUrl = backendUrl,
+                        deviceJwt = deviceJwt,
+                        wsUrl = wsUrl,
+                    )
+                    result.success(true)
+                }
+                "startAndroidFallbackVoice" -> {
+                    val language = call.argument<String>("language") ?: "en"
+                    FloatingOverlayService.startAndroidFallbackVoice(
+                        context = context,
+                        language = language,
+                    )
+                    result.success(true)
+                }
+                "stopVoice" -> {
+                    FloatingOverlayService.stopVoice(context)
                     result.success(true)
                 }
                 "getPermissionsStatus" -> {

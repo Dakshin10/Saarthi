@@ -18,6 +18,54 @@ import org.junit.Test
 class GuidanceAndOverlayTest {
 
     @Test
+    fun stepResolver_does_not_match_labels_inside_larger_words() {
+        fun snapshotWith(text: String) = RedactedSnapshot(
+            snapshotId = "s1",
+            packageName = "com.example",
+            windowClass = null,
+            elements = listOf(
+                RedactedElement("e0", text, null, null, "text", listOf(0f, 0f, 1f, 1f), "middle_center", true, true),
+            ),
+            truncated = false,
+            imeVisible = false,
+            uiLocaleGuess = "en",
+            signature = "sig",
+        )
+
+        val booking = StepResolver.resolve(TargetSpecDto(labels = listOf("ok")), snapshotWith("booking"))
+        val notifications = StepResolver.resolve(TargetSpecDto(labels = listOf("on")), snapshotWith("notifications"))
+        assertEquals(StepResolver.Status.NOT_FOUND, booking.status)
+        assertEquals(StepResolver.Status.NOT_FOUND, notifications.status)
+        assertEquals(0.10f, booking.score, 0.001f)
+        assertEquals(0.10f, notifications.score, 0.001f)
+    }
+
+    @Test
+    fun stepResolver_matches_tamil_recipe_label_with_combining_marks() {
+        val tamilMoreOptions = "மேலும் விருப்பங்கள்" // font_size_v2.json
+        val snapshot = RedactedSnapshot(
+            snapshotId = "s1",
+            packageName = "com.whatsapp",
+            windowClass = null,
+            elements = listOf(
+                RedactedElement(
+                    "e0", "திறக்க $tamilMoreOptions இப்போது", null, null, "text",
+                    listOf(0f, 0f, 1f, 1f), "middle_center", true, true,
+                ),
+            ),
+            truncated = false,
+            imeVisible = false,
+            uiLocaleGuess = "ta",
+            signature = "sig",
+        )
+
+        val result = StepResolver.resolve(TargetSpecDto(labels = listOf(tamilMoreOptions), roles = listOf("text")), snapshot)
+
+        assertEquals(StepResolver.Status.RESOLVED, result.status)
+        assertEquals("e0", result.elementId)
+    }
+
+    @Test
     fun stepResolver_resolves_unique_target_and_flags_duplicate_labels_ambiguous() {
         val snap = RedactedSnapshot(
             snapshotId = "s1",
@@ -72,9 +120,10 @@ class GuidanceAndOverlayTest {
         val freshGuide = DirectiveDto.GuideStep("snap_10", "s1", 1, 2, "e0", "Tap", "Tap", 1)
         assertTrue(coord.acceptDirective(1, freshGuide))
 
-        // G6: PROPOSE_ACTION requires local YES and OPEN_APP
+        // G6: PROPOSE_ACTION requires local YES, OPEN_APP, and user-authorized package
         val openApp = DirectiveDto.ProposeAction("OPEN_APP", "com.whatsapp", "Open?", "Open WhatsApp?")
         assertFalse(coord.acceptDirective(2, openApp))
+        coord.authorizePackage("com.whatsapp")
         coord.onLocalYes()
         assertTrue(coord.acceptDirective(2, openApp))
 
@@ -301,11 +350,96 @@ class GuidanceAndOverlayTest {
                 GuidedStrings.scrollUp(lang),
                 GuidedStrings.sensitiveHold(lang),
                 GuidedStrings.defaultDone(lang),
+                GuidedStrings.listening(lang),
+                GuidedStrings.thinking(lang),
+                GuidedStrings.didntCatch(lang),
+                GuidedStrings.micOff(lang),
+                GuidedStrings.stopped(lang),
+                GuidedStrings.resumed(lang),
+                GuidedStrings.circleHint(lang),
+                GuidedStrings.circleNeedsVision(lang),
+                GuidedStrings.circleNothingFound(lang),
+                GuidedStrings.circleAsk(lang),
+                GuidedStrings.circleBlocked(lang),
+                GuidedStrings.wisprUnavailable(lang),
+                GuidedStrings.androidSpeechUnavailable(lang),
             )
             for (s in strings) {
                 assertTrue(s.isNotBlank())
                 assertTrue("Expected <=15 words for '$s'", s.split(Regex("\\s+")).size <= 15)
             }
         }
+    }
+
+    @Test
+    fun sessionCoordinator_turnId_invalidates_stale_in_flight_work() {
+        val coord = SessionCoordinator()
+        coord.startSession("sess_turn")
+        val t1 = coord.newTurn()
+        assertTrue(coord.isCurrentTurn(t1))
+
+        val t2 = coord.newTurn()
+        assertTrue(t2 > t1)
+        assertFalse(coord.isCurrentTurn(t1))
+        assertTrue(coord.isCurrentTurn(t2))
+
+        // stopGuidedFlow and endSession invalidate any in-flight turn
+        coord.stopGuidedFlow()
+        assertFalse(coord.isCurrentTurn(t2))
+
+        val t3 = coord.newTurn()
+        assertTrue(coord.isCurrentTurn(t3))
+        coord.endSession()
+        assertFalse(coord.isCurrentTurn(t3))
+    }
+
+    @Test
+    fun sessionCoordinator_openApp_only_launches_user_named_package() {
+        val coord = SessionCoordinator()
+        coord.startSession("sess_auth")
+        coord.authorizePackagesForRequest(
+            userRequest = "increase whatsapp font size",
+            aliasToPackage = mapOf(
+                "whatsapp" to "com.whatsapp",
+                "settings" to "com.android.settings",
+            ),
+        )
+
+        // User named WhatsApp -> com.whatsapp is allowed after local YES
+        val allowed = DirectiveDto.ProposeAction("OPEN_APP", "com.whatsapp", "Open?", "Open WhatsApp?")
+        coord.onLocalYes()
+        assertTrue(coord.acceptDirective(1, allowed))
+
+        // User did NOT name Settings or Uber -> rejected even with local YES
+        val unrequestedSettings = DirectiveDto.ProposeAction("OPEN_APP", "com.android.settings", "Open?", "Open Settings?")
+        coord.onLocalYes()
+        assertFalse(coord.acceptDirective(2, unrequestedSettings))
+
+        val unrequestedUber = DirectiveDto.ProposeAction("OPEN_APP", "com.ubercab", "Open?", "Open Uber?")
+        coord.onLocalYes()
+        assertFalse(coord.acceptDirective(3, unrequestedUber))
+
+        // Empty request authorizes nothing
+        coord.startSession("sess_empty")
+        coord.authorizePackagesForRequest("", mapOf("whatsapp" to "com.whatsapp"))
+        coord.onLocalYes()
+        assertFalse(coord.acceptDirective(1, allowed))
+    }
+
+    @Test
+    fun postconditionEvaluator_checks_element_checked_state() {
+        val elOff = RedactedElement("e0", "Wi-Fi", null, null, "switch", listOf(0f, 0f, 1f, 0.1f), "top_right", true, true, checked = false)
+        val elOn = elOff.copy(checked = true)
+        val snapOff = RedactedSnapshot("s1", "com.android.settings", null, listOf(elOff), false, false, "en", "sig1")
+        val snapOn = snapOff.copy(elements = listOf(elOn))
+
+        val wantChecked = PostconditionEvaluator.Postcondition.ElementState(
+            labelAny = listOf("Wi-Fi"),
+            role = "switch",
+            checked = true,
+            packageName = "com.android.settings",
+        )
+        assertFalse(PostconditionEvaluator.evaluate(wantChecked, snapOff))
+        assertTrue(PostconditionEvaluator.evaluate(wantChecked, snapOn))
     }
 }

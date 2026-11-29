@@ -14,6 +14,11 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        val backendUrl = (project.findProperty("SAARTHI_BACKEND_URL") as String?) ?: ""
+        buildConfigField("String", "SAARTHI_BACKEND_URL", "\"$backendUrl\"")
+    }
+    buildFeatures {
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

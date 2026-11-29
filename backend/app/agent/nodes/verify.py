@@ -92,9 +92,21 @@ async def verify_node(state: SessionState) -> dict[str, Any]:
             ).model_dump(),
         }
 
-    step = plan.steps[state.current_step]
+    step_index = min(state.current_step, len(plan.steps) - 1)
+    step = plan.steps[step_index]
     if evaluate_postcondition(step.expected_after, snap):
-        next_step = state.current_step + 1
+        next_step = step_index + 1
+        if next_step >= len(plan.steps):
+            return {
+                "current_step": step_index,
+                "failures_this_step": 0,
+                "phase": "done",
+                "directive": CompleteDirective(
+                    speech_text="Mudinjidhu! Ippo padikka sulabama irukka?",
+                    caption_text=f"{plan.goal} — done!",
+                    follow_up="Should I also make text bigger across your whole phone?",
+                ).model_dump(),
+            }
         return {
             "current_step": next_step,
             "failures_this_step": 0,

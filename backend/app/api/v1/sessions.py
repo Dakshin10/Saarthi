@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +67,24 @@ class RecoverRequest(BaseModel):
     step_id: str | None = None
     expected_package: str | None = None
     language: str = "en"
+
+
+_canned_fallback_count: int = 0
+
+
+def get_canned_fallback_count() -> int:
+    return _canned_fallback_count
+
+
+def _canned_or_fail(event: Event, app_env: str, reason: str) -> EventResponse:
+    global _canned_fallback_count
+    if app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AGENT_UNAVAILABLE", "message": f"Agent unavailable: {reason}"},
+        )
+    _canned_fallback_count += 1
+    return _canned_response(event)
 
 
 def _canned_response(event: Event) -> EventResponse:
@@ -147,8 +165,9 @@ async def _run_agent(
     cp_row: LangGraphCheckpoint | None,
 ) -> EventResponse:
     """Invoke the LangGraph agent and update the session checkpoint."""
+    settings = get_settings()
     if _GRAPH is None:
-        return _canned_response(event)
+        return _canned_or_fail(event, settings.app_env, "graph_not_initialized")
 
     raw_cp = cp_row.checkpoint_json if cp_row else "{}"
     state = (
@@ -158,6 +177,7 @@ async def _run_agent(
     )
     state.event_type = event.type
     state.directive = None
+    state.control_command = event.control.command if event.control else None
     if event.utterance:
         state.transcript = event.utterance.text
     if event.screen:
@@ -165,9 +185,9 @@ async def _run_agent(
         state.snapshot = event.screen.model_dump()
     if event.sensitive:
         state.is_sensitive = event.sensitive.entered
-        state.sensitive_reason = event.sensitive.reason
-    if event.control:
-        state.control_command = event.control.command
+        state.sensitive_reason = (
+            event.sensitive.reason if event.sensitive.entered else None
+        )
 
     try:
         out_dict = await _GRAPH.ainvoke(state)
@@ -185,7 +205,7 @@ async def _run_agent(
         cp_row.checkpoint_json = new_state.model_dump_json()
 
     if new_state.directive is None:
-        return _canned_response(event)
+        return _canned_or_fail(event, settings.app_env, "no_directive")
 
     from pydantic import TypeAdapter
 
@@ -281,8 +301,9 @@ async def handle_event(
     if db_sess is None:
         raise session_not_found()
 
-    if body.event_seq == db_sess.last_event_seq and db_sess.last_response_json:
-        return EventResponse.model_validate_json(db_sess.last_response_json)
+    last_response_json = db_sess.last_response_json
+    if body.event_seq == db_sess.last_event_seq and last_response_json:
+        return EventResponse.model_validate_json(last_response_json)
     if body.event_seq < db_sess.last_event_seq:
         raise stale_event()
 
@@ -291,7 +312,7 @@ async def handle_event(
 
     settings = get_settings()
     if settings.gemini_api_key == "ci-placeholder":
-        response = _canned_response(body)
+        response = _canned_or_fail(body, settings.app_env, "placeholder_gemini_key")
     else:
         cp_res = await db.execute(
             select(LangGraphCheckpoint).where(
@@ -327,7 +348,12 @@ async def handle_event(
         )
     )
     await db.commit()
-    log.info("event_processed", session_id=session_id, event_seq=body.event_seq)
+    log.info(
+        "event_processed",
+        session_id=session_id,
+        event_seq=body.event_seq,
+        stt_provider=body.utterance.stt_provider if body.utterance else None,
+    )
     return response
 
 

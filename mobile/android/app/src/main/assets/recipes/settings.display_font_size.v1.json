@@ -1,0 +1,67 @@
+{
+  "recipeId": "settings.display_font_size.v1",
+  "version": "1.0",
+  "appPackage": "com.android.settings",
+  "intentKeywords": [
+    "phone text size",
+    "display size",
+    "phone font size",
+    "system font",
+    "screen text"
+  ],
+  "steps": [
+    {
+      "stepId": "d1",
+      "caption": "Open Settings",
+      "speechText": "Settings-ai thiravum.",
+      "labels": [
+        "Settings",
+        "அமைப்புகள்"
+      ],
+      "viewIdHints": [],
+      "roles": [
+        "link_or_row",
+        "image_button"
+      ],
+      "regionHint": null,
+      "expectedPackage": "com.android.settings"
+    },
+    {
+      "stepId": "d2",
+      "caption": "Display",
+      "speechText": "Display-ai thodunga.",
+      "labels": [
+        "Display",
+        "Display & touch",
+        "திரை"
+      ],
+      "viewIdHints": [
+        "display"
+      ],
+      "roles": [
+        "text",
+        "list_item"
+      ],
+      "regionHint": null,
+      "expectedPackage": null
+    },
+    {
+      "stepId": "d3",
+      "caption": "Display size and text",
+      "speechText": "Display size and text-ai thodunga.",
+      "labels": [
+        "Display size and text",
+        "Font size"
+      ],
+      "viewIdHints": [
+        "font_size"
+      ],
+      "roles": [
+        "text",
+        "list_item"
+      ],
+      "regionHint": null,
+      "expectedPackage": null
+    }
+  ]
+}

@@ -1,29 +1,49 @@
 package ai.saarthi.net
 
 /**
- * TokenStore — in-memory Wispr token cache with auto-refresh.
+ * TokenStore — in-memory Wispr token cache with 80% lifetime auto-refresh,
+ * plus optional persistence adapter for deviceJwt.
  *
  * Rules (from 02-voice-pipeline-wispr-flow.md):
  * - Refresh at 80% of token lifetime
  * - Immediate refresh on 401 from Wispr
  * - One transparent retry after refresh
- * - Token is memory-only — never persisted to disk
- *
- * Full implementation in P5.
+ * - Wispr token is memory-only — never persisted to disk
  */
-class TokenStore {
-    private var token: String? = null
-    private var expiresAtMs: Long = 0L
-
-    fun hasValidToken(): Boolean {
-        val now = System.currentTimeMillis()
-        val lifetime = expiresAtMs - now
-        // Refresh at 80% lifetime consumed (i.e., < 20% remaining)
-        return token != null && lifetime > 0
+class TokenStore(
+    private val jwtPersistence: JwtPersistence? = null,
+) {
+    interface JwtPersistence {
+        fun load(): String?
+        fun save(jwt: String)
+        fun clear()
     }
 
-    fun store(newToken: String, expiresAtMs: Long) {
+    private var token: String? = null
+    private var issuedAtMs: Long = 0L
+    private var expiresAtMs: Long = 0L
+    private var cachedDeviceJwt: String? = jwtPersistence?.load()
+
+    fun hasValidToken(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return token != null && nowMs < expiresAtMs && !needsRefresh(nowMs)
+    }
+
+    /** Returns true when >= 80% of the token's lifetime has elapsed (or token is missing/expired). */
+    fun needsRefresh(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (token == null || expiresAtMs <= issuedAtMs) return true
+        if (nowMs >= expiresAtMs) return true
+        val totalLifetime = expiresAtMs - issuedAtMs
+        val elapsed = (nowMs - issuedAtMs).coerceAtLeast(0L)
+        return elapsed * 5L >= totalLifetime * 4L
+    }
+
+    fun store(
+        newToken: String,
+        expiresAtMs: Long,
+        issuedAtMs: Long = System.currentTimeMillis(),
+    ) {
         this.token = newToken
+        this.issuedAtMs = issuedAtMs
         this.expiresAtMs = expiresAtMs
     }
 
@@ -31,6 +51,19 @@ class TokenStore {
 
     fun invalidate() {
         token = null
+        issuedAtMs = 0L
         expiresAtMs = 0L
+    }
+
+    fun getDeviceJwt(): String? = cachedDeviceJwt ?: jwtPersistence?.load().also { cachedDeviceJwt = it }
+
+    fun setDeviceJwt(jwt: String) {
+        cachedDeviceJwt = jwt
+        jwtPersistence?.save(jwt)
+    }
+
+    fun clearDeviceJwt() {
+        cachedDeviceJwt = null
+        jwtPersistence?.clear()
     }
 }

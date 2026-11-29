@@ -28,4 +28,5 @@ data class RedactedElement(
     val region: String,  // 3×3 grid cell
     val clickable: Boolean,
     val visible: Boolean,
+    val checked: Boolean? = null,
 )
