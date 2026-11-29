@@ -66,6 +66,8 @@ class SessionStreamClient(
         }
     }
 
+    fun isConnected(): Boolean = connected.get()
+
     fun connect(resume: Boolean = false) {
         if (closed.get()) return
         openSocket(resume = resume)

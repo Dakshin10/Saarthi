@@ -7,6 +7,8 @@ import ai.saarthi.circle.CircleSession
 import ai.saarthi.net.BackendClient
 import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
+import ai.saarthi.net.model.DirectiveDto
+import ai.saarthi.net.model.StreamMessageDto
 import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.overlay.AssistantUiState
 import ai.saarthi.overlay.FloatingOverlayService
@@ -102,6 +104,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
             val firstExpPkg = steps.firstOrNull()?.expectedPackage ?: return 0
             return if (PostconditionEvaluator.matchesPackage(targetPackage, firstExpPkg)) 1 else 0
         }
+
+        /** Resolves an element ID such as "e12" against captured screen bounding boxes. */
+        fun resolveTargetRectForDirective(
+            targetId: String?,
+            bounds: List<RectF>?,
+        ): RectF? {
+            if (targetId.isNullOrBlank() || bounds.isNullOrEmpty()) return null
+            val idx = targetId.removePrefix("e").toIntOrNull() ?: return null
+            return bounds.getOrNull(idx)
+        }
     }
 
     private lateinit var overlayManager: OverlayManager
@@ -116,8 +128,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private var sessionActive = false
     private var preparingActive = false
+    private var liveAgentMode = false
     private var cardVisible = true
     private var isTransitioningStep = false
+    private var lastLiveScreenSigSent: String? = null
+    private var lastLiveSpokenKey: String? = null
+    private val latestPxBoundsBySnapshot = LinkedHashMap<String, List<RectF>>()
+    private var primaryLastPxBounds: List<RectF> = emptyList()
     private var steps: List<GuidedStepSpec> = emptyList()
     private var stepEngine: StepEngine<GuidedStepSpec> = StepEngine(emptyList())
     private var currentStep = 0
@@ -376,10 +393,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
         eventSeq: Int = 0,
         targetPackage: String? = null,
         launchTargetOnStart: Boolean = false,
+        liveAgentMode: Boolean = false,
     ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         cancelAllGuidedTimers()
         preparingActive = false
+        this.liveAgentMode = liveAgentMode
+        lastLiveScreenSigSent = null
+        lastLiveSpokenKey = null
+        latestPxBoundsBySnapshot.clear()
+        primaryLastPxBounds = emptyList()
 
         this.language = GuidedStrings.normalizeLang(language)
         this.completionText = completionText.ifBlank { GuidedStrings.defaultDone(this.language) }
@@ -445,7 +468,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 baseUrl = backendUrl,
                 sessionId = sessionId,
                 jwtProvider = { deviceJwt },
-                onMessage = { _ -> },
+                onMessage = { msg -> handleStreamMessage(msg) },
             ).also { it.connect(resume = false) }
             planAheadExecutor = PlanAheadExecutor(
                 onBackgroundReportScreen = { snap, stepId ->
@@ -453,6 +476,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 },
                 onBackgroundReportTap = { stepId, elId, snap ->
                     streamClient?.sendTapObserved(stepId, elId, snap.signature)
+                },
+                onServerIntervention = { dir ->
+                    mainHandler.post { applyServerDirective(dir) }
                 },
             ).apply {
                 loadPlan(
@@ -536,7 +562,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
         coordinator.nextTurn()
         circleSession.clear()
         preparingActive = false
+        liveAgentMode = false
         sessionActive = false
+        lastLiveScreenSigSent = null
+        lastLiveSpokenKey = null
+        latestPxBoundsBySnapshot.clear()
+        primaryLastPxBounds = emptyList()
         isTransitioningStep = false
         steps = emptyList()
         lastMatchedBounds = null
@@ -1033,6 +1064,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     latestFastSnap = snap
                     if (snap.windowClass != null) lastWindowClass = snap.windowClass
                     primaryRawNodesForRedact = rawNodes.toList()
+                    primaryLastPxBounds = pxBoundsList.toList()
+                    latestPxBoundsBySnapshot[snap.snapshotId] = primaryLastPxBounds
+                    while (latestPxBoundsBySnapshot.size > 4) {
+                        val oldestKey = latestPxBoundsBySnapshot.keys.firstOrNull() ?: break
+                        latestPxBoundsBySnapshot.remove(oldestKey)
+                    }
                     primaryRootPkg = rootPkg
                     primaryRootWinClass = rootWinClass
                 }
@@ -1179,6 +1216,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val nodesToRedact = primaryRawNodesForRedact
         val rPkg = primaryRootPkg
         val rWin = primaryRootWinClass
+        val rSnapId = latestFastSnap?.snapshotId ?: "live_${System.currentTimeMillis()}"
         val resolvedNull = matchedBounds == null
         if (nodesToRedact != null && rPkg != null &&
             (planAheadExecutor != null || streamClient != null || backendClient != null || (visualFallbackEnabled && resolvedNull))
@@ -1187,15 +1225,45 @@ class SaarthiAccessibilityService : AccessibilityService() {
             redactionJob = serviceScope.launch {
                 val redacted = withContext(Dispatchers.Default) {
                     ScreenNormalizer.normalizeAndRedact(
-                        snapshotId = "live_${System.currentTimeMillis()}",
+                        snapshotId = rSnapId,
                         packageName = rPkg,
                         windowClass = rWin,
                         rawNodes = nodesToRedact,
                     )
                 } ?: return@launch
                 latestRedactedSnapshot = redacted
-                planAheadExecutor?.onScreenUpdated(redacted, language)
-                    ?: streamClient?.sendScreenUpdate(redacted, currentStepSpec.stepId)
+                val sentOverWs = if (planAheadExecutor != null) {
+                    planAheadExecutor?.onScreenUpdated(redacted, language)
+                    streamClient?.isConnected() == true
+                } else {
+                    streamClient?.sendScreenUpdate(redacted, currentStepSpec.stepId) == true
+                }
+                if (!sentOverWs &&
+                    (liveAgentMode || resolvedNull) &&
+                    lastLiveScreenSigSent != redacted.signature
+                ) {
+                    val client = backendClient
+                    val sessId = backendSessionId
+                    if (client != null && sessId != null) {
+                        lastLiveScreenSigSent = redacted.signature
+                        val respJson = runCatching {
+                            client.sendEvent(
+                                sessionId = sessId,
+                                eventSeq = ++backendEventSeq,
+                                eventType = "SCREEN_CHANGED",
+                                snapshot = redacted,
+                                stepId = currentStepSpec.stepId,
+                            )
+                        }.getOrNull()
+                        val dirObj = respJson?.optJSONObject("directive")
+                        val parsedDir = dirObj?.let {
+                            runCatching { DirectiveDto.fromJson(it) }.getOrNull()
+                        }
+                        if (parsedDir != null) {
+                            mainHandler.post { applyServerDirective(parsedDir) }
+                        }
+                    }
+                }
                 if (visualFallbackEnabled &&
                     resolvedNull &&
                     VisionFallbackHelper.isTreeSparse(redacted.elements) &&
@@ -1273,6 +1341,172 @@ class SaarthiAccessibilityService : AccessibilityService() {
             if (matchedBounds == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE) {
                 overlayManager.hideHighlight()
             }
+        }
+    }
+
+    private fun handleStreamMessage(msg: StreamMessageDto) {
+        when (msg) {
+            is StreamMessageDto.StepDirective -> {
+                planAheadExecutor?.onServerStreamMessage(msg)
+                    ?: mainHandler.post { applyServerDirective(msg.directive) }
+            }
+            is StreamMessageDto.Speak -> {
+                mainHandler.post {
+                    applyServerDirective(
+                        DirectiveDto.Ask(
+                            speechText = msg.speechText,
+                            captionText = msg.captionText,
+                            chips = msg.chips,
+                        )
+                    )
+                }
+            }
+            is StreamMessageDto.Halt -> {
+                mainHandler.post {
+                    applyServerDirective(
+                        DirectiveDto.Hold(
+                            reason = msg.reason,
+                            speechText = msg.speechText,
+                            captionText = msg.captionText,
+                        )
+                    )
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun applyServerDirective(directive: DirectiveDto) {
+        if (!sessionActive || !::overlayManager.isInitialized) return
+        when (directive) {
+            is DirectiveDto.GuideStep -> {
+                val bounds = latestPxBoundsBySnapshot[directive.snapshotId] ?: primaryLastPxBounds
+                val targetRect = resolveTargetRectForDirective(directive.targetId, bounds)
+                lastMatchedBounds = targetRect
+                mainHandler.removeCallbacks(missingTargetRunnable)
+                val spokenKey = "${directive.snapshotId}:${directive.targetId}:${directive.captionText}"
+                if (lastLiveSpokenKey != spokenKey) {
+                    lastLiveSpokenKey = spokenKey
+                    speakInLanguage(directive.speechText)
+                }
+                val idx = currentStep.coerceIn(0, steps.lastIndex.coerceAtLeast(0))
+                val (kbVisible, kbTopPx) = detectKeyboardBounds()
+                overlayManager.showStep(
+                    stepIndex = directive.stepIndex.coerceAtLeast(idx + 1),
+                    stepTotal = maxOf(directive.stepTotal, steps.size, 1),
+                    captionText = directive.captionText,
+                    targetBoundsPx = targetRect,
+                    targetCalloutText = directive.captionText,
+                    language = language,
+                    noticeText = null,
+                    isHold = false,
+                    strongPulse = coordinator.strongPulseActive,
+                    keyboardVisible = kbVisible,
+                    keyboardTopPx = kbTopPx,
+                    onRepeat = { speakInLanguage(directive.speechText) },
+                    onBack = { goBackOneStep() },
+                    onNext = { advanceStepManually() },
+                    onStop = { stopGuidance() },
+                )
+            }
+            is DirectiveDto.ScrollHint -> {
+                val dir = if (directive.direction.equals("up", ignoreCase = true)) {
+                    OverlayManager.OffScreenDirection.UP
+                } else {
+                    OverlayManager.OffScreenDirection.DOWN
+                }
+                lastMatchedBounds = null
+                mainHandler.removeCallbacks(missingTargetRunnable)
+                speakInLanguage(directive.speechText)
+                val idx = currentStep.coerceIn(0, steps.lastIndex.coerceAtLeast(0))
+                overlayManager.showStep(
+                    stepIndex = idx + 1,
+                    stepTotal = maxOf(steps.size, 1),
+                    captionText = directive.captionText,
+                    targetBoundsPx = null,
+                    language = language,
+                    offScreenDirection = dir,
+                    onRepeat = { speakInLanguage(directive.speechText) },
+                    onBack = { goBackOneStep() },
+                    onNext = { advanceStepManually() },
+                    onStop = { stopGuidance() },
+                )
+            }
+            is DirectiveDto.Complete -> {
+                completionText = directive.captionText.ifBlank { completionText }
+                showCompletionAndScheduleDismiss()
+            }
+            is DirectiveDto.Hold -> {
+                coordinator.onSensitiveHold(true)
+                cancelStepTimers()
+                lastMatchedBounds = null
+                speakInLanguage(directive.speechText)
+                overlayManager.showStep(
+                    stepIndex = currentStep.coerceIn(0, steps.lastIndex.coerceAtLeast(0)) + 1,
+                    stepTotal = maxOf(steps.size, 1),
+                    captionText = directive.captionText,
+                    targetBoundsPx = null,
+                    language = language,
+                    isHold = true,
+                    onRepeat = { speakInLanguage(directive.speechText) },
+                    onBack = {},
+                    onStop = { stopGuidance() },
+                )
+            }
+            is DirectiveDto.Ask -> {
+                lastMatchedBounds = null
+                speakInLanguage(directive.speechText)
+                overlayManager.showStep(
+                    stepIndex = currentStep.coerceIn(0, steps.lastIndex.coerceAtLeast(0)) + 1,
+                    stepTotal = maxOf(steps.size, 1),
+                    captionText = directive.captionText,
+                    targetBoundsPx = null,
+                    language = language,
+                    options = directive.chips,
+                    onOptionSelected = { chosen ->
+                        val client = backendClient
+                        val sid = backendSessionId
+                        if (client != null && sid != null) {
+                            serviceScope.launch {
+                                val respJson = runCatching {
+                                    client.sendEvent(
+                                        sessionId = sid,
+                                        eventSeq = ++backendEventSeq,
+                                        eventType = "UTTERANCE",
+                                        transcript = chosen,
+                                        snapshot = latestRedactedSnapshot,
+                                    )
+                                }.getOrNull()
+                                val dirObj = respJson?.optJSONObject("directive")
+                                val parsedDir = dirObj?.let {
+                                    runCatching { DirectiveDto.fromJson(it) }.getOrNull()
+                                }
+                                if (parsedDir != null) {
+                                    mainHandler.post { applyServerDirective(parsedDir) }
+                                }
+                            }
+                        }
+                    },
+                    onRepeat = { speakInLanguage(directive.speechText) },
+                    onBack = { goBackOneStep() },
+                    onStop = { stopGuidance() },
+                )
+            }
+            is DirectiveDto.Speak -> {
+                speakInLanguage(directive.speechText)
+                overlayManager.showStep(
+                    stepIndex = currentStep.coerceIn(0, steps.lastIndex.coerceAtLeast(0)) + 1,
+                    stepTotal = maxOf(steps.size, 1),
+                    captionText = directive.captionText,
+                    targetBoundsPx = lastMatchedBounds,
+                    language = language,
+                    onRepeat = { speakInLanguage(directive.speechText) },
+                    onBack = { goBackOneStep() },
+                    onNext = { advanceStepManually() },
+                    onStop = { stopGuidance() },
+                )
+            }
+            else -> Unit
         }
     }
 

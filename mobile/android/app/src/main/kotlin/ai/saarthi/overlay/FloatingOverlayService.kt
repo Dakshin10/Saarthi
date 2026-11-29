@@ -42,6 +42,7 @@ class FloatingOverlayService : Service() {
         const val EXTRA_EVENT_SEQ = "event_seq"
         const val EXTRA_TARGET_PACKAGE = "target_package"
         const val EXTRA_LAUNCH_TARGET = "launch_target"
+        const val EXTRA_LIVE_AGENT_MODE = "live_agent_mode"
 
         fun startBubble(context: Context) {
             val intent = Intent(context, FloatingOverlayService::class.java).apply {
@@ -65,6 +66,7 @@ class FloatingOverlayService : Service() {
             eventSeq: Int = 0,
             targetPackage: String? = null,
             launchTargetOnStart: Boolean = false,
+            liveAgentMode: Boolean = false,
         ) {
             val intent = Intent(context, FloatingOverlayService::class.java).apply {
                 action = ACTION_START_GUIDANCE
@@ -77,6 +79,7 @@ class FloatingOverlayService : Service() {
                 putExtra(EXTRA_EVENT_SEQ, eventSeq)
                 putExtra(EXTRA_TARGET_PACKAGE, targetPackage)
                 putExtra(EXTRA_LAUNCH_TARGET, launchTargetOnStart)
+                putExtra(EXTRA_LIVE_AGENT_MODE, liveAgentMode)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -153,6 +156,7 @@ class FloatingOverlayService : Service() {
                 val eventSeq = intent.getIntExtra(EXTRA_EVENT_SEQ, 0)
                 val targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE)
                 val launchTargetOnStart = intent.getBooleanExtra(EXTRA_LAUNCH_TARGET, false)
+                val liveAgentMode = intent.getBooleanExtra(EXTRA_LIVE_AGENT_MODE, false)
 
                 steps = parseSteps(stepsJson)
                 currentIndex = if (launchTargetOnStart && !targetPackage.isNullOrBlank() &&
@@ -177,6 +181,7 @@ class FloatingOverlayService : Service() {
                         eventSeq = eventSeq,
                         targetPackage = targetPackage,
                         launchTargetOnStart = launchTargetOnStart,
+                        liveAgentMode = liveAgentMode,
                     )
                 } else if (Settings.canDrawOverlays(this)) {
                     ensureTts()

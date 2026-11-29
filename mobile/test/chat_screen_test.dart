@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:saarthi/core/app_language.dart';
 import 'package:saarthi/core/backend_api.dart';
 import 'package:saarthi/features/conversation/chat_screen.dart';
@@ -11,6 +16,7 @@ void main() {
   MethodCall? capturedCall;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     appLanguage.value = AppLanguage.en;
     capturedCall = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -29,7 +35,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
 
     expect(find.text('Saarthi Chat'), findsOneWidget);
-    expect(find.text('Increase WhatsApp font size'), findsOneWidget);
+    expect(find.text('Turn on Bluetooth'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'WhatsApp font size');
     await tester.tap(find.byIcon(Icons.send));
@@ -60,33 +66,70 @@ void main() {
     expect((steps.first as Map)['speechText'], isNotEmpty);
   });
 
-  testWidgets('Offline notifications plan renders 5 steps in English', (tester) async {
+  testWidgets('Offline unknown query does not fake font size and offers honest connection notice',
+      (tester) async {
     appLanguage.value = AppLanguage.en;
-    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(backendApi: SaarthiBackendApi()),
+      ),
+    );
 
-    await tester.enterText(find.byType(TextField), 'Turn off WhatsApp notifications');
+    await tester.enterText(find.byType(TextField), 'How do I brew coffee?');
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
 
-    expect(find.text('Start Guidance'), findsOneWidget);
-    await tester.tap(find.text('Start Guidance'));
-    await tester.pumpAndSettle();
-
-    expect(capturedCall?.method, 'startGuidance');
-    final args = capturedCall?.arguments as Map<dynamic, dynamic>;
-    expect(args['language'], 'en');
-    final steps = args['steps'] as List<dynamic>;
-    expect(steps.length, 5);
-    expect((steps.last as Map)['labels'], contains('Conversation tones'));
+    expect(find.textContaining('Font size'), findsNothing);
+    expect(find.textContaining('Saarthi server is not connected'), findsOneWidget);
+    expect(find.text('Start Guidance'), findsNothing);
   });
 
-  testWidgets('Offline wallpaper plan renders 6 steps in Tamil', (tester) async {
+  testWidgets('Dynamic backend plan renders custom multi-step app guidance in Tamil',
+      (tester) async {
     appLanguage.value = AppLanguage.ta;
-    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    final dynamicClient = MockClient((request) async {
+      if (request.url.path == '/v1/devices/register') {
+        return http.Response(jsonEncode({'device_token': 'tok_ta'}), 201);
+      }
+      if (request.url.path == '/v1/sessions') {
+        return http.Response(jsonEncode({'session_id': 'sess_ta'}), 201);
+      }
+      return http.Response(
+        jsonEncode({
+          'app_package': 'com.instagram.android',
+          'live_agent_active': true,
+          'directive': {
+            'type': 'CONFIRM_INTENT',
+            'speech_text': 'Instagram settings திறக்கலாமா?',
+            'caption_text': 'Instagram settings திறக்கலாமா?',
+            'chips': ['தொடங்கு', 'ரத்து'],
+          },
+          'high_level_plan': [
+            'Open Instagram',
+            'Tap Profile',
+            'Tap Settings and privacy',
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    final api = SaarthiBackendApi(client: dynamicClient);
 
-    await tester.enterText(find.byType(TextField), 'WhatsApp வால்பேப்பர் மாற்று');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(backendApi: api),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Instagram private account');
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
+
+    expect(find.text('Open Instagram'), findsOneWidget);
+    expect(find.text('Tap Profile'), findsOneWidget);
+    expect(find.text('Tap Settings and privacy'), findsOneWidget);
 
     final startBtn = find.text('வழிகாட்டுதலைத் தொடங்கு');
     await tester.ensureVisible(startBtn);
@@ -96,9 +139,8 @@ void main() {
     expect(capturedCall?.method, 'startGuidance');
     final args = capturedCall?.arguments as Map<dynamic, dynamic>;
     expect(args['language'], 'ta');
-    final steps = args['steps'] as List<dynamic>;
-    expect(steps.length, 6);
-    expect((steps[4] as Map)['labels'], contains('Wallpaper'));
+    expect(args['package'], 'com.instagram.android');
+    expect(args['liveAgentMode'], isTrue);
   });
 
   testWidgets('Offline voice check shows message, plays clip, and renders tappable offline cards', (tester) async {
@@ -319,6 +361,7 @@ void main() {
     expect(parsed.steps.first.expectedAfter, {'package': 'com.whatsapp'});
 
     final offline = SaarthiBackendApi().offlinePlanFor('Increase WhatsApp font size', AppLanguage.en);
-    expect(offline.steps.last.toMap()['expectedAfter'], isNotNull);
+    expect(offline.appPackage, 'com.whatsapp');
+    expect(offline.steps.first.expectedPackage, 'com.whatsapp');
   });
 }

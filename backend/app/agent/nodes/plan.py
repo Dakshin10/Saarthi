@@ -1,6 +1,7 @@
 """Plan generation and intent-confirmation nodes (P6)."""
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -24,6 +25,87 @@ from app.db.database import get_session_factory
 from app.integrations.gemini import call_gemini_structured
 from app.nav.planner import plan_from_nav_kb
 from app.recipes.loader import find_recipe
+
+
+_SYSTEM_SETTING_KEYWORDS: tuple[str, ...] = (
+    "bluetooth",
+    "wi-fi",
+    "wifi",
+    "hotspot",
+    "tether",
+    "airplane",
+    "flight mode",
+    "brightness",
+    "dark mode",
+    "night light",
+    "battery",
+    "volume",
+    "sound",
+    "ringtone",
+    "vibrate",
+    "do not disturb",
+    "dnd",
+    "storage",
+    "location",
+    "gps",
+    "accessibility",
+    "talkback",
+    "privacy",
+    "security",
+    "fingerprint",
+    "screen lock",
+    "mobile data",
+    "sim",
+    "date",
+    "time zone",
+    "language",
+    "keyboard",
+)
+
+
+def _has_system_setting_keyword(text: str | None) -> bool:
+    lower = (text or "").lower()
+    if not lower:
+        return False
+    return any(
+        re.search(rf"(^|[^a-z0-9]){re.escape(kw)}([^a-z0-9]|$)", lower)
+        for kw in _SYSTEM_SETTING_KEYWORDS
+    )
+
+
+def _resolve_installed_package(
+    app: str | None,
+    transcript: str | None = None,
+    device_apps: list[dict[str, str]] | None = None,
+) -> str | None:
+    """Resolve package dynamically from phone's installed apps, common AOSP defaults, or system Settings."""
+    candidates = [c.strip().lower() for c in (app, transcript) if c and c.strip()]
+    if device_apps and candidates:
+        sorted_apps = sorted(
+            device_apps,
+            key=lambda item: len(str(item.get("label", ""))),
+            reverse=True,
+        )
+        for app_item in sorted_apps:
+            lbl = str(app_item.get("label", "")).strip().lower()
+            pkg = str(app_item.get("package_name", "")).strip()
+            if len(lbl) < 2 or not pkg:
+                continue
+            pat = re.compile(rf"(^|[^\w]){re.escape(lbl)}([^\w]|$)")
+            if any(cand == lbl or pat.search(cand) for cand in candidates):
+                return pkg
+
+    if app:
+        known = _app_to_package(app)
+        if known is not None:
+            return known
+    if transcript:
+        known_from_text = _app_to_package(transcript)
+        if known_from_text is not None:
+            return known_from_text
+    if any(_has_system_setting_keyword(c) for c in candidates):
+        return "com.android.settings"
+    return None
 
 
 def _app_to_package(app: str | None) -> str | None:
@@ -66,7 +148,9 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     if state.directive is not None:
         return {}
 
-    app_pkg = _app_to_package(state.app)
+    app_pkg = _resolve_installed_package(
+        state.app, state.transcript, state.device_apps
+    )
     snap = state.snapshot or {}
     raw_transcript = (state.transcript or "").strip()
     raw_goal = state.goal.replace("_", " ").strip() if state.goal else ""
@@ -162,6 +246,36 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     gemini_calls = state.gemini_calls + 1
 
     if raw is None:
+        # If target app/Settings is known before opening, enter live screen mode immediately
+        # so the live agent reads the actual UI once opened instead of failing blind.
+        goal_text = (state.goal or state.transcript or "").strip()
+        if (
+            state.current_step == 0
+            and not state.plan
+            and state.snapshot is None
+            and app_pkg is not None
+            and goal_text
+        ):
+            target_label = state.app or ("Settings" if app_pkg == "com.android.settings" else "the app")
+            dynamic_steps = [
+                f"Open {target_label}",
+                f"Look for {goal_text}",
+            ]
+            speech_txt, cap_txt = build_grounded_confirm_speech(
+                goal_text, len(dynamic_steps), state.prefs.language
+            )
+            return {
+                "phase": "confirming",
+                "live_agent_active": True,
+                "high_level_plan": dynamic_steps,
+                "gemini_calls": gemini_calls,
+                "directive": ConfirmIntentDirective(
+                    speech_text=speech_txt,
+                    caption_text=cap_txt,
+                    chips=build_grounded_confirm_chips(state.prefs.language),
+                ).model_dump(),
+            }
+
         # Timeout / invalid JSON fallback (H3/H4) — preserve state
         return {
             "gemini_calls": gemini_calls,
@@ -184,7 +298,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "directive": AskDirective(
                 speech_text="Idha sariya purinjikala. Konjam theliva sollunga.",
                 caption_text="I didn't quite catch that. Could you rephrase?",
-                chips=["WhatsApp Font", "Phone Settings"],
+                chips=["Open Settings", "Help with an app"],
             ).model_dump(),
         }
 

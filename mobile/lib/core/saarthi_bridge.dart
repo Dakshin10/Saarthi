@@ -11,7 +11,9 @@ class SaarthiBridge {
     required AppLanguage language,
     String completionText = '',
     String? packageName,
+    String? settingsAction,
     bool launchTargetOnStart = false,
+    bool liveAgentMode = false,
     String? backendUrl,
     String? sessionId,
     String? deviceJwt,
@@ -23,7 +25,9 @@ class SaarthiBridge {
         'language': language.code,
         'completionText': completionText,
         'package': packageName,
+        if (settingsAction != null) 'settingsAction': settingsAction,
         'launchTargetOnStart': launchTargetOnStart,
+        'liveAgentMode': liveAgentMode,
         'backendUrl': backendUrl,
         'sessionId': sessionId,
         'deviceJwt': deviceJwt,
@@ -141,6 +145,41 @@ class SaarthiBridge {
       return ok ?? false;
     } catch (_) {
       return false;
+    }
+  }
+
+  static Future<List<Map<String, String>>> getInstalledApps() async {
+    try {
+      final raw = await _channel.invokeListMethod<dynamic>('getInstalledApps');
+      if (raw == null) return const [];
+      return raw
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => {
+                'label': (m['label'] ?? '').toString(),
+                'packageName': (m['packageName'] ?? '').toString(),
+              })
+          .where((m) => m['packageName']!.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<Map<String, String>?> resolveInstalledApp(String query) async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'resolveInstalledApp',
+        {'query': query},
+      );
+      if (raw == null || raw['packageName'] == null) return null;
+      return {
+        'packageName': raw['packageName'].toString(),
+        'label': (raw['label'] ?? raw['packageName']).toString(),
+        if (raw['settingsAction'] != null)
+          'settingsAction': raw['settingsAction'].toString(),
+      };
+    } catch (_) {
+      return null;
     }
   }
 

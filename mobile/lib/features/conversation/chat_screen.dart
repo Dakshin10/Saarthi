@@ -123,22 +123,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _controller.clear();
     final lang = appLanguage.value;
 
-    final instant = _api.instantLocalPlanFor(text, lang);
-    if (instant != null) {
-      setState(() {
-        _messages.add(ChatMessage(isUser: true, text: text));
-        _messages.add(
-          ChatMessage(
-            isUser: false,
-            text: instant.replyText,
-            plan: instant.steps.isNotEmpty ? instant : null,
-          ),
-        );
-      });
-      await _launchPlanGuidance(instant);
-      return;
-    }
-
     setState(() {
       _messages.add(ChatMessage(isUser: true, text: text));
       _sending = true;
@@ -188,7 +172,9 @@ class _ChatScreenState extends State<ChatScreen> {
       language: appLanguage.value,
       completionText: plan.completionText,
       packageName: plan.appPackage,
+      settingsAction: plan.settingsAction,
       launchTargetOnStart: plan.launchTargetOnStart,
+      liveAgentMode: plan.isLiveAgent,
       backendUrl: _api.activeBase,
       sessionId: _api.sessionId,
       deviceJwt: _api.deviceJwt,
@@ -230,9 +216,9 @@ class _ChatScreenState extends State<ChatScreen> {
           hi: 'अपना संदेश लिखें…',
         );
         final quickPrompts = [
-          pickLang(lang, en: 'Increase WhatsApp font size', ta: 'WhatsApp எழுத்து அளவு பெரிதாக்கு', hi: 'WhatsApp फ़ॉन्ट बड़ा करें'),
-          pickLang(lang, en: 'Turn on Wi-Fi', ta: 'Wi-Fi இயக்கவும்', hi: 'वाई-फ़ाई चालू करें'),
-          pickLang(lang, en: 'Increase phone text size', ta: 'போன் எழுத்து அளவு பெரிதாக்கு', hi: 'फ़ोन टेक्स्ट बड़ा करें'),
+          pickLang(lang, en: 'Turn on Bluetooth', ta: 'Bluetooth இயக்கவும்', hi: 'ब्लूटूथ चालू करें'),
+          pickLang(lang, en: 'Turn on captions in YouTube', ta: 'YouTube captions இயக்கவும்', hi: 'YouTube कैप्शन चालू करें'),
+          pickLang(lang, en: 'Send a photo on WhatsApp', ta: 'WhatsApp-ல் புகைப்படம் அனுப்பு', hi: 'WhatsApp पर फोटो भेजें'),
         ];
 
         return Scaffold(
@@ -577,34 +563,34 @@ class _OfflinePlansList extends StatelessWidget {
   Widget build(BuildContext context) {
     final cards = <({String title, String subtitle, String prompt, IconData icon})>[
       (
-        title: pickLang(lang, en: 'WhatsApp Font Size', ta: 'WhatsApp எழுத்து அளவு', hi: 'WhatsApp फ़ॉन्ट आकार'),
-        subtitle: pickLang(lang, en: 'Make WhatsApp chat text larger', ta: 'எழுத்துகளைப் பெரிதாக்க', hi: 'चैट टेक्स्ट बड़ा करें'),
-        prompt: 'Increase font size in WhatsApp',
-        icon: Icons.format_size_rounded,
+        title: pickLang(lang, en: 'Open Settings', ta: 'Settings திறக்கவும்', hi: 'Settings खोलें'),
+        subtitle: pickLang(lang, en: 'Open phone Settings app', ta: 'போன் அமைப்புகளைத் திறக்க', hi: 'फ़ोन सेटिंग्स खोलें'),
+        prompt: 'Open Settings',
+        icon: Icons.settings_outlined,
       ),
       (
-        title: pickLang(lang, en: 'WhatsApp Notifications', ta: 'WhatsApp அறிவிப்புகள்', hi: 'WhatsApp नोटिफिकेशन'),
-        subtitle: pickLang(lang, en: 'Change message alerts and tones', ta: 'செய்தி ஒலியை மாற்ற', hi: 'अलर्ट और टोन बदलें'),
-        prompt: 'Change WhatsApp notifications',
-        icon: Icons.notifications_active_outlined,
+        title: pickLang(lang, en: 'Open WhatsApp', ta: 'WhatsApp திறக்கவும்', hi: 'WhatsApp खोलें'),
+        subtitle: pickLang(lang, en: 'Open WhatsApp messages', ta: 'WhatsApp திறக்க', hi: 'WhatsApp खोलें'),
+        prompt: 'Open WhatsApp',
+        icon: Icons.chat_outlined,
       ),
       (
-        title: pickLang(lang, en: 'WhatsApp Wallpaper', ta: 'WhatsApp வால்பேப்பர்', hi: 'WhatsApp वॉलपेपर'),
-        subtitle: pickLang(lang, en: 'Change your chat background', ta: 'பின்னணியை மாற்ற', hi: 'चैट बैकग्राउंड बदलें'),
-        prompt: 'Change WhatsApp wallpaper',
-        icon: Icons.wallpaper_outlined,
+        title: pickLang(lang, en: 'Open YouTube', ta: 'YouTube திறக்கவும்', hi: 'YouTube खोलें'),
+        subtitle: pickLang(lang, en: 'Open YouTube videos', ta: 'YouTube திறக்க', hi: 'YouTube खोलें'),
+        prompt: 'Open YouTube',
+        icon: Icons.play_circle_outline,
       ),
       (
-        title: pickLang(lang, en: 'Phone Wi-Fi', ta: 'போன் Wi-Fi', hi: 'फ़ोन वाई-फ़ाई'),
-        subtitle: pickLang(lang, en: 'Turn on or connect Wi-Fi', ta: 'Wi-Fi இணைக்க', hi: 'वाई-फ़ाई चालू करें'),
-        prompt: 'Turn on Wi-Fi in phone settings',
-        icon: Icons.wifi_rounded,
+        title: pickLang(lang, en: 'Open Chrome', ta: 'Chrome திறக்கவும்', hi: 'Chrome खोलें'),
+        subtitle: pickLang(lang, en: 'Open web browser', ta: 'இணைய உலாவி திறக்க', hi: 'ब्राउज़र खोलें'),
+        prompt: 'Open Chrome',
+        icon: Icons.public_outlined,
       ),
       (
-        title: pickLang(lang, en: 'Phone Text Size', ta: 'போன் எழுத்து அளவு', hi: 'फ़ोन टेक्स्ट आकार'),
-        subtitle: pickLang(lang, en: 'Make phone display text larger', ta: 'திரை எழுத்தை பெரிதாக்க', hi: 'स्क्रीन टेक्स्ट बड़ा करें'),
-        prompt: 'Increase phone display font size',
-        icon: Icons.display_settings_outlined,
+        title: pickLang(lang, en: 'Open Camera', ta: 'Camera திறக்கவும்', hi: 'Camera खोलें'),
+        subtitle: pickLang(lang, en: 'Take a photo or video', ta: 'புகைப்படம் எடுக்க', hi: 'फोटो या वीडियो लें'),
+        prompt: 'Open Camera',
+        icon: Icons.camera_alt_outlined,
       ),
     ];
 

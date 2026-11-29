@@ -220,6 +220,7 @@ def _build_live_prompt(
         "You are Saarthi's live screen guide for elderly smartphone users in India.\n"
         "Pick ONE next grounded action from the current redacted screen.\n"
         "Never output coordinates. Use only element_id values from Elements below.\n"
+        "If the target option isn't on this screen, tap Search / Menu or scroll_down to find it.\n"
         "Keep instruction <= 15 words, plain words, no technical jargon.\n"
         f"Goal: {goal}\n"
         f"Language: {language}\n"

@@ -44,17 +44,20 @@ class SaarthiHostApiImpl(
                     val language = call.argument<String>("language") ?: "en"
                     val completionText = call.argument<String>("completionText") ?: ""
                     val targetPkg = call.argument<String>("package")
+                    val settingsAction = call.argument<String>("settingsAction")
                     val launchOnStart = call.argument<Boolean>("launchTargetOnStart") ?: false
+                    val liveAgentMode = call.argument<Boolean>("liveAgentMode") ?: false
                     val backendUrl = call.argument<String>("backendUrl")
                     val sessionId = call.argument<String>("sessionId")
                     val deviceJwt = call.argument<String>("deviceJwt")
                     val eventSeq = call.argument<Int>("eventSeq") ?: 0
 
-                    val resolvedIntent = if (!targetPkg.isNullOrBlank()) {
-                        resolveLaunchIntent(targetPkg)
-                    } else {
-                        null
+                    val resolvedIntent = when {
+                        !settingsAction.isNullOrBlank() -> resolveSettingsIntent(settingsAction)
+                        !targetPkg.isNullOrBlank() -> resolveLaunchIntent(targetPkg)
+                        else -> null
                     }
+                    val effectivePkg = targetPkg ?: if (!settingsAction.isNullOrBlank()) "com.android.settings" else null
                     val launched = resolvedIntent != null
 
                     val a11y = SaarthiAccessibilityService.instance
@@ -69,8 +72,9 @@ class SaarthiHostApiImpl(
                             sessionId = sessionId,
                             deviceJwt = deviceJwt,
                             eventSeq = eventSeq,
-                            targetPackage = targetPkg,
+                            targetPackage = effectivePkg,
                             launchTargetOnStart = launched,
+                            liveAgentMode = liveAgentMode,
                         )
                         FloatingOverlayService.syncGuidanceNotification(context)
                     } else {
@@ -83,18 +87,19 @@ class SaarthiHostApiImpl(
                             sessionId = sessionId,
                             deviceJwt = deviceJwt,
                             eventSeq = eventSeq,
-                            targetPackage = targetPkg,
+                            targetPackage = effectivePkg,
                             launchTargetOnStart = launched,
+                            liveAgentMode = liveAgentMode,
                         )
                     }
 
-                    if (!targetPkg.isNullOrBlank()) {
+                    if (!effectivePkg.isNullOrBlank()) {
                         if (resolvedIntent != null) {
                             context.startActivity(resolvedIntent)
                         } else if (launchOnStart) {
                             // Offer Play Store listing if the requested app is not installed
                             runCatching {
-                                context.startActivity(AppLaunchHelper.buildPlayStoreIntent(targetPkg))
+                                context.startActivity(AppLaunchHelper.buildPlayStoreIntent(effectivePkg))
                             }
                         }
                     } else {
@@ -106,6 +111,39 @@ class SaarthiHostApiImpl(
                         context.startActivity(home)
                     }
                     result.success(true)
+                }
+                "getInstalledApps" -> {
+                    val deviceCtx = DeviceContextProvider.snapshot(context)
+                    val list = deviceCtx.apps
+                        .filter { it.launchable && it.enabled }
+                        .map { mapOf("label" to it.label, "packageName" to it.packageName) }
+                    result.success(list)
+                }
+                "resolveInstalledApp" -> {
+                    val query = call.argument<String>("query").orEmpty()
+                    val deviceCtx = DeviceContextProvider.snapshot(context)
+                    val matchedApp = deviceCtx.findAppInUtterance(query)
+                    if (matchedApp != null) {
+                        result.success(
+                            mapOf(
+                                "packageName" to matchedApp.packageName,
+                                "label" to matchedApp.label,
+                            )
+                        )
+                    } else {
+                        val settingsAct = DeviceContextProvider.resolveSettingsAction(query, context.packageManager)
+                        if (settingsAct != null) {
+                            result.success(
+                                mapOf(
+                                    "packageName" to "com.android.settings",
+                                    "label" to "Settings",
+                                    "settingsAction" to settingsAct,
+                                )
+                            )
+                        } else {
+                            result.success(null)
+                        }
+                    }
                 }
                 "showPreparingGuide" -> {
                     val caption = call.argument<String>("caption") ?: "Preparing guide..."
@@ -292,6 +330,12 @@ class SaarthiHostApiImpl(
             }
         }
         return obj
+    }
+
+    private fun resolveSettingsIntent(action: String): Intent? {
+        val intent = Intent(action).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        if (context.packageManager.resolveActivity(intent, 0) != null) return intent
+        return Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     }
 
     private fun resolveLaunchIntent(pkgOrName: String, userRequest: String? = null): Intent? {

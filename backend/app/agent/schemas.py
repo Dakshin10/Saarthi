@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
 class ElementRole(StrEnum):
@@ -178,6 +178,15 @@ class Plan(BaseModel):
     completion_check: Postcondition
 
 
+class DeviceAppItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    label: str
+    package_name: str = Field(
+        validation_alias=AliasChoices("package_name", "packageName")
+    )
+
+
 class UtterancePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -186,6 +195,7 @@ class UtterancePayload(BaseModel):
     stt_provider: str | None = None
     stt_latency_ms: int | None = None
     audio_seconds: float = 0.0
+    device_apps: list[DeviceAppItem] = Field(default_factory=list)
 
 
 class ScreenChangedPayload(BaseModel):
@@ -362,6 +372,8 @@ class EventResponse(BaseModel):
     plan: Plan | None = None
     app_package: str | None = None
     high_level_plan: list[str] = Field(default_factory=list)
+    live_agent_active: bool = False
+    settings_action: str | None = None
 
 
 class ErrorDetail(BaseModel):

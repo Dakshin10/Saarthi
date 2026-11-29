@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
+import '../../core/backend_api.dart';
 import '../../core/saarthi_bridge.dart';
 
 /// Preferences screen (P4) — language selection (English / Tamil / Hindi),
-/// speech rate, caption script, echo, visual fallback (off), share contact names (off).
+/// speech rate, caption script, echo, visual fallback (off), share contact names (off),
+/// and backend Server URL configuration for live AI navigation on physical phones.
 class PreferencesScreen extends StatefulWidget {
   const PreferencesScreen({super.key});
 
@@ -13,11 +15,52 @@ class PreferencesScreen extends StatefulWidget {
 }
 
 class _PreferencesScreenState extends State<PreferencesScreen> {
+  final TextEditingController _serverController = TextEditingController();
   double _speechRate = 0.85;
   String _captionScript = 'native';
   bool _echoEnabled = true;
   bool _visualFallback = false;
   bool _shareContactNames = false;
+  String? _serverStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    SaarthiBackendApi.shared.loadCustomBaseUrl().then((saved) {
+      if (!mounted) return;
+      if (saved != null) {
+        _serverController.text = saved;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _serverController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveServerUrl(AppLanguage lang) async {
+    await SaarthiBackendApi.shared.setCustomBaseUrl(_serverController.text);
+    await SaarthiBackendApi.shared.prewarmSession(lang);
+    if (!mounted) return;
+    final connected = SaarthiBackendApi.shared.sessionId != null;
+    setState(() {
+      _serverStatus = connected
+          ? pickLang(
+              lang,
+              en: 'Connected: ${SaarthiBackendApi.shared.activeBase}',
+              ta: 'இணைக்கப்பட்டது: ${SaarthiBackendApi.shared.activeBase}',
+              hi: 'जुड़ गया: ${SaarthiBackendApi.shared.activeBase}',
+            )
+          : pickLang(
+              lang,
+              en: 'Saved URL (server currently unreachable)',
+              ta: 'URL சேமிக்கப்பட்டது (சர்வர் இப்போது கிடைக்கவில்லை)',
+              hi: 'URL सहेजा गया (सर्वर अभी उपलब्ध नहीं है)',
+            );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +194,61 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                   child: Text(pickLang(lang, en: 'Open', ta: 'திற', hi: 'खोलें')),
                 ),
                 onTap: () => SaarthiBridge.openDefaultHomeSettings(),
+              ),
+              const Divider(height: 24),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pickLang(
+                          lang,
+                          en: 'Live AI Server URL',
+                          ta: 'நேரடி AI சர்வர் URL',
+                          hi: 'लाइव AI सर्वर URL',
+                        ),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('server_url_field'),
+                        controller: _serverController,
+                        keyboardType: TextInputType.url,
+                        decoration: InputDecoration(
+                          hintText: 'http://192.168.1.10:8000',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          FilledButton(
+                            onPressed: () => _saveServerUrl(lang),
+                            child: Text(pickLang(lang, en: 'Save & Test', ta: 'சேமித்து சோதி', hi: 'सहेजें और जाँचें')),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: () async {
+                              _serverController.clear();
+                              await SaarthiBackendApi.shared.setCustomBaseUrl(null);
+                              if (mounted) {
+                                setState(() => _serverStatus = null);
+                              }
+                            },
+                            child: Text(pickLang(lang, en: 'Reset', ta: 'மீட்டமை', hi: 'रीसेट')),
+                          ),
+                        ],
+                      ),
+                      if (_serverStatus != null) ...[
+                        const SizedBox(height: 6),
+                        Text(_serverStatus!, style: const TextStyle(fontSize: 13)),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

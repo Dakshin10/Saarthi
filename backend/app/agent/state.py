@@ -48,4 +48,7 @@ class SessionState(BaseModel):
     steps_done: list[str] = Field(default_factory=list)
     high_level_plan: list[str] = Field(default_factory=list)
     grounding_source_urls: list[str] = Field(default_factory=list)
+    device_apps: list[dict[str, str]] = Field(default_factory=list)
+    answer_speech: str | None = None
+    answer_caption: str | None = None
     visual_image_bytes: bytes | None = Field(default=None, exclude=True)

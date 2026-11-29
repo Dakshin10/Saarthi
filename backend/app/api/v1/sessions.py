@@ -14,7 +14,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import create_graph
-from app.agent.nodes.plan import _app_to_package
+from app.agent.nodes.plan import _app_to_package, _resolve_installed_package
 from app.agent.nodes.recover import recover_node
 from app.agent.nodes.verify import verify_node
 from app.agent.prompts.messages import get_message
@@ -122,47 +122,27 @@ class RecoverRequest(BaseModel):
 
 
 def _canned_response(event: Event) -> EventResponse:
-    """Fallback canned directive when running without live Gemini key."""
+    """Honest fallback directive when the dynamic planner graph is unavailable."""
     if event.type == "UTTERANCE":
-        plan = Plan(
-            plan_version=1,
-            goal="Increase WhatsApp font size to Large",
-            app_package="com.whatsapp",
-            steps=[
-                StepSpec(
-                    step_id="s1",
-                    instruction_key="open_app",
-                    speech_text="WhatsApp icon-a thodunga.",
-                    caption_text="Tap WhatsApp",
-                    target_spec=TargetSpec(labels=["WhatsApp"]),
-                    expected_after=PostconditionPackage(package="com.whatsapp"),
-                    risk="none",
-                )
-            ],
-            completion_check=PostconditionPackage(package="com.whatsapp"),
-        )
         return EventResponse(
             event_seq=event.event_seq,
             directive=ConfirmIntentDirective(
-                speech_text="WhatsApp-la ezhuthu perusa pannanum, sariya?",
-                caption_text="Make WhatsApp text bigger — right?",
-                chips=["Aama", "Illa"],
+                speech_text=(
+                    "Ready when you are — please check the server AI setup to begin."
+                ),
+                caption_text=(
+                    "Live AI planning is unavailable right now. "
+                    "Please check server configuration."
+                ),
+                chips=["Retry", "Cancel"],
             ),
-            plan=plan,
         )
     if event.type == "SCREEN_CHANGED":
-        snap_id = event.screen.snapshot_id if event.screen else "snap_0"
         return EventResponse(
             event_seq=event.event_seq,
-            directive=GuideStepDirective(
-                snapshot_id=snap_id,
-                step_id="s1",
-                step_index=1,
-                step_total=1,
-                target_id=None,
-                speech_text="Mela valadhu pakkam moonu pulliya thodunga.",
-                caption_text="Tap ⋮ (More options) — top right",
-                plan_version=1,
+            directive=SpeakDirective(
+                speech_text="Looking at your screen. Please check connection and try again.",
+                caption_text="Live screen agent unavailable right now.",
             ),
         )
     if event.type == "SENSITIVE" and event.sensitive and event.sensitive.entered:
@@ -231,6 +211,11 @@ async def _run_agent(
     state.directive = None
     if event.utterance:
         state.transcript = event.utterance.text
+        if event.utterance.device_apps:
+            state.device_apps = [
+                {"label": app.label, "package_name": app.package_name}
+                for app in event.utterance.device_apps
+            ]
     if event.screen:
         state.last_snapshot = state.snapshot
         state.snapshot = event.screen.model_dump()
@@ -299,7 +284,11 @@ async def _run_agent(
     resolved_pkg = (
         plan.app_package
         if plan is not None
-        else _app_to_package(new_state.app or new_state.goal or new_state.transcript)
+        else _resolve_installed_package(
+            new_state.app,
+            new_state.goal or new_state.transcript,
+            new_state.device_apps,
+        )
     )
     return EventResponse(
         event_seq=event.event_seq,
@@ -307,6 +296,7 @@ async def _run_agent(
         plan=plan if event.type == "UTTERANCE" else None,
         app_package=resolved_pkg if event.type == "UTTERANCE" else None,
         high_level_plan=new_state.high_level_plan if event.type == "UTTERANCE" else [],
+        live_agent_active=new_state.live_agent_active if event.type == "UTTERANCE" else False,
     )
 
 

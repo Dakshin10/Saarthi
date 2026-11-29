@@ -94,6 +94,24 @@ data class DeviceContext(
         return AppResolution(query, Availability.UNKNOWN_DUE_TO_PACKAGE_VISIBILITY, emptyList(), Evidence.UNKNOWN)
     }
 
+    /**
+     * Finds the best installed launcher app mentioned inside a natural-language user utterance.
+     * Prefers longest exact word-boundary label matches so "WhatsApp Business" beats "WhatsApp".
+     */
+    fun findAppInUtterance(utterance: String): DeviceApp? {
+        val lower = utterance.trim().lowercase()
+        if (lower.isEmpty()) return null
+        return apps
+            .asSequence()
+            .filter { it.launchable && it.enabled && it.label.trim().length >= 2 }
+            .sortedByDescending { it.label.trim().length }
+            .firstOrNull { app ->
+                val lbl = app.label.trim().lowercase()
+                val pattern = Regex("(^|[^\\p{L}\\p{N}])${Regex.escape(lbl)}([^\\p{L}\\p{N}]|\$)")
+                pattern.containsMatchIn(lower)
+            }
+    }
+
     fun toPromptText(limit: Int = 24): String = buildString {
         append("Installed visible apps (${apps.size}): ")
         if (apps.isEmpty()) {

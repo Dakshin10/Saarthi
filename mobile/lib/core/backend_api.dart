@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
+import 'saarthi_bridge.dart';
 
 class GuidanceStepItem {
   const GuidanceStepItem({
@@ -48,6 +50,8 @@ class GuidancePlan {
     this.completionText = '',
     this.launchTargetOnStart = false,
     this.isGroundedPlan = false,
+    this.isLiveAgent = false,
+    this.settingsAction,
   });
 
   final String replyText;
@@ -56,25 +60,34 @@ class GuidancePlan {
   final String completionText;
   final bool launchTargetOnStart;
   final bool isGroundedPlan;
+  final bool isLiveAgent;
+  final String? settingsAction;
 }
 
-/// Connects chat utterances to the local Docker / cloud FastAPI backend,
-/// with an offline curated fallback if the server is unreachable.
+/// Connects chat utterances to the local / LAN / cloud FastAPI backend,
+/// with dynamic PackageManager app resolution if the server is unreachable.
 class SaarthiBackendApi {
-  SaarthiBackendApi({http.Client? client}) : _client = client ?? http.Client();
+  SaarthiBackendApi({http.Client? client})
+      : _client = client ?? http.Client(),
+        _prefsLoaded = client != null;
 
-  /// Shared instance so Home/Chat share prewarmed session and unreachable cache.
+  /// Shared instance so Home/Chat share prewarmed session, custom URL, and unreachable cache.
   static final SaarthiBackendApi shared = SaarthiBackendApi();
 
-  static const List<String> _baseCandidates = [
+  static const String _prefBackendUrlKey = 'saarthi_backend_url';
+  static const String _envBackendUrl = String.fromEnvironment('SAARTHI_BACKEND_URL');
+  static const List<String> _defaultCandidates = [
     'http://10.0.2.2:8000',
     'http://localhost:8000',
   ];
-  static const Duration _probeTimeout = Duration(milliseconds: 350);
-  static const Duration _utteranceTimeout = Duration(milliseconds: 1500);
+  static const Duration _probeTimeout = Duration(milliseconds: 500);
+  static const Duration _utteranceTimeout = Duration(milliseconds: 4500);
   static const Duration _unreachableCooldown = Duration(seconds: 15);
 
   final http.Client _client;
+  String? _customBaseUrl;
+  bool _prefsLoaded = false;
+  List<Map<String, String>> _installedApps = const [];
   String? _activeBase;
   String? _deviceJwt;
   String? _sessionId;
@@ -88,41 +101,67 @@ class SaarthiBackendApi {
   bool get isInUnreachableCooldown =>
       _unreachableUntil != null && DateTime.now().isBefore(_unreachableUntil!);
 
-  Future<void> prewarmSession(AppLanguage lang) async {
+  String? get customBaseUrl => _customBaseUrl;
+
+  Future<String?> loadCustomBaseUrl() async {
+    if (_prefsLoaded) return _customBaseUrl;
+    _prefsLoaded = true;
     try {
-      await _ensureSession(lang);
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(milliseconds: 50));
+      final saved = prefs.getString(_prefBackendUrlKey)?.trim();
+      _customBaseUrl = (saved != null && saved.isNotEmpty) ? saved : null;
     } catch (_) {
-      // Best-effort warmup; offline fallback handles unreachable backends.
+      // SharedPreferences unavailable in isolated unit tests; ignore cleanly.
     }
+    return _customBaseUrl;
   }
 
-  /// Returns curated multi-step plans synchronously (0 ms) without waiting on network.
-  GuidancePlan? instantLocalPlanFor(String message, AppLanguage lang) {
-    final lower = message.toLowerCase();
-    final hasFontIntent = lower.contains('font') ||
-        lower.contains('text size') ||
-        lower.contains('text bigger') ||
-        lower.contains('larger text') ||
-        lower.contains('bigger text') ||
-        message.contains('फ़ॉन्ट') ||
-        message.contains('எழுத்து');
-    final isCurated = lower.contains('notification') ||
-        lower.contains('mute') ||
-        lower.contains('notify') ||
-        message.contains('अधिसूचना') ||
-        message.contains('नोटिफिकेशन') ||
-        message.contains('அறிவிப்பு') ||
-        lower.contains('wallpaper') ||
-        lower.contains('background') ||
-        lower.contains('theme') ||
-        message.contains('वॉलपेपर') ||
-        message.contains('வால்பேப்பர்') ||
-        lower.contains('wi-fi') ||
-        lower.contains('wifi') ||
-        lower.contains('internet') ||
-        hasFontIntent;
-    if (!isCurated) return null;
-    return _fallbackPlan(message, lang);
+  Future<void> setCustomBaseUrl(String? url) async {
+    final normalized = _normalizeBaseUrl(url);
+    _customBaseUrl = normalized;
+    _prefsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (normalized == null) {
+        await prefs.remove(_prefBackendUrlKey);
+      } else {
+        await prefs.setString(_prefBackendUrlKey, normalized);
+      }
+    } catch (_) {}
+    resetConnectionCache();
+  }
+
+  static String? _normalizeBaseUrl(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final withScheme = (trimmed.startsWith('http://') || trimmed.startsWith('https://'))
+        ? trimmed
+        : 'http://$trimmed';
+    return withScheme.replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  List<String> _effectiveCandidates() {
+    final list = <String>[];
+    final custom = _normalizeBaseUrl(_customBaseUrl);
+    final env = _normalizeBaseUrl(_envBackendUrl);
+    if (custom != null) list.add(custom);
+    if (env != null && !list.contains(env)) list.add(env);
+    for (final c in _defaultCandidates) {
+      if (!list.contains(c)) list.add(c);
+    }
+    return list;
+  }
+
+  Future<void> prewarmSession(AppLanguage lang) async {
+    try {
+      if (_installedApps.isEmpty) {
+        _installedApps = await SaarthiBridge.getInstalledApps();
+      }
+      await _ensureSession(lang);
+    } catch (_) {
+      // Best-effort warmup; offline handler resolves installed apps cleanly.
+    }
   }
 
   void resetConnectionCache() {
@@ -180,9 +219,12 @@ class SaarthiBackendApi {
   int get eventSeq => _eventSeq;
 
   GuidancePlan offlinePlanFor(String message, AppLanguage lang) =>
-      _fallbackPlan(message, lang);
+      _dynamicOfflineFallback(message, lang);
 
   Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
+    if (_installedApps.isEmpty) {
+      _installedApps = await SaarthiBridge.getInstalledApps();
+    }
     try {
       await _ensureSession(lang);
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
@@ -197,7 +239,10 @@ class SaarthiBackendApi {
               body: jsonEncode({
                 'event_seq': _eventSeq,
                 'type': 'UTTERANCE',
-                'utterance': {'text': message},
+                'utterance': {
+                  'text': message,
+                  if (_installedApps.isNotEmpty) 'device_apps': _installedApps,
+                },
               }),
             )
             .timeout(_utteranceTimeout);
@@ -209,11 +254,12 @@ class SaarthiBackendApi {
         }
       }
     } catch (_) {
-      // Fall back to curated offline plan and avoid stalling follow-up messages
+      // Fall back honestly without hardcoded step hijacking
       _sessionId = null;
       _unreachableUntil = DateTime.now().add(_unreachableCooldown);
     }
-    return _fallbackPlan(message, lang);
+    final matched = await SaarthiBridge.resolveInstalledApp(message);
+    return _dynamicOfflineFallback(message, lang, matchedDeviceApp: matched);
   }
 
   static const Map<String, String> _knownAppPackages = {
@@ -243,8 +289,24 @@ class SaarthiBackendApi {
     'settings': 'com.android.settings',
   };
 
-  static String? inferAppPackage(String query) {
+  static String? inferAppPackage(
+    String query, {
+    List<Map<String, String>> installedApps = const [],
+  }) {
     final lower = query.toLowerCase();
+    if (installedApps.isNotEmpty) {
+      final sorted = List<Map<String, String>>.from(installedApps)
+        ..sort((a, b) => (b['label'] ?? '').length.compareTo((a['label'] ?? '').length));
+      for (final app in sorted) {
+        final label = (app['label'] ?? '').trim().toLowerCase();
+        final pkg = (app['packageName'] ?? '').trim();
+        if (label.length < 2 || pkg.isEmpty) continue;
+        final pattern = RegExp('(^|[^a-z0-9])${RegExp.escape(label)}([^a-z0-9]|\$)');
+        if (pattern.hasMatch(lower)) {
+          return pkg;
+        }
+      }
+    }
     for (final entry in _knownAppPackages.entries) {
       final keyword = entry.key;
       final pattern = RegExp('(^|[^a-z0-9])${RegExp.escape(keyword)}([^a-z0-9]|\$)');
@@ -296,9 +358,17 @@ class SaarthiBackendApi {
     AppLanguage lang,
   ) {
     final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
-    final reply = (directive['caption_text'] as String?) ??
-        (directive['speech_text'] as String?) ??
-        _fallbackPlan(message, lang).replyText;
+    final directiveCaption = (directive['caption_text'] as String?) ??
+        (directive['speech_text'] as String?);
+    final reply = directiveCaption ??
+        pickLang(
+          lang,
+          en: "Let's walk through this together.",
+          ta: 'இதை படிப்படியாகச் செய்வோம்.',
+          hi: 'चलिए इसे साथ में कदम-दर-कदम करते हैं।',
+        );
+    final serverLiveActive = data['live_agent_active'] == true;
+    final settingsAction = data['settings_action'] as String?;
 
     final planMap = data['plan'] as Map<String, dynamic>?;
     if (planMap != null && planMap['steps'] is List) {
@@ -342,7 +412,7 @@ class SaarthiBackendApi {
         }).toList();
         final appPkg = (planMap['app_package'] as String?) ??
             (data['app_package'] as String?) ??
-            inferAppPackage(message);
+            inferAppPackage(message, installedApps: _installedApps);
         return GuidancePlan(
           replyText: reply,
           appPackage: appPkg,
@@ -353,7 +423,9 @@ class SaarthiBackendApi {
             ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
             hi: 'हो गया! कार्य पूरा हुआ।',
           ),
-          launchTargetOnStart: appPkg != null,
+          launchTargetOnStart: appPkg != null || settingsAction != null,
+          isLiveAgent: serverLiveActive,
+          settingsAction: settingsAction,
         );
       }
     }
@@ -362,8 +434,8 @@ class SaarthiBackendApi {
     if (rawHighLevel is List && rawHighLevel.isNotEmpty) {
       final firstText = rawHighLevel.first.toString();
       final appPkg = (data['app_package'] as String?) ??
-          inferAppPackage(message) ??
-          inferAppPackage(firstText);
+          inferAppPackage(message, installedApps: _installedApps) ??
+          inferAppPackage(firstText, installedApps: _installedApps);
       final appDisplayLower =
           appPkg != null ? _displayNameForPackage(appPkg).toLowerCase() : null;
       final steps = rawHighLevel.asMap().entries.map((entry) {
@@ -397,14 +469,18 @@ class SaarthiBackendApi {
           ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
           hi: 'हो गया! कार्य पूरा हुआ।',
         ),
-        launchTargetOnStart: appPkg != null,
+        launchTargetOnStart: appPkg != null || settingsAction != null,
         isGroundedPlan: true,
+        isLiveAgent: true,
+        settingsAction: settingsAction,
       );
     }
 
-    final inferredPkg = (data['app_package'] as String?) ?? inferAppPackage(message);
-    if (inferredPkg != null) {
-      final appName = _displayNameForPackage(inferredPkg);
+    final inferredPkg = (data['app_package'] as String?) ??
+        inferAppPackage(message, installedApps: _installedApps);
+    if (inferredPkg != null || settingsAction != null) {
+      final effectivePkg = inferredPkg ?? 'com.android.settings';
+      final appName = _displayNameForPackage(effectivePkg);
       final openStep = pickLang(
         lang,
         en: 'Open $appName',
@@ -413,13 +489,13 @@ class SaarthiBackendApi {
       );
       return GuidancePlan(
         replyText: reply,
-        appPackage: inferredPkg,
+        appPackage: effectivePkg,
         steps: [
           GuidanceStepItem(
             caption: openStep,
             speechText: openStep,
             labels: [appName],
-            expectedPackage: inferredPkg,
+            expectedPackage: effectivePkg,
           ),
         ],
         completionText: pickLang(
@@ -429,6 +505,17 @@ class SaarthiBackendApi {
           hi: 'हो गया! $appName खुल गया।',
         ),
         launchTargetOnStart: true,
+        isLiveAgent: true,
+        settingsAction: settingsAction,
+      );
+    }
+
+    if (directiveCaption != null && directiveCaption.trim().isNotEmpty) {
+      return GuidancePlan(
+        replyText: directiveCaption.trim(),
+        appPackage: null,
+        steps: const [],
+        launchTargetOnStart: false,
       );
     }
     return null;
@@ -478,11 +565,14 @@ class SaarthiBackendApi {
       return;
     }
 
+    await loadCustomBaseUrl();
+
     if (isInUnreachableCooldown) {
       return;
     }
 
-    final winner = await _probeFirstReachableBase(lang);
+    final candidates = _effectiveCandidates();
+    final winner = await _probeFirstReachableBase(lang, candidates);
     if (winner == null) {
       _unreachableUntil = DateTime.now().add(_unreachableCooldown);
       return;
@@ -519,11 +609,16 @@ class SaarthiBackendApi {
 
   Future<({String base, String deviceToken})?> _probeFirstReachableBase(
     AppLanguage lang,
+    List<String> candidates,
   ) {
     final completer = Completer<({String base, String deviceToken})?>();
-    var remaining = _baseCandidates.length;
+    var remaining = candidates.length;
+    if (remaining == 0) {
+      completer.complete(null);
+      return completer.future;
+    }
 
-    for (final base in _baseCandidates) {
+    for (final base in candidates) {
       () async {
         try {
           final reg = await _client
@@ -558,425 +653,18 @@ class SaarthiBackendApi {
     return completer.future;
   }
 
-  GuidancePlan _fallbackPlan(String message, AppLanguage lang) {
-    final lower = message.toLowerCase();
-    if (lower.contains('notification') ||
-        lower.contains('mute') ||
-        lower.contains('notify') ||
-        message.contains('अधिसूचना') ||
-        message.contains('नोटिफिकेशन') ||
-        message.contains('அறிவிப்பு')) {
-      final n1 = pickLang(lang,
-          en: 'Tap on WhatsApp to open it',
-          ta: 'WhatsApp-ஐத் தட்டவும்',
-          hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final n2 = pickLang(lang,
-          en: 'Tap the three dots at the top right',
-          ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
-          hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final n3 = pickLang(lang,
-          en: 'Tap on Settings',
-          ta: 'Settings-ஐத் தட்டவும்',
-          hi: 'Settings पर दबाएँ');
-      final n4 = pickLang(lang,
-          en: 'Tap on Notifications',
-          ta: 'Notifications-ஐத் தட்டவும்',
-          hi: 'Notifications पर दबाएँ');
-      final n5 = pickLang(lang,
-          en: 'Tap Conversation tones to toggle sounds',
-          ta: 'Conversation tones-ஐத் தட்டி ஒலியை மாற்றவும்',
-          hi: 'आवाज़ बदलने के लिए Conversation tones दबाएँ');
-      return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Sure! I'll guide you to manage WhatsApp notifications.",
-          ta: 'சரி! WhatsApp அறிவிப்புகளை மாற்ற உதவுகிறேன்.',
-          hi: 'ज़रूर! WhatsApp नोटिफिकेशन बदलने में मदद करूँगा।',
-        ),
-        appPackage: 'com.whatsapp',
-        launchTargetOnStart: true,
-        completionText: pickLang(
-          lang,
-          en: 'Done! Notification settings opened',
-          ta: 'முடிந்தது! அறிவிப்பு அமைப்பு தயார்',
-          hi: 'हो गया! नोटिफिकेशन सेटिंग खुल गई',
-        ),
-        steps: [
-          GuidanceStepItem(
-            caption: n1,
-            speechText: n1,
-            labels: const ['WhatsApp'],
-            roles: const ['text', 'button', 'image_button', 'other'],
-            expectedPackage: 'com.whatsapp',
-            expectedAfter: const {'package': 'com.whatsapp'},
-          ),
-          GuidanceStepItem(
-            caption: n2,
-            speechText: n2,
-            labels: const [
-              'More options',
-              'Menu',
-              'More',
-              'Overflow',
-              'மேலும் விருப்பங்கள்',
-              'अधिक विकल्प'
-            ],
-            viewIdHints: const [
-              'menuitem_overflow',
-              'overflow',
-              'more_options',
-              'menu'
-            ],
-            roles: const ['image_button', 'button', 'image'],
-            regionHint: 'top_right',
-            expectedAfter: const {
-              'any_of_labels': ['Settings', 'Linked devices', 'New group', 'அமைப்புகள்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: n3,
-            speechText: n3,
-            labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
-            viewIdHints: const ['settings', 'title'],
-            roles: const ['text', 'button', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Account', 'Privacy', 'Notifications', 'அறிவிப்புகள்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: n4,
-            speechText: n4,
-            labels: const ['Notifications', 'அறிவிப்புகள்', 'नोटिफिकेशन'],
-            viewIdHints: const ['notifications', 'title'],
-            roles: const ['text', 'link_or_row', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Conversation tones', 'Notification tone', 'Vibrate'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: n5,
-            speechText: n5,
-            labels: const [
-              'Conversation tones',
-              'Notification tone',
-              'Mute notifications'
-            ],
-            viewIdHints: const [
-              'conversation_sound_switch',
-              'switchWidget',
-              'title'
-            ],
-            roles: const ['switch', 'text', 'other'],
-          ),
-        ],
-      );
-    }
-    if (lower.contains('wallpaper') ||
-        lower.contains('background') ||
-        lower.contains('theme') ||
-        message.contains('वॉलपेपर') ||
-        message.contains('வால்பேப்பர்')) {
-      final w1 = pickLang(lang,
-          en: 'Tap on WhatsApp to open it',
-          ta: 'WhatsApp-ஐத் தட்டவும்',
-          hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final w2 = pickLang(lang,
-          en: 'Tap the three dots at the top right',
-          ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
-          hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final w3 = pickLang(lang,
-          en: 'Tap on Settings',
-          ta: 'Settings-ஐத் தட்டவும்',
-          hi: 'Settings पर दबाएँ');
-      final w4 = pickLang(lang,
-          en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
-      final w5 = pickLang(lang,
-          en: 'Tap on Wallpaper',
-          ta: 'Wallpaper-ஐத் தட்டவும்',
-          hi: 'Wallpaper पर दबाएँ');
-      final w6 = pickLang(lang,
-          en: 'Choose Bright, Dark, or Solid Colors',
-          ta: 'Bright, Dark அல்லது Solid Colors தேர்ந்தெடுக்கவும்',
-          hi: 'Bright, Dark या Solid Colors चुनें');
-      return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Sure! I'll help you change your WhatsApp chat wallpaper.",
-          ta: 'சரி! WhatsApp வால்பேப்பரை மாற்ற உதவுகிறேன்.',
-          hi: 'ज़रूर! WhatsApp वॉलपेपर बदलने में मदद करूँगा।',
-        ),
-        appPackage: 'com.whatsapp',
-        launchTargetOnStart: true,
-        completionText: pickLang(
-          lang,
-          en: 'Done! Choose your preferred wallpaper',
-          ta: 'முடிந்தது! உங்கள் வால்பேப்பரைத் தேர்ந்தெடுக்கவும்',
-          hi: 'हो गया! अपना पसंदीदा वॉलपेपर चुनें',
-        ),
-        steps: [
-          GuidanceStepItem(
-            caption: w1,
-            speechText: w1,
-            labels: const ['WhatsApp'],
-            roles: const ['text', 'button', 'image_button', 'other'],
-            expectedPackage: 'com.whatsapp',
-            expectedAfter: const {'package': 'com.whatsapp'},
-          ),
-          GuidanceStepItem(
-            caption: w2,
-            speechText: w2,
-            labels: const [
-              'More options',
-              'Menu',
-              'More',
-              'Overflow',
-              'மேலும் விருப்பங்கள்',
-              'अधिक विकल्प'
-            ],
-            viewIdHints: const [
-              'menuitem_overflow',
-              'overflow',
-              'more_options',
-              'menu'
-            ],
-            roles: const ['image_button', 'button', 'image'],
-            regionHint: 'top_right',
-            expectedAfter: const {
-              'any_of_labels': ['Settings', 'Linked devices', 'New group', 'அமைப்புகள்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: w3,
-            speechText: w3,
-            labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
-            viewIdHints: const ['settings', 'title'],
-            roles: const ['text', 'button', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Account', 'Privacy', 'Chats', 'அரட்டைகள்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: w4,
-            speechText: w4,
-            labels: const ['Chats', 'அரட்டைகள்', 'चैट'],
-            viewIdHints: const ['chats_settings', 'title'],
-            roles: const ['text', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Wallpaper', 'Font size', 'வால்பேப்பர்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: w5,
-            speechText: w5,
-            labels: const ['Wallpaper', 'வால்பேப்பர்', 'वॉलपेपर'],
-            viewIdHints: const ['wallpaper', 'pref_wallpaper', 'title'],
-            roles: const ['text', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Bright', 'Dark', 'Solid Colors', 'Change'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: w6,
-            speechText: w6,
-            labels: const [
-              'Bright',
-              'Dark',
-              'Solid Colors',
-              'Change',
-              'My Photos'
-            ],
-            viewIdHints: const ['change_wallpaper', 'title'],
-            roles: const ['button', 'text', 'link_or_row'],
-          ),
-        ],
-      );
-    }
-    final wantsSettings = (lower.contains('phone') ||
-            lower.contains('display') ||
-            lower.contains('settings')) &&
-        !lower.contains('whatsapp');
-    if (!wantsSettings &&
-        (lower.contains('whatsapp') ||
-            lower.contains('font') ||
-            lower.contains('text'))) {
-      final s1 = pickLang(lang,
-          en: 'Tap on WhatsApp to open it',
-          ta: 'WhatsApp-ஐ தட்டவும்',
-          hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final s2 = pickLang(lang,
-          en: 'Tap the three dots at the top right',
-          ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
-          hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final s3 = pickLang(lang,
-          en: 'Tap on Settings',
-          ta: 'Settings-ஐத் தட்டவும்',
-          hi: 'Settings पर दबाएँ');
-      final s4 = pickLang(lang,
-          en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
-      final s5 = pickLang(lang,
-          en: 'Tap on Font size',
-          ta: 'Font size-ஐத் தட்டவும்',
-          hi: 'Font size पर दबाएँ');
-      final s6 = pickLang(lang,
-          en: 'Select Large to increase font size',
-          ta: 'Large-ஐத் தேர்ந்தெடுக்கவும்',
-          hi: 'फ़ॉन्ट बड़ा करने के लिए Large चुनें');
-      return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Sure! I'll help you increase the font size in WhatsApp.",
-          ta: 'சரி! WhatsApp-ல் எழுத்து அளவை பெரிதாக்க உதவுகிறேன்.',
-          hi: 'ज़रूर! मैं WhatsApp में फ़ॉन्ट बड़ा करने में मदद करूँगा।',
-        ),
-        appPackage: 'com.whatsapp',
-        launchTargetOnStart: true,
-        completionText: pickLang(
-          lang,
-          en: 'Done! Your font is now Large',
-          ta: 'முடிந்தது! எழுத்து அளவு இப்போது பெரியதாகிவிட்டது',
-          hi: 'हो गया! आपका फ़ॉन्ट अब बड़ा है',
-        ),
-        steps: [
-          GuidanceStepItem(
-            caption: s1,
-            speechText: s1,
-            labels: const ['WhatsApp'],
-            roles: const ['text', 'button', 'image_button', 'other'],
-            expectedPackage: 'com.whatsapp',
-            expectedAfter: const {'package': 'com.whatsapp'},
-          ),
-          GuidanceStepItem(
-            caption: s2,
-            speechText: s2,
-            labels: const [
-              'More options',
-              'Menu',
-              'More',
-              'Overflow',
-              'மேலும் விருப்பங்கள்',
-              'अधिक विकल्प'
-            ],
-            viewIdHints: const [
-              'menuitem_overflow',
-              'overflow',
-              'more_options',
-              'menu'
-            ],
-            roles: const ['image_button', 'button', 'image'],
-            regionHint: 'top_right',
-            expectedAfter: const {
-              'any_of_labels': ['Settings', 'Linked devices', 'New group', 'அமைப்புகள்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: s3,
-            speechText: s3,
-            labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
-            viewIdHints: const ['settings', 'title'],
-            roles: const ['text', 'button', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Account', 'Privacy', 'Chats', 'அரட்டைகள்'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: s4,
-            speechText: s4,
-            labels: const ['Chats', 'அரட்டைகள்', 'चैट'],
-            viewIdHints: const ['chats_settings', 'title'],
-            roles: const ['text', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Font size', 'Chat backup', 'எழுத்து அளவு'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: s5,
-            speechText: s5,
-            labels: const ['Font size', 'எழுத்து அளவு', 'फ़ॉन्ट का आकार'],
-            viewIdHints: const ['font_size', 'pref_font_size', 'title'],
-            roles: const ['text', 'other'],
-            expectedAfter: const {
-              'any_of_labels': ['Small', 'Medium', 'Large', 'சிறியது', 'நடுத்தரம்', 'பெரியது'],
-              'package': 'com.whatsapp',
-            },
-          ),
-          GuidanceStepItem(
-            caption: s6,
-            speechText: s6,
-            labels: const ['Large', 'பெரியது', 'बड़ा'],
-            viewIdHints: const ['font_large'],
-            roles: const ['radio', 'text', 'button'],
-            expectedAfter: const {
-              'row_subtitle': {
-                'row_label_any': ['Font size', 'எழுத்து அளவு'],
-                'subtitle_any': ['Large', 'பெரியது'],
-              },
-              'package': 'com.whatsapp',
-            },
-          ),
-        ],
-      );
-    }
-    if (lower.contains('wi-fi') ||
-        lower.contains('wifi') ||
-        lower.contains('internet')) {
-      final s1 = pickLang(lang,
-          en: 'Tap on Network & internet',
-          ta: 'Network & internet-ஐத் தட்டவும்',
-          hi: 'Network & internet पर दबाएँ');
-      final s2 = pickLang(lang,
-          en: 'Tap on Internet',
-          ta: 'Internet-ஐத் தட்டவும்',
-          hi: 'Internet पर दबाएँ');
-      final s3 = pickLang(lang,
-          en: 'Turn on the Wi-Fi switch',
-          ta: 'Wi-Fi சுவிட்சை இயக்கவும்',
-          hi: 'वाई-फ़ाई स्विच चालू करें');
-      return GuidancePlan(
-        replyText: pickLang(
-          lang,
-          en: "Sure! I'll guide you to turn on Wi-Fi in Settings.",
-          ta: 'சரி! Settings-ல் Wi-Fi இயக்க வழிகாட்டுகிறேன்.',
-          hi: 'ज़रूर! सेटिंग्स में वाई-फ़ाई चालू करने में मदद करूँगा।',
-        ),
-        appPackage: 'com.android.settings',
-        launchTargetOnStart: true,
-        completionText: pickLang(lang,
-            en: 'Done! Wi-Fi settings ready',
-            ta: 'முடிந்தது! Wi-Fi அமைப்பு தயார்',
-            hi: 'हो गया! वाई-फ़ाई सेटिंग तैयार है'),
-        steps: [
-          GuidanceStepItem(
-              caption: s1,
-              speechText: s1,
-              labels: const ['Network & internet', 'Connections', 'Wi-Fi']),
-          GuidanceStepItem(
-              caption: s2, speechText: s2, labels: const ['Internet', 'Wi-Fi']),
-          GuidanceStepItem(
-              caption: s3,
-              speechText: s3,
-              labels: const ['Wi-Fi', 'Use Wi-Fi'],
-              roles: const ['switch', 'text']),
-        ],
-      );
-    }
-    final inferredPkg = inferAppPackage(message);
-    final lowerMsg = message.toLowerCase();
-    if (inferredPkg != null &&
-        !(inferredPkg == 'com.android.settings' &&
-            (lowerMsg.contains('font') ||
-                lowerMsg.contains('text') ||
-                lowerMsg.contains('display')))) {
-      final appName = _displayNameForPackage(inferredPkg);
+  GuidancePlan _dynamicOfflineFallback(
+    String message,
+    AppLanguage lang, {
+    Map<String, String>? matchedDeviceApp,
+  }) {
+    final pkg = matchedDeviceApp?['packageName'] ??
+        inferAppPackage(message, installedApps: _installedApps);
+    final settingsAction = matchedDeviceApp?['settingsAction'];
+    if (pkg != null || settingsAction != null) {
+      final effectivePkg = pkg ?? 'com.android.settings';
+      final appName =
+          matchedDeviceApp?['label'] ?? _displayNameForPackage(effectivePkg);
       final openStep = pickLang(
         lang,
         en: 'Open $appName',
@@ -986,67 +674,41 @@ class SaarthiBackendApi {
       return GuidancePlan(
         replyText: pickLang(
           lang,
-          en: 'Sure! Opening $appName for you.',
-          ta: 'சரி! $appName-ஐத் திறக்கிறேன்.',
-          hi: 'ज़रूर! आपके लिए $appName खोल रहा हूँ।',
+          en: "Saarthi server is offline, so I'm opening $appName. Connect to the server for live step-by-step guidance.",
+          ta: 'சாரதி சர்வர் இணைப்பு இல்லை, $appName-ஐத் திறக்கிறேன். நேரடி வழிகாட்டலுக்கு சர்வருடன் இணைக்கவும்.',
+          hi: 'सारथी सर्वर ऑफ़लाइन है, इसलिए $appName खोल रहा हूँ। स्टेप-बाय-स्टेप गाइड के लिए सर्वर से जुड़ें।',
         ),
-        appPackage: inferredPkg,
+        appPackage: effectivePkg,
+        settingsAction: settingsAction,
         launchTargetOnStart: true,
+        isLiveAgent: true,
         completionText: pickLang(
           lang,
-          en: 'Done! Opened $appName.',
-          ta: 'முடிந்தது! $appName திறக்கப்பட்டது.',
-          hi: 'हो गया! $appName खुल गया।',
+          en: 'Opened $appName.',
+          ta: '$appName திறக்கப்பட்டது.',
+          hi: '$appName खुल गया।',
         ),
         steps: [
           GuidanceStepItem(
             caption: openStep,
             speechText: openStep,
             labels: [appName],
-            expectedPackage: inferredPkg,
+            expectedPackage: effectivePkg,
           ),
         ],
       );
     }
 
-    final d1 = pickLang(lang,
-        en: 'Tap on Display',
-        ta: 'Display-ஐத் தட்டவும்',
-        hi: 'Display पर दबाएँ');
-    final d2 = pickLang(lang,
-        en: 'Tap on Display size and text',
-        ta: 'Display size and text-ஐத் தட்டவும்',
-        hi: 'Display size and text पर दबाएँ');
-    final d3 = pickLang(lang,
-        en: 'Tap on Font size',
-        ta: 'Font size-ஐத் தட்டவும்',
-        hi: 'Font size पर दबाएँ');
     return GuidancePlan(
       replyText: pickLang(
         lang,
-        en: "Sure! Here's how to make phone text bigger in Settings.",
-        ta: 'சரி! Phone Settings-ல் எழுத்து அளவை பெரிதாக்கலாம்.',
-        hi: 'ज़रूर! फ़ोन सेटिंग्स में टेक्स्ट बड़ा करने में मदद करूँगा।',
+        en: 'Saarthi server is not connected. Set the Server URL in Preferences or check your internet so I can guide you dynamically in any app.',
+        ta: 'சாரதி சர்வர் இணைக்கப்படவில்லை. எந்த செயலியிலும் வழிகாட்ட Settings-ல் Server URL அல்லது இணையத்தைச் சரிபார்க்கவும்.',
+        hi: 'सारथी सर्वर जुड़ा नहीं है। किसी भी ऐप में लाइव गाइड के लिए Preferences में Server URL या इंटरनेट जाँचें।',
       ),
-      appPackage: 'com.android.settings',
-      launchTargetOnStart: true,
-      completionText: pickLang(lang,
-          en: 'Done! Text size updated',
-          ta: 'முடிந்தது! எழுத்து அளவு மாற்றப்பட்டது',
-          hi: 'हो गया! टेक्स्ट का आकार बदल गया'),
-      steps: [
-        GuidanceStepItem(
-            caption: d1,
-            speechText: d1,
-            labels: const ['Display', 'Display & touch']),
-        GuidanceStepItem(caption: d2, speechText: d2, labels: const [
-          'Display size and text',
-          'Font size',
-          'Font size and style'
-        ]),
-        GuidanceStepItem(
-            caption: d3, speechText: d3, labels: const ['Font size']),
-      ],
+      appPackage: null,
+      launchTargetOnStart: false,
+      steps: const [],
     );
   }
 }

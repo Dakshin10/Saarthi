@@ -20,6 +20,9 @@ void main() {
     expect(find.text('Share contact names'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Simple Home Screen'), 150);
     expect(find.text('Simple Home Screen'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Live AI Server URL'), 150);
+    expect(find.text('Live AI Server URL'), findsOneWidget);
+    expect(find.byKey(const Key('server_url_field')), findsOneWidget);
   });
 
   testWidgets('HistoryScreen shows outcomes only', (tester) async {

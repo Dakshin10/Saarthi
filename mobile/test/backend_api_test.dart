@@ -91,16 +91,23 @@ void main() {
     expect(sw.elapsedMilliseconds, lessThan(200));
   });
 
-  test('SaarthiBackendApi.instantLocalPlanFor serves curated tasks synchronously and leaves open queries to backend',
-      () {
-    final api = SaarthiBackendApi();
-    expect(api.instantLocalPlanFor('Increase WhatsApp font size', AppLanguage.en), isNotNull);
-    expect(api.instantLocalPlanFor('Turn off WhatsApp notifications', AppLanguage.en), isNotNull);
-    expect(api.instantLocalPlanFor('Change WhatsApp wallpaper', AppLanguage.en), isNotNull);
-    expect(api.instantLocalPlanFor('Turn on Wi-Fi', AppLanguage.en), isNotNull);
-    expect(api.instantLocalPlanFor('Increase phone text size', AppLanguage.en), isNotNull);
-    expect(api.instantLocalPlanFor('Turn on captions in YouTube', AppLanguage.en), isNull);
-    expect(api.instantLocalPlanFor('How to backup WhatsApp chats', AppLanguage.en), isNull);
+  test('SaarthiBackendApi offline unknown query has no hardcoded font-size fallback and resolves dynamic installed apps',
+      () async {
+    final mockClient = MockClient((request) async => http.Response('offline', 503));
+    final api = SaarthiBackendApi(client: mockClient);
+
+    final unknownPlan = await api.sendUtterance('how to turn on dark mode on unknown device', AppLanguage.en);
+    expect(unknownPlan.steps, isEmpty);
+    expect(unknownPlan.appPackage, isNull);
+    expect(unknownPlan.replyText, isNot(contains('Font size')));
+
+    final matchedPkg = SaarthiBackendApi.inferAppPackage(
+      'Order lunch from Swiggy',
+      installedApps: const [
+        {'label': 'Swiggy', 'packageName': 'in.swiggy.android'},
+      ],
+    );
+    expect(matchedPkg, equals('in.swiggy.android'));
   });
 
   testWidgets('ChatScreen pops up preparing bar when slow backend exceeds 120ms and starts guidance once',

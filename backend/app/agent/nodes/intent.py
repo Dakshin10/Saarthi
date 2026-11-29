@@ -1,10 +1,12 @@
 """Intent classification, clarify, and answer nodes (P6)."""
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.agent.nodes.plan import _has_system_setting_keyword
 from app.agent.normalizer import get_transcript_normalizer
 from app.agent.prompts.messages import get_message
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
@@ -65,6 +67,32 @@ class IntentResult(BaseModel):
     answer_caption: str | None = None
 
 
+def _match_installed_app_label(
+    transcript: str, device_apps: list[dict[str, str]]
+) -> str | None:
+    lower = transcript.lower()
+    for item in sorted(
+        device_apps, key=lambda x: len(str(x.get("label", ""))), reverse=True
+    ):
+        lbl = str(item.get("label", "")).strip()
+        if len(lbl) < 2:
+            continue
+        if re.search(rf"(^|[^\w]){re.escape(lbl.lower())}([^\w]|$)", lower):
+            return lbl
+    return None
+
+
+def _default_app_chips(device_apps: list[dict[str, str]]) -> list[str]:
+    labels = [
+        str(a.get("label", "")).strip()
+        for a in device_apps
+        if str(a.get("label", "")).strip()
+    ]
+    if labels:
+        return labels[:3]
+    return ["Settings", "Search apps"]
+
+
 def _heuristic_intent_fallback(transcript: str) -> IntentResult | None:
     """Fast deterministic fallback for obvious ambiguous/refused cases when needed."""
     lower = transcript.lower()
@@ -105,7 +133,7 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             "directive": AskDirective(
                 speech_text="Enna udhavi venum? Thirumba sollunga.",
                 caption_text="What help do you need? Please say again.",
-                chips=["WhatsApp Font", "Explain screen"],
+                chips=_default_app_chips(state.device_apps),
             ).model_dump(),
         }
 
@@ -194,15 +222,25 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             }
 
     norm = get_transcript_normalizer().normalize(transcript, state.prefs.language)
+    installed_summary = ", ".join(
+        str(a.get("label", "")).strip()
+        for a in state.device_apps[:25]
+        if str(a.get("label", "")).strip()
+    )
+    apps_block = f"Installed apps on phone: {installed_summary}\n" if installed_summary else ""
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"
         f"Classify this user utterance and extract app and goal.\n"
+        f"- Pick `app` matching an installed app on the phone when applicable.\n"
+        f"- For phone/OS settings (Bluetooth, Wi-Fi, brightness, dark mode, battery, volume, storage, accessibility, date/time), set intent_class='task', app='Settings', ambiguous_app=false.\n"
+        f"- For `how_to_question`, `explain_screen`, or `chitchat`, populate `answer_speech` and `answer_caption`.\n"
         f"Code-mixed examples:\n"
         f"- 'WhatsApp-la font size perusa maathanum' -> "
         f"task, app='WhatsApp', goal='increase font size'\n"
         f"- 'YouTube video speed kam karna hai' -> "
         f"task, app='YouTube', goal='reduce playback speed'\n"
         f"- 'Phone-la alarm podanum' -> task, app='Clock', goal='set alarm'\n"
+        f"{apps_block}"
         f"Utterance: {transcript}\n"
         f"Normalized gloss: {norm.english_gloss}\n"
         f"Current package: {(state.snapshot or {}).get('package', 'unknown')}\n"
@@ -232,6 +270,15 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                 if heur.ambiguous_app
                 else None,
             }
+        matched_app = _match_installed_app_label(transcript, state.device_apps)
+        if matched_app is not None or _has_system_setting_keyword(transcript):
+            return {
+                "intent_class": "task",
+                "app": matched_app or "Settings",
+                "goal": transcript,
+                "gemini_calls": gemini_calls,
+                "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+            }
         # Timeout / invalid JSON fallback (H3 / H4) — preserve state, return safe ASK/SPEAK
         return {
             "intent_class": "clarify",
@@ -239,7 +286,7 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             "directive": AskDirective(
                 speech_text="Mannikkavum, konjam neram kalichu thirumba sollunga.",
                 caption_text="Sorry, please say that again.",
-                chips=["WhatsApp Font", "Wi-Fi", "Text Size"],
+                chips=_default_app_chips(state.device_apps),
             ).model_dump(),
         }
 
@@ -252,11 +299,19 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             "directive": AskDirective(
                 speech_text="Endha app-la udhavi venum?",
                 caption_text="Which app do you need help with?",
-                chips=["WhatsApp", "Phone Settings"],
+                chips=_default_app_chips(state.device_apps),
             ).model_dump(),
         }
 
-    if parsed.ambiguous_app or (parsed.intent_class == "task" and not parsed.app):
+    resolved_app = parsed.app
+    if not resolved_app and not parsed.ambiguous_app and parsed.intent_class == "task":
+        matched_app = _match_installed_app_label(transcript, state.device_apps)
+        if matched_app is not None:
+            resolved_app = matched_app
+        elif _has_system_setting_keyword(transcript):
+            resolved_app = "Settings"
+
+    if parsed.ambiguous_app or (parsed.intent_class == "task" and not resolved_app):
         # J7: one clarifying question with chips
         return {
             "intent_class": "task",
@@ -266,14 +321,16 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             "directive": AskDirective(
                 speech_text="Endha app-la idha pannanum?",
                 caption_text="Which app should I help you with?",
-                chips=parsed.chips or ["WhatsApp", "Phone Settings"],
+                chips=parsed.chips or _default_app_chips(state.device_apps),
             ).model_dump(),
         }
 
     return {
         "intent_class": parsed.intent_class,
-        "app": parsed.app,
+        "app": resolved_app,
         "goal": parsed.goal,
+        "answer_speech": parsed.answer_speech,
+        "answer_caption": parsed.answer_caption,
         "gemini_calls": gemini_calls,
         "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
     }
@@ -286,7 +343,7 @@ async def clarify_node(state: SessionState) -> dict[str, Any]:
         "directive": AskDirective(
             speech_text="Endha app-la udhavi venum?",
             caption_text="Which app do you need help with?",
-            chips=["WhatsApp", "Phone Settings"],
+            chips=_default_app_chips(state.device_apps),
         ).model_dump()
     }
 
@@ -299,6 +356,15 @@ async def answer_node(state: SessionState) -> dict[str, Any]:
             "directive": SpeakDirective(
                 speech_text="Idhu sensitive vishayam. Naan idhukku udhava maatten.",
                 caption_text="I cannot assist with payments or OTPs.",
+            ).model_dump()
+        }
+    if state.answer_caption or state.answer_speech:
+        cap = (state.answer_caption or state.answer_speech or "").strip()
+        sp = (state.answer_speech or state.answer_caption or "").strip()
+        return {
+            "directive": SpeakDirective(
+                speech_text=sp or cap,
+                caption_text=cap or sp,
             ).model_dump()
         }
     return {

@@ -2,11 +2,18 @@ package ai.saarthi.overlay
 
 import ai.saarthi.accessibility.EventDebouncer
 import ai.saarthi.accessibility.SaarthiAccessibilityService
+import ai.saarthi.device.DeviceApp
+import ai.saarthi.device.DeviceContext
+import ai.saarthi.device.DeviceContextProvider
+import ai.saarthi.device.Evidence
 import ai.saarthi.resolve.GuidanceStepNavigator
 import ai.saarthi.screen.ScreenNormalizer
+import android.graphics.RectF
+import android.provider.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -142,5 +149,40 @@ class FastThemeAndPerceptionTest {
             0,
             SaarthiAccessibilityService.computeInitialStepIndex(multiStep.take(1), "com.whatsapp", launchTargetOnStart = true),
         )
+    }
+
+    @Test
+    fun deviceContextFindsAnyInstalledAppInUtteranceAndResolvesSettingsActions() {
+        val ctx = DeviceContext(
+            apps = listOf(
+                DeviceApp("WhatsApp", "com.whatsapp", launchable = true),
+                DeviceApp("WhatsApp Business", "com.whatsapp.w4b", launchable = true),
+                DeviceApp("Swiggy", "in.swiggy.android", launchable = true),
+                DeviceApp("Instagram", "com.instagram.android", launchable = true),
+            ),
+            visiblePackages = emptySet(),
+            evidenceSource = Evidence.PACKAGE_MANAGER,
+            timestampMs = 1L,
+        )
+
+        assertEquals("in.swiggy.android", ctx.findAppInUtterance("Order biryani on Swiggy")?.packageName)
+        assertEquals("com.instagram.android", ctx.findAppInUtterance("How to mute someone on Instagram")?.packageName)
+        assertEquals("com.whatsapp.w4b", ctx.findAppInUtterance("Open WhatsApp Business settings")?.packageName)
+        assertEquals(null, ctx.findAppInUtterance("Turn on Bluetooth")?.packageName)
+
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, DeviceContextProvider.resolveSettingsAction("Turn on Bluetooth"))
+        assertEquals(Settings.ACTION_DISPLAY_SETTINGS, DeviceContextProvider.resolveSettingsAction("Enable dark mode"))
+        assertEquals(Settings.ACTION_BATTERY_SAVER_SETTINGS, DeviceContextProvider.resolveSettingsAction("Check battery saver"))
+    }
+
+    @Test
+    fun resolveTargetRectForDirectiveMapsElementIdsCleanly() {
+        val bounds = listOf(
+            RectF(0f, 0f, 100f, 50f),
+            RectF(10f, 80f, 210f, 160f),
+        )
+        assertSame(bounds[1], SaarthiAccessibilityService.resolveTargetRectForDirective("e1", bounds))
+        assertEquals(null, SaarthiAccessibilityService.resolveTargetRectForDirective("e9", bounds))
+        assertEquals(null, SaarthiAccessibilityService.resolveTargetRectForDirective(null, bounds))
     }
 }
