@@ -27,3 +27,10 @@
 - Tests added: `sessionCoordinator_turnId_invalidates_stale_in_flight_work`, `sessionCoordinator_openApp_only_launches_user_named_package`, and updated `sessionCoordinator_enforces_transitions_stale_ids_and_g6_propose_action` to verify package authorization.
 - Commands run: `./gradlew.bat testDebugUnitTest --tests ai.saarthi.resolve.GuidanceAndOverlayTest` — did not complete within wait window (batch mode defers Gradle compile/test to after S3).
 - Leftovers: run `cd mobile/android && ./gradlew testDebugUnitTest --tests ai.saarthi.resolve.GuidanceAndOverlayTest` once `flutter.sdk` is configured in `local.properties`.
+
+## S1b — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/AndroidManifest.xml`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/VoiceTurnRouter.kt` (new), `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/FloatingOverlayService.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/OverlayManager.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/bridge/SaarthiHostApiImpl.kt`, `mobile/lib/core/saarthi_bridge.dart`, `mobile/lib/features/conversation/chat_screen.dart`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`.
+- Tests added: `voiceTurnRouter_drops_stale_turn_transcripts_and_routes_control_commands` in `VoicePipelineTest.kt`.
+- Commands run: deferred in batch mode (Kotlin compile check runs after S3; `flutter test` runs after S5).
+- Leftovers: physical device mic + floating bubble + Flutter `ChatScreen` voice E2E verification.

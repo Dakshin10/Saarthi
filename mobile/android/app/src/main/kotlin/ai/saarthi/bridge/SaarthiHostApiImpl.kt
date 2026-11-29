@@ -27,7 +27,21 @@ class SaarthiHostApiImpl(
     }
 
     fun register(engine: FlutterEngine) {
-        MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
+        FloatingOverlayService.voiceEventListener = object : FloatingOverlayService.Companion.VoiceEventListener {
+            override fun onVoiceState(state: String) {
+                channel.invokeMethod("onVoiceState", mapOf("state" to state))
+            }
+
+            override fun onVoiceTranscript(text: String, language: String?) {
+                channel.invokeMethod("onVoiceTranscript", mapOf("text" to text, "language" to language))
+            }
+
+            override fun onVoiceError(code: String) {
+                channel.invokeMethod("onVoiceError", mapOf("code" to code))
+            }
+        }
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startGuidance" -> {
                     val rawSteps = call.argument<List<Map<String, Any?>>>("steps") ?: emptyList()
@@ -52,7 +66,10 @@ class SaarthiHostApiImpl(
                         eventSeq = eventSeq,
                     )
 
-                    if (launchOnStart && !targetPkg.isNullOrBlank()) {
+                    if (!targetPkg.isNullOrBlank()) {
+                        coordinator.authorizePackage(targetPkg)
+                    }
+                    if (launchOnStart && !targetPkg.isNullOrBlank() && coordinator.isPackageAuthorized(targetPkg)) {
                         launchPackage(targetPkg)
                     } else {
                         // Go to Home Launcher so Step 1 highlights the app icon (e.g. WhatsApp)
@@ -78,6 +95,24 @@ class SaarthiHostApiImpl(
                 }
                 "hideFloatingBubble" -> {
                     FloatingOverlayService.stop(context)
+                    result.success(true)
+                }
+                "startVoice" -> {
+                    val language = call.argument<String>("language") ?: "en"
+                    val backendUrl = call.argument<String>("backendUrl")
+                    val deviceJwt = call.argument<String>("deviceJwt")
+                    val wsUrl = call.argument<String>("wsUrl")
+                    FloatingOverlayService.startVoice(
+                        context = context,
+                        language = language,
+                        backendUrl = backendUrl,
+                        deviceJwt = deviceJwt,
+                        wsUrl = wsUrl,
+                    )
+                    result.success(true)
+                }
+                "stopVoice" -> {
+                    FloatingOverlayService.stopVoice(context)
                     result.success(true)
                 }
                 "getPermissionsStatus" -> {

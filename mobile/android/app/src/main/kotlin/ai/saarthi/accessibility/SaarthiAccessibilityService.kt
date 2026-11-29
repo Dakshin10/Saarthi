@@ -4,6 +4,7 @@ import ai.saarthi.MainActivity
 import ai.saarthi.net.BackendClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.TargetSpecDto
+import ai.saarthi.overlay.FloatingOverlayService
 import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
@@ -204,11 +205,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     cardVisible = !cardVisible
                     if (cardVisible) updateOverlayFromLiveTree(allowSkipAhead = false) else overlayManager.hideStepCard()
                 } else {
-                    launchMainScreen()
+                    FloatingOverlayService.toggleVoice(this, language)
                 }
             },
             state = MicBubbleView.BubbleState.IDLE,
         )
+    }
+
+    fun updateBubbleState(state: MicBubbleView.BubbleState) {
+        if (::overlayManager.isInitialized) {
+            overlayManager.updateBubbleState(state)
+        }
     }
 
     fun startGuidance(

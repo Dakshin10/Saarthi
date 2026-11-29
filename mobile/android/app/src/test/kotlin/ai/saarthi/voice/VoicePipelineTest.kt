@@ -75,4 +75,32 @@ class VoicePipelineTest {
         assertEquals(FallbackRecognizer.Tier.L1_WISPR_WS, fb.currentTier(301_000L))
         assertEquals(FallbackRecognizer.Tier.L4_TYPED_INPUT, fb.currentTier(301_000L, networkAvailable = false))
     }
+
+    @Test
+    fun voiceTurnRouter_drops_stale_turn_transcripts_and_routes_control_commands() {
+        val coord = ai.saarthi.session.SessionCoordinator()
+        coord.startSession("s_voice")
+        val router = VoiceTurnRouter(coord)
+
+        val t1 = router.beginListening()
+        assertEquals(VoiceTurnRouter.VoiceState.LISTENING, router.state)
+
+        // User taps mic again -> new turn t2 supersedes t1
+        val t2 = router.beginListening()
+        val stale = router.onTranscript(t1, "open settings", "en")
+        assertTrue(stale is VoiceTurnRouter.Outcome.IgnoredStaleTurn)
+        assertEquals(VoiceTurnRouter.VoiceState.LISTENING, router.state)
+
+        // Control command on active turn t2
+        assertTrue(router.markThinking(t2))
+        val cmdOutcome = router.onTranscript(t2, "stop", "en")
+        assertTrue(cmdOutcome is VoiceTurnRouter.Outcome.Command)
+        assertEquals(ControlGrammar.Command.STOP, (cmdOutcome as VoiceTurnRouter.Outcome.Command).command)
+
+        // Normal utterance on fresh turn t3
+        val t3 = router.beginListening()
+        val utt = router.onTranscript(t3, "Increase WhatsApp font size", "en")
+        assertTrue(utt is VoiceTurnRouter.Outcome.Utterance)
+        assertEquals("Increase WhatsApp font size", (utt as VoiceTurnRouter.Outcome.Utterance).text)
+    }
 }

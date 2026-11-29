@@ -100,6 +100,10 @@ class OverlayManager(private val context: Context) {
         mainHandler.post { removeFloatingBubbleNow() }
     }
 
+    fun updateBubbleState(state: MicBubbleView.BubbleState) {
+        mainHandler.post { micBubbleView?.setState(state) }
+    }
+
     private fun removeFloatingBubbleNow() {
         micBubbleView?.let { runCatching { windowManager.removeView(it) } }
         micBubbleView = null

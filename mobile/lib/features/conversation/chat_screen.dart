@@ -44,6 +44,28 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _listening = widget.startListening;
+    SaarthiBridge.setVoiceCallbacks(
+      onState: (state) {
+        if (!mounted) return;
+        setState(() {
+          _listening = state == 'LISTENING' || state == 'REPROMPT';
+        });
+      },
+      onTranscript: (text, _) {
+        if (!mounted) return;
+        setState(() => _listening = false);
+        _sendMessage(text);
+      },
+      onError: (_) {
+        if (!mounted) return;
+        setState(() => _listening = false);
+      },
+    );
+    if (widget.startListening) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _startVoice();
+      });
+    }
     if (widget.initialPrompt != null && widget.initialPrompt!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _sendMessage(widget.initialPrompt!);
@@ -53,8 +75,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    SaarthiBridge.setVoiceCallbacks();
+    if (_listening) {
+      SaarthiBridge.stopVoice();
+    }
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _startVoice() async {
+    setState(() => _listening = true);
+    await SaarthiBridge.startVoice(
+      language: appLanguage.value,
+      backendUrl: _api.activeBase,
+      deviceJwt: _api.deviceJwt,
+    );
+  }
+
+  Future<void> _stopVoice() async {
+    setState(() => _listening = false);
+    await SaarthiBridge.stopVoice();
   }
 
   Future<void> _sendMessage(String raw) async {
@@ -172,7 +212,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.close),
-                        onPressed: () => setState(() => _listening = false),
+                        onPressed: _stopVoice,
                       ),
                     ],
                   ),

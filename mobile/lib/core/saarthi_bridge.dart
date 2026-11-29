@@ -56,6 +56,54 @@ class SaarthiBridge {
     } catch (_) {}
   }
 
+  static Future<bool> startVoice({
+    required AppLanguage language,
+    String? backendUrl,
+    String? deviceJwt,
+    String? wsUrl,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startVoice', {
+        'language': language.code,
+        'backendUrl': backendUrl,
+        'deviceJwt': deviceJwt,
+        'wsUrl': wsUrl,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> stopVoice() async {
+    try {
+      await _channel.invokeMethod<void>('stopVoice');
+    } catch (_) {}
+  }
+
+  static void setVoiceCallbacks({
+    void Function(String state)? onState,
+    void Function(String text, String? language)? onTranscript,
+    void Function(String code)? onError,
+  }) {
+    _channel.setMethodCallHandler((call) async {
+      final args = call.arguments as Map<dynamic, dynamic>?;
+      switch (call.method) {
+        case 'onVoiceState':
+          onState?.call((args?['state'] as String?) ?? 'IDLE');
+          break;
+        case 'onVoiceTranscript':
+          final text = (args?['text'] as String?) ?? '';
+          final lang = args?['language'] as String?;
+          if (text.isNotEmpty) onTranscript?.call(text, lang);
+          break;
+        case 'onVoiceError':
+          onError?.call((args?['code'] as String?) ?? 'UNKNOWN');
+          break;
+      }
+    });
+  }
+
   static Future<Map<String, bool>> getPermissionsStatus() async {
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>('getPermissionsStatus');

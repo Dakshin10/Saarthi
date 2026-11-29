@@ -125,6 +125,21 @@ class BackendClient(
         client.newCall(req).execute().close()
     }
 
+    suspend fun mintVoiceToken(): Pair<String, Long>? = withContext(Dispatchers.IO) {
+        val req = authBuilder("$baseUrl/v1/voice/token")
+            .post("{}".toRequestBody(jsonMedia))
+            .build()
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = JSONObject(resp.body?.string() ?: "{}")
+                val token = body.optString("token", "").takeIf { it.isNotBlank() } ?: return@use null
+                val expiresInSec = body.optLong("expires_in_sec", 300L)
+                token to (System.currentTimeMillis() + expiresInSec * 1000L)
+            }
+        }.getOrNull()
+    }
+
     private fun authBuilder(url: String): Request.Builder {
         val b = Request.Builder().url(url)
         deviceJwt?.let { b.addHeader("Authorization", "Bearer $it") }
