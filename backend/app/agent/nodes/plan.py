@@ -34,8 +34,28 @@ def _app_to_package(app: str | None) -> str | None:
         return "com.whatsapp"
     if "setting" in lower:
         return "com.android.settings"
-    if "chrome" in lower:
+    if "chrome" in lower or "browser" in lower:
         return "com.android.chrome"
+    if "youtube" in lower:
+        return "com.google.android.youtube"
+    if "gmail" in lower or "mail" in lower or "email" in lower:
+        return "com.google.android.gm"
+    if "map" in lower:
+        return "com.google.android.apps.maps"
+    if "camera" in lower:
+        return "com.android.camera2"
+    if "photo" in lower or "gallery" in lower:
+        return "com.google.android.apps.photos"
+    if "phone" in lower or "dialer" in lower or "call" in lower:
+        return "com.google.android.dialer"
+    if "message" in lower or "sms" in lower:
+        return "com.google.android.apps.messaging"
+    if "clock" in lower or "alarm" in lower or "timer" in lower:
+        return "com.google.android.deskclock"
+    if "calendar" in lower:
+        return "com.google.android.calendar"
+    if "play store" in lower or "playstore" in lower:
+        return "com.android.vending"
     return None
 
 

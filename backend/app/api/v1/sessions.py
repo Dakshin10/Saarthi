@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import create_graph
+from app.agent.nodes.plan import _app_to_package
 from app.agent.nodes.recover import recover_node
 from app.agent.nodes.verify import verify_node
 from app.agent.prompts.messages import get_message
@@ -294,10 +295,16 @@ async def _run_agent(
     directive_adapter: TypeAdapter[Directive] = TypeAdapter(Directive)
     directive = directive_adapter.validate_python(new_state.directive)
     plan = Plan.model_validate(new_state.plan) if new_state.plan else None
+    resolved_pkg = (
+        plan.app_package
+        if plan is not None
+        else _app_to_package(new_state.app or new_state.goal or new_state.transcript)
+    )
     return EventResponse(
         event_seq=event.event_seq,
         directive=directive,
         plan=plan if event.type == "UTTERANCE" else None,
+        app_package=resolved_pkg if event.type == "UTTERANCE" else None,
         high_level_plan=new_state.high_level_plan if event.type == "UTTERANCE" else [],
     )
 

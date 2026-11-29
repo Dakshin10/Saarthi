@@ -58,10 +58,16 @@ class SaarthiHostApiImpl(
                         eventSeq = eventSeq,
                     )
 
-                    if (launchOnStart && !targetPkg.isNullOrBlank()) {
-                        launchPackage(targetPkg)
+                    if (!targetPkg.isNullOrBlank()) {
+                        val launched = launchPackage(targetPkg)
+                        if (!launched && launchOnStart) {
+                            // Offer Play Store listing if the requested app is not installed
+                            runCatching {
+                                context.startActivity(AppLaunchHelper.buildPlayStoreIntent(targetPkg))
+                            }
+                        }
                     } else {
-                        // Go to Home Launcher so Step 1 highlights the app icon (e.g. WhatsApp)
+                        // Go to Home Launcher only when no target app package is known
                         val home = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_HOME)
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -205,10 +211,28 @@ class SaarthiHostApiImpl(
         return obj
     }
 
-    private fun launchPackage(pkg: String): Boolean {
-        val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launch)
+    private fun launchPackage(pkgOrName: String): Boolean {
+        val pm = context.packageManager
+        val direct = pm.getLaunchIntentForPackage(pkgOrName)
+            ?: if (pkgOrName == "com.whatsapp") pm.getLaunchIntentForPackage("com.whatsapp.w4b") else null
+        if (direct != null) {
+            direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(direct)
+            return true
+        }
+        // Fallback: search installed launcher apps by package substring or app label
+        val mainIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val query = pkgOrName.trim().lowercase()
+        val match = pm.queryIntentActivities(mainIntent, 0).firstOrNull { info ->
+            val p = info.activityInfo.packageName.lowercase()
+            val lbl = info.loadLabel(pm).toString().trim().lowercase()
+            p == query || lbl == query || lbl.contains(query) || query.contains(lbl)
+        } ?: return false
+        val resolvedIntent = pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false
+        resolvedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(resolvedIntent)
         return true
     }
 }
