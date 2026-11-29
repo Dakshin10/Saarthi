@@ -263,6 +263,7 @@ async def _run_agent(
         event_seq=event.event_seq,
         directive=directive,
         plan=plan if event.type == "UTTERANCE" else None,
+        high_level_plan=new_state.high_level_plan if event.type == "UTTERANCE" else [],
     )
 
 

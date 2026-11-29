@@ -196,7 +196,12 @@ def _build_live_prompt(
         }
         for el in snapshot.elements
     ]
-    hint_block = f"High-level route hint: {high_level_plan}\n" if high_level_plan else ""
+    hint_block = (
+        "High-level route hint (live screen ALWAYS overrides conflicting hints): "
+        f"{high_level_plan}\n"
+        if high_level_plan
+        else ""
+    )
     err_block = (
         f"\nPREVIOUS ATTEMPT ERROR: {retry_error}\nFix this and pick a valid element_id."
         if retry_error
@@ -320,11 +325,13 @@ async def live_agent_node(state: SessionState) -> dict[str, Any]:
             }
 
     gemini_calls = state.gemini_calls
+    hint = state.high_level_plan or None
     prompt1 = _build_live_prompt(
         goal=goal,
         language=state.prefs.language,
         snapshot=snap,
         steps_done=state.steps_done,
+        high_level_plan=hint,
     )
     raw1 = await call_live_agent_model(prompt1)
     gemini_calls += 1
@@ -336,6 +343,7 @@ async def live_agent_node(state: SessionState) -> dict[str, Any]:
             language=state.prefs.language,
             snapshot=snap,
             steps_done=state.steps_done,
+            high_level_plan=hint,
             retry_error=err,
         )
         raw2 = await call_live_agent_model(prompt2)

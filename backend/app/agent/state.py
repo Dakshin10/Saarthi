@@ -45,3 +45,5 @@ class SessionState(BaseModel):
     nav_destination_id: str | None = None
     live_agent_active: bool = False
     steps_done: list[str] = Field(default_factory=list)
+    high_level_plan: list[str] = Field(default_factory=list)
+    grounding_source_urls: list[str] = Field(default_factory=list)

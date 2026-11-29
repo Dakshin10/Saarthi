@@ -4,6 +4,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from app.agent.nodes.grounded_plan import (
+    build_grounded_confirm_chips,
+    build_grounded_confirm_speech,
+    fetch_grounded_high_level_plan,
+)
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import (
     AskDirective,
@@ -81,12 +86,47 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
 
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)
-    if recipe is None and state.snapshot is not None:
-        return {
-            "live_agent_active": True,
-            "plan": None,
-            "gemini_calls": state.gemini_calls,
-        }
+    if recipe is None:
+        grounded_steps = list(state.high_level_plan)
+        grounded_urls = list(state.grounding_source_urls)
+        gemini_calls = state.gemini_calls
+        if not grounded_steps:
+            goal_text = (state.goal or state.transcript or "").strip()
+            grounded_steps, grounded_urls = await fetch_grounded_high_level_plan(
+                goal_text,
+                state.app,
+                state.prefs.language,
+            )
+            if grounded_steps or grounded_urls:
+                gemini_calls += 1
+
+        if state.snapshot is not None:
+            return {
+                "live_agent_active": True,
+                "plan": None,
+                "high_level_plan": grounded_steps,
+                "grounding_source_urls": grounded_urls,
+                "gemini_calls": gemini_calls,
+            }
+
+        if grounded_steps:
+            goal_text = (state.goal or state.transcript or "Task").strip()
+            speech_txt, cap_txt = build_grounded_confirm_speech(
+                goal_text, len(grounded_steps), state.prefs.language
+            )
+            return {
+                "phase": "confirming",
+                "live_agent_active": True,
+                "plan": None,
+                "high_level_plan": grounded_steps,
+                "grounding_source_urls": grounded_urls,
+                "gemini_calls": gemini_calls,
+                "directive": ConfirmIntentDirective(
+                    speech_text=speech_txt,
+                    caption_text=cap_txt,
+                    chips=build_grounded_confirm_chips(state.prefs.language),
+                ).model_dump(),
+            }
 
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"

@@ -43,6 +43,7 @@ class GuidancePlan {
     required this.steps,
     this.completionText = '',
     this.launchTargetOnStart = false,
+    this.isGroundedPlan = false,
   });
 
   final String replyText;
@@ -50,6 +51,7 @@ class GuidancePlan {
   final List<GuidanceStepItem> steps;
   final String completionText;
   final bool launchTargetOnStart;
+  final bool isGroundedPlan;
 }
 
 /// Connects chat utterances to the local Docker / cloud FastAPI backend,
@@ -96,74 +98,116 @@ class SaarthiBackendApi {
 
         if (resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
-          final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
-          final reply = (directive['caption_text'] as String?) ??
-              (directive['speech_text'] as String?) ??
-              _fallbackPlan(message, lang).replyText;
-
-          final planMap = data['plan'] as Map<String, dynamic>?;
-          if (planMap != null && planMap['steps'] is List) {
-            final rawSteps = planMap['steps'] as List<dynamic>;
-            if (rawSteps.isNotEmpty) {
-              final steps = rawSteps.map((s) {
-                final step = s as Map<String, dynamic>;
-                final spec =
-                    (step['target_spec'] as Map<String, dynamic>?) ?? {};
-                final expectedAfter =
-                    (step['expected_after'] as Map<String, dynamic>?) ?? {};
-                final assist = step['assist'] as Map<String, dynamic>?;
-                final key = step['instruction_key']?.toString() ?? '';
-                final isOpenApp = assist?['type'] == 'OPEN_APP' ||
-                    key == 'open_app' ||
-                    key == 'ensure_whatsapp_open' ||
-                    key.startsWith('open_');
-                final caption = (step['caption_text'] as String?) ?? 'Tap here';
-                final speech = (step['speech_text'] as String?) ?? caption;
-                return GuidanceStepItem(
-                  stepId: step['step_id'] as String?,
-                  caption: caption,
-                  speechText: speech,
-                  labels: ((spec['labels'] as List<dynamic>?) ?? const [])
-                      .map((e) => e.toString())
-                      .toList(),
-                  viewIdHints:
-                      ((spec['view_id_hints'] as List<dynamic>?) ?? const [])
-                          .map((e) => e.toString())
-                          .toList(),
-                  roles: ((spec['roles'] as List<dynamic>?) ?? const [])
-                      .map((e) => e.toString())
-                      .toList(),
-                  regionHint: spec['region_hint'] as String?,
-                  expectedPackage: isOpenApp
-                      ? (assist?['package'] as String? ??
-                          expectedAfter['package'] as String? ??
-                          planMap['app_package'] as String?)
-                      : null,
-                );
-              }).toList();
-              final appPkg = planMap['app_package'] as String?;
-              return GuidancePlan(
-                replyText: reply,
-                appPackage: appPkg,
-                steps: steps,
-                completionText: pickLang(
-                  lang,
-                  en: 'Done! Task completed.',
-                  ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
-                  hi: 'हो गया! कार्य पूरा हुआ।',
-                ),
-                launchTargetOnStart: appPkg != null &&
-                    steps.isNotEmpty &&
-                    steps.first.expectedPackage == null,
-              );
-            }
-          }
+          final parsed = parseEventResponse(data, message, lang);
+          if (parsed != null) return parsed;
         }
       }
     } catch (_) {
       // Fall back to curated offline plan
     }
     return _fallbackPlan(message, lang);
+  }
+
+  GuidancePlan? parseEventResponse(
+    Map<String, dynamic> data,
+    String message,
+    AppLanguage lang,
+  ) {
+    final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
+    final reply = (directive['caption_text'] as String?) ??
+        (directive['speech_text'] as String?) ??
+        _fallbackPlan(message, lang).replyText;
+
+    final planMap = data['plan'] as Map<String, dynamic>?;
+    if (planMap != null && planMap['steps'] is List) {
+      final rawSteps = planMap['steps'] as List<dynamic>;
+      if (rawSteps.isNotEmpty) {
+        final steps = rawSteps.map((s) {
+          final step = s as Map<String, dynamic>;
+          final spec = (step['target_spec'] as Map<String, dynamic>?) ?? {};
+          final expectedAfter =
+              (step['expected_after'] as Map<String, dynamic>?) ?? {};
+          final assist = step['assist'] as Map<String, dynamic>?;
+          final key = step['instruction_key']?.toString() ?? '';
+          final isOpenApp = assist?['type'] == 'OPEN_APP' ||
+              key == 'open_app' ||
+              key == 'ensure_whatsapp_open' ||
+              key.startsWith('open_');
+          final caption = (step['caption_text'] as String?) ?? 'Tap here';
+          final speech = (step['speech_text'] as String?) ?? caption;
+          return GuidanceStepItem(
+            stepId: step['step_id'] as String?,
+            caption: caption,
+            speechText: speech,
+            labels: ((spec['labels'] as List<dynamic>?) ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            viewIdHints: ((spec['view_id_hints'] as List<dynamic>?) ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            roles: ((spec['roles'] as List<dynamic>?) ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            regionHint: spec['region_hint'] as String?,
+            expectedPackage: isOpenApp
+                ? (assist?['package'] as String? ??
+                    expectedAfter['package'] as String? ??
+                    planMap['app_package'] as String?)
+                : null,
+          );
+        }).toList();
+        final appPkg = planMap['app_package'] as String?;
+        return GuidancePlan(
+          replyText: reply,
+          appPackage: appPkg,
+          steps: steps,
+          completionText: pickLang(
+            lang,
+            en: 'Done! Task completed.',
+            ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
+            hi: 'हो गया! कार्य पूरा हुआ।',
+          ),
+          launchTargetOnStart: appPkg != null &&
+              steps.isNotEmpty &&
+              steps.first.expectedPackage == null,
+        );
+      }
+    }
+
+    final rawGrounded = data['high_level_plan'];
+    if (rawGrounded is List && rawGrounded.isNotEmpty) {
+      final steps = rawGrounded
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .take(7)
+          .toList()
+          .asMap()
+          .entries
+          .map(
+            (entry) => GuidanceStepItem(
+              stepId: 'grounded_${entry.key + 1}',
+              caption: entry.value,
+              speechText: entry.value,
+              labels: const [],
+            ),
+          )
+          .toList();
+      if (steps.isNotEmpty) {
+        return GuidancePlan(
+          replyText: reply,
+          appPackage: null,
+          steps: steps,
+          completionText: pickLang(
+            lang,
+            en: 'Done! Task completed.',
+            ta: 'முடிந்தது! பணி நிறைவடைந்தது.',
+            hi: 'हो गया! कार्य पूरा हुआ।',
+          ),
+          isGroundedPlan: true,
+        );
+      }
+    }
+    return null;
   }
 
   Future<void> _ensureSession(AppLanguage lang) async {

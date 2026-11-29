@@ -387,6 +387,7 @@ class EventResponse(BaseModel):
     event_seq: int = Field(ge=1)
     directive: Directive
     plan: Plan | None = None
+    high_level_plan: list[str] = Field(default_factory=list)
 
 
 class ErrorDetail(BaseModel):

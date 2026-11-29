@@ -174,6 +174,29 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - `SaarthiAccessibilityService.collectNodes` sets `clickable` and `scrollable` from `AccessibilityNodeInfo`, while `clickableAncestorId` population during tree walk can be further enriched if needed.
 
+---
+
+## Phase 7 — Grounded high-level plan & Plan & Confirm screen
+- **Date:** 2026-11-29
+- **Summary:**
+  - Added Google-Search-grounded high-level planning (`fetch_grounded_high_level_plan`, `parse_grounded_steps`) using `google-genai` `Tool(google_search=GoogleSearch())` in [backend/app/agent/nodes/grounded_plan.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/grounded_plan.py), returning 3–7 concise steps and debug-only `grounding_source_urls`.
+  - Stored `high_level_plan` and `grounding_source_urls` in `SessionState` ([backend/app/agent/state.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/state.py)) and wired `plan_node` ([backend/app/agent/nodes/plan.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/plan.py)) to fetch grounded steps on Layer 1 KB miss before step 1, emitting `ConfirmIntentDirective` when no live snapshot is present yet.
+  - Passed `high_level_plan` into `live_agent_node` ([backend/app/agent/nodes/live_agent.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/live_agent.py)) with explicit prompt instructions that live screen `Elements` always override conflicting hints.
+  - Extended `EventResponse` in [scripts/gen_models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/gen_models.py) and `/v1/sessions/{id}/events` ([backend/app/api/v1/sessions.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/sessions.py)) with `high_level_plan` (never exposing `grounding_source_urls`).
+  - Updated Flutter `SaarthiBackendApi.parseEventResponse` ([mobile/lib/core/backend_api.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/core/backend_api.dart)) and `ChatScreen` ([mobile/lib/features/conversation/chat_screen.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/features/conversation/chat_screen.dart)) to render grounded Plan & Confirm cards with "Start Guidance" and "Cancel" actions.
+- **Files touched:**
+  - `scripts/gen_models.py`, `backend/app/agent/schemas.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/net/model/Models.kt`
+  - `backend/app/agent/{state.py,nodes/grounded_plan.py,nodes/plan.py,nodes/live_agent.py}`, `backend/app/api/v1/sessions.py`
+  - `mobile/lib/core/backend_api.dart`, `mobile/lib/features/conversation/chat_screen.dart`
+  - `backend/tests/agent/test_grounded_plan.py`, `mobile/test/chat_screen_test.dart`, `docs/PROGRESS.md`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 58 files), `python -m pytest --tb=short -q` (101 passed; 3 new tests in `test_grounded_plan.py` covering step clamping, URL hiding, and live-screen override of conflicting hints)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (14 passed; 2 new tests for `high_level_plan` parsing and Plan & Confirm Cancel)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL)
+- **Open issues:**
+  - None blocking; Phase 8 adds app launch, not-installed handling, scroll/in-app search/disambiguation UI, OEM/SDK context, and overlay collision/tap-target guarantees.
+
+
 
 
 

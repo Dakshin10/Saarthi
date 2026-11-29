@@ -310,6 +310,19 @@ class _ChatScreenState extends State<ChatScreen> {
                             msg: msg,
                             lang: lang,
                             onStartGuidance: _startFloatingGuidance,
+                            onCancelPlan: () {
+                              setState(() {
+                                _messages[index] = ChatMessage(
+                                  isUser: false,
+                                  text: pickLang(
+                                    lang,
+                                    en: 'Okay, cancelled. Ask me anything else.',
+                                    ta: 'சரி, ரத்து செய்யப்பட்டது. வேறு எதுவும் கேளுங்கள்.',
+                                    hi: 'ठीक है, रद्द कर दिया। कुछ और पूछें।',
+                                  ),
+                                );
+                              });
+                            },
                           );
                         },
                       ),
@@ -383,11 +396,13 @@ class _MessageBubble extends StatelessWidget {
     required this.msg,
     required this.lang,
     required this.onStartGuidance,
+    this.onCancelPlan,
   });
 
   final ChatMessage msg;
   final AppLanguage lang;
   final ValueChanged<GuidancePlan> onStartGuidance;
+  final VoidCallback? onCancelPlan;
 
   @override
   Widget build(BuildContext context) {
@@ -449,20 +464,37 @@ class _MessageBubble extends StatelessWidget {
                 );
               }),
               const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => onStartGuidance(msg.plan!),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(
-                    pickLang(
-                      lang,
-                      en: 'Start Guidance',
-                      ta: 'வழிகாட்டுதலைத் தொடங்கு',
-                      hi: 'गाइड शुरू करें',
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => onStartGuidance(msg.plan!),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text(
+                        pickLang(
+                          lang,
+                          en: 'Start Guidance',
+                          ta: 'வழிகாட்டுதலைத் தொடங்கு',
+                          hi: 'गाइड शुरू करें',
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  if (onCancelPlan != null) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: onCancelPlan,
+                      child: Text(
+                        pickLang(
+                          lang,
+                          en: 'Cancel',
+                          ta: 'ரத்து',
+                          hi: 'रद्द',
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ],

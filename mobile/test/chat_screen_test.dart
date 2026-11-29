@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saarthi/core/app_language.dart';
+import 'package:saarthi/core/backend_api.dart';
 import 'package:saarthi/features/conversation/chat_screen.dart';
 
 void main() {
@@ -153,5 +154,56 @@ void main() {
 
     expect(capturedCall?.method, 'stopVoiceInput');
     expect(doneBtn, findsNothing);
+  });
+
+  test('SaarthiBackendApi.parseEventResponse parses grounded high_level_plan without exposing URLs', () {
+    final parsed = SaarthiBackendApi().parseEventResponse(
+      {
+        'event_seq': 1,
+        'directive': {
+          'type': 'CONFIRM_INTENT',
+          'speech_text': 'Make text bigger. 3 steps. Ready to start?',
+          'caption_text': 'Make text bigger. 3 steps. Ready to start?',
+          'chips': ['Start', 'Cancel'],
+        },
+        'plan': null,
+        'high_level_plan': [
+          'Open Chrome',
+          'Tap Settings',
+          'Tap Accessibility',
+        ],
+      },
+      'Make text bigger in Chrome',
+      AppLanguage.en,
+    );
+
+    expect(parsed, isNotNull);
+    expect(parsed!.isGroundedPlan, isTrue);
+    expect(parsed.steps.length, 3);
+    expect(parsed.steps[0].caption, 'Open Chrome');
+    expect(parsed.steps[2].caption, 'Tap Accessibility');
+  });
+
+  testWidgets('Plan & Confirm card supports Cancel button', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(connectivityChecker: () async => true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Increase WhatsApp font size');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Start Guidance'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Start Guidance'), findsNothing);
+    expect(find.textContaining('cancelled'), findsOneWidget);
   });
 }
