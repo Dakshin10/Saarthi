@@ -48,6 +48,9 @@ class SessionState(BaseModel):
     nav_destination_id: str | None = None
     live_agent_active: bool = False
     steps_done: list[str] = Field(default_factory=list)
+    last_step_history: list[str] = Field(default_factory=list)
+    last_guided_page_key: str | None = None
+    last_second_candidate_id: str | None = None
     high_level_plan: list[str] = Field(default_factory=list)
     grounding_source_urls: list[str] = Field(default_factory=list)
     device_apps: list[dict[str, str]] = Field(default_factory=list)

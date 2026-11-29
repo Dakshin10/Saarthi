@@ -140,4 +140,81 @@ object StepResolver {
         if (aSet.isEmpty() || bSet.isEmpty()) return 0f
         return aSet.intersect(bSet).size.toFloat() / maxOf(aSet.size, bSet.size).toFloat()
     }
+
+    data class LiveAgentShortlist(
+        val elements: List<RedactedElement>,
+        val canScrollDown: Boolean,
+    )
+
+    private fun isNavigationAnchor(el: RedactedElement): Boolean {
+        val text = (el.text ?: "").lowercase()
+        val desc = (el.contentDesc ?: "").lowercase()
+        val vid = (el.viewId ?: "").lowercase()
+        val combined = "$text $desc $vid"
+        if ("search" in combined || "find" in combined || "magnify" in combined) return true
+        if ("more options" in combined || "overflow" in combined || "three dots" in combined ||
+            "menu" in combined
+        ) {
+            return true
+        }
+        if ("navigate up" in combined || "back" in combined || "close" in combined ||
+            (el.region == "top_left" && el.clickable)
+        ) {
+            return true
+        }
+        if ("tab" in vid || "bottom_nav" in vid ||
+            ((el.region == "top_center" || el.region == "bottom_center") &&
+                el.clickable && text.length in 2..18)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Shortlist redacted elements to [maxElements] (default 25) for the backend Live Agent:
+     * always keep search, tabs, overflow/more, and back/up controls, then prioritize visible
+     * clickable and labeled items, preserving original screen order.
+     */
+    fun shortlistForLiveAgent(
+        elements: List<RedactedElement>,
+        maxElements: Int = 25,
+    ): LiveAgentShortlist {
+        val canScrollDown = elements.any { it.scrollable || it.role == "scroll_view" }
+        if (elements.size <= maxElements) {
+            return LiveAgentShortlist(elements = elements, canScrollDown = canScrollDown)
+        }
+
+        val anchorIndices = LinkedHashSet<Int>()
+        for (i in elements.indices) {
+            if (isNavigationAnchor(elements[i])) {
+                anchorIndices.add(i)
+            }
+        }
+
+        val scoredOther = elements.indices
+            .filter { it !in anchorIndices }
+            .sortedWith(
+                compareByDescending<Int> { idx ->
+                    val el = elements[idx]
+                    val hasLabel = !el.text.isNullOrBlank() || !el.contentDesc.isNullOrBlank()
+                    val score = (if (el.visible) 10 else 0) +
+                        (if (el.clickable || el.clickableAncestorId != null) 6 else 0) +
+                        (if (hasLabel) 4 else 0)
+                    score
+                }.thenBy { it }
+            )
+
+        val kept = LinkedHashSet<Int>()
+        for (idx in anchorIndices) {
+            if (kept.size < maxElements) kept.add(idx)
+        }
+        for (idx in scoredOther) {
+            if (kept.size >= maxElements) break
+            kept.add(idx)
+        }
+
+        val shortlisted = kept.sorted().map { elements[it] }
+        return LiveAgentShortlist(elements = shortlisted, canScrollDown = canScrollDown)
+    }
 }

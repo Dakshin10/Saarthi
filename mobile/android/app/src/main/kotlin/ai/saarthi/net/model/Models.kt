@@ -45,6 +45,7 @@ data class ScreenSnapshotDto(
     val keyboardVisible: Boolean = false,
     val sensitive: Boolean = false,
     val truncated: Boolean = false,
+    val canScrollDown: Boolean = false,
     val elements: List<ElementDto> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -57,6 +58,7 @@ data class ScreenSnapshotDto(
         put("keyboard_visible", keyboardVisible)
         put("sensitive", sensitive)
         put("truncated", truncated)
+        put("can_scroll_down", canScrollDown)
         put("elements", JSONArray(elements.map { it.toJson() }))
     }
 }

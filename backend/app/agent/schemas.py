@@ -60,6 +60,7 @@ class LiveAgentDecision(BaseModel):
 
     action: Literal["tap", "scroll_down", "scroll_up", "user_types", "done", "ask_user"]
     element_id: str | None = None
+    second_candidate_id: str | None = None
     instruction: str
     expected_change: str = ""
     step_estimate: str = ""
@@ -79,6 +80,7 @@ class ScreenSnapshot(BaseModel):
     keyboard_visible: bool = False
     sensitive: bool = False
     truncated: bool = False
+    can_scroll_down: bool = False
     elements: list[Element] = Field(default_factory=list, max_length=60)
 
 

@@ -1,6 +1,7 @@
 package ai.saarthi.net
 
 import ai.saarthi.net.model.DirectiveDto
+import ai.saarthi.resolve.StepResolver
 import ai.saarthi.screen.RedactedSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -214,15 +215,17 @@ class BackendClient(
     }
 
     private fun snapshotToJson(s: RedactedSnapshot): JSONObject = JSONObject().apply {
+        val shortlist = StepResolver.shortlistForLiveAgent(s.elements)
         put("snapshot_id", s.snapshotId)
         put("package", s.packageName)
         put("window_class", s.windowClass ?: JSONObject.NULL)
         put("screen_signature", s.signature)
         put("keyboard_visible", s.imeVisible)
         put("sensitive", s.isSensitive)
-        put("truncated", s.truncated)
+        put("truncated", s.truncated || shortlist.elements.size < s.elements.size)
+        put("can_scroll_down", shortlist.canScrollDown)
         val arr = JSONArray()
-        for (el in s.elements) {
+        for (el in shortlist.elements) {
             arr.put(
                 JSONObject().apply {
                     put("id", el.id)
@@ -231,6 +234,7 @@ class BackendClient(
                     put("desc", el.contentDesc ?: JSONObject.NULL)
                     put("view_id", el.viewId ?: JSONObject.NULL)
                     put("clickable", el.clickable)
+                    put("scrollable", el.scrollable)
                     put("visible", el.visible)
                     put("region", el.region)
                     put("bounds_norm", JSONArray(el.boundsNorm.map { it.toDouble() }))

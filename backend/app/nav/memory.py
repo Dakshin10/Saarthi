@@ -395,17 +395,18 @@ async def get_page_knowledge(
         await db.execute(
             select(NavScreenRow).where(
                 NavScreenRow.package == package,
-                NavScreenRow.page_key == page_key,
+                (NavScreenRow.page_key == page_key) | (NavScreenRow.signature == page_key),
             )
         )
     ).scalar_one_or_none()
+    resolved_pk = scr.page_key if (scr and scr.page_key) else page_key
 
     subtasks = list(
         (
             await db.execute(
                 select(NavSubtaskRow).where(
                     NavSubtaskRow.package == package,
-                    NavSubtaskRow.page_key == page_key,
+                    NavSubtaskRow.page_key == resolved_pk,
                     NavSubtaskRow.status == "active",
                 )
             )
@@ -418,7 +419,7 @@ async def get_page_knowledge(
             await db.execute(
                 select(NavElementKnowledgeRow).where(
                     NavElementKnowledgeRow.package == package,
-                    NavElementKnowledgeRow.page_key == page_key,
+                    NavElementKnowledgeRow.page_key == resolved_pk,
                 )
             )
         )
@@ -426,7 +427,7 @@ async def get_page_knowledge(
         .all()
     )
     return {
-        "page_key": page_key,
+        "page_key": resolved_pk,
         "page_description": scr.page_description if scr else None,
         "subtasks": [
             {"title": s.title, "goal": s.goal, "steps": json.loads(s.steps_json)}

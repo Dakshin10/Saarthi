@@ -3,6 +3,7 @@ package ai.saarthi.net
 import ai.saarthi.net.model.ElementDto
 import ai.saarthi.net.model.ScreenDiffDto
 import ai.saarthi.net.model.ScreenSnapshotDto
+import ai.saarthi.resolve.StepResolver
 import ai.saarthi.screen.RedactedElement
 import ai.saarthi.screen.RedactedSnapshot
 
@@ -28,17 +29,21 @@ object ScreenDiffBuilder {
         boundsNorm = el.boundsNorm.map { it.toDouble() },
     )
 
-    fun toSnapshotDto(snapshot: RedactedSnapshot): ScreenSnapshotDto = ScreenSnapshotDto(
-        snapshotId = snapshot.snapshotId,
-        packageName = snapshot.packageName,
-        windowClass = snapshot.windowClass,
-        screenSignature = snapshot.signature,
-        uiLocaleGuess = snapshot.uiLocaleGuess,
-        keyboardVisible = snapshot.imeVisible,
-        sensitive = snapshot.isSensitive,
-        truncated = snapshot.truncated,
-        elements = snapshot.elements.map(::toDto),
-    )
+    fun toSnapshotDto(snapshot: RedactedSnapshot): ScreenSnapshotDto {
+        val shortlist = StepResolver.shortlistForLiveAgent(snapshot.elements)
+        return ScreenSnapshotDto(
+            snapshotId = snapshot.snapshotId,
+            packageName = snapshot.packageName,
+            windowClass = snapshot.windowClass,
+            screenSignature = snapshot.signature,
+            uiLocaleGuess = snapshot.uiLocaleGuess,
+            keyboardVisible = snapshot.imeVisible,
+            sensitive = snapshot.isSensitive,
+            truncated = snapshot.truncated || shortlist.elements.size < snapshot.elements.size,
+            canScrollDown = shortlist.canScrollDown,
+            elements = shortlist.elements.map(::toDto),
+        )
+    }
 
     /**
      * Returns a compact ScreenDiffDto when [prev] and [curr] share package and screen signature;
