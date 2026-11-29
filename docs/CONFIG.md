@@ -20,15 +20,18 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 | `WISPR_TOKEN_DURATION_SECONDS` | `900` | No | Lifetime (seconds) of minted short-lived Wispr client tokens. |
 | `WISPR_DAILY_MINT_CAP` | `60` | No | Per-install daily limit on Wispr token mints. |
 | `WISPR_DAILY_AUDIO_SECONDS_CAP` | `1200` | No | Per-install daily voice audio cap in seconds (20 minutes). |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | No | Gemini model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `labeller.py`). *(Note: audit recommended verifying against current Google model docs in Phase 1/6.)* |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | No | Gemini model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `labeller.py`). *(Note: audit recommended updating against current Google model docs in later LLM phases.)* |
 | `GEMINI_TEMPERATURE` | `0.1` | No | Sampling temperature for structured JSON Gemini calls. |
 | `GEMINI_PLAN_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) for planning / labelling calls. |
-| `GEMINI_RESOLVE_TIMEOUT_SECONDS` | `3.0` | No | Timeout (seconds) for step resolution / embedding calls. |
+| `GEMINI_RESOLVE_TIMEOUT_SECONDS` | `3.0` | No | Timeout (seconds) for step resolution calls. |
+| `EMBEDDING_MODEL` | `gemini-embedding-2` | No | Embedding model ID passed to `google-genai` (`GeminiEmbedder`) and recorded on `nav_destinations.embedding_model`. |
+| `EMBEDDING_DIM` | `768` | No | Embedding vector output dimensionality (`output_dimensionality`, pgvector `VECTOR(dim)`). |
+| `EMBEDDING_VERSION` | `1` | No | Logical embedding schema/corpus version recorded in `nav_destinations.embedding_version` for idempotent re-embedding. |
+| `EMBEDDING_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) per embedding / batch-embedding API call. |
 | `APP_ENV` | `development` | No | Runtime mode (`development`, `test`, `production`). Controls `/docs` exposure, health external probes, and SQLite test fallback. |
 | `LOG_LEVEL` | `INFO` | No | Python / structlog log verbosity. |
 
 ### Hardcoded Backend Constants (candidates for future config)
-- `backend/app/integrations/gemini.py`: embedding model hardcoded to `models/text-embedding-004` (migrated to configurable `EMBEDDING_MODEL` / `EMBEDDING_DIM=768` in Phase 1).
 - `backend/app/safety/policy.py`: `_DENY_PACKAGES` (5 packages), `_HIGH_RISK_LABELS`, `REFUSE_INTENTS`.
 - `backend/app/agent/nodes/recover.py`: `MAX_REPLANS_PER_TASK = 1`, `MAX_FAILURES_PER_STEP = 3`, `MAX_DIRECTIVES_PER_TASK = 25`.
 - `backend/app/core/ratelimit.py`: `ANOMALY_MULTIPLIER = 3.0`, `MIN_MEDIAN_SECONDS_FLOOR = 60`.

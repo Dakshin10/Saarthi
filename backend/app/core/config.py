@@ -23,11 +23,15 @@ class Settings(BaseSettings):
     # Rate limits
     wispr_daily_mint_cap: int = 60
     wispr_daily_audio_seconds_cap: int = 1200  # 20 min
-    # Gemini model
+    # Gemini model & embeddings
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_temperature: float = 0.1
     gemini_plan_timeout_seconds: float = 5.0
     gemini_resolve_timeout_seconds: float = 3.0
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dim: int = 768
+    embedding_version: str = "1"
+    embedding_timeout_seconds: float = 5.0
     # Misc
     app_env: str = "development"
     log_level: str = "INFO"

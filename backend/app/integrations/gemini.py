@@ -1,18 +1,19 @@
-"""Gemini integration — structured output via google-generativeai."""
+"""Gemini integration — structured output and embedding helpers."""
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from typing import Any, cast
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.integrations.embedder import (
+    GeminiRateLimitedError as GeminiRateLimitedError,
+)
+from app.integrations.embedder import get_embedder
 
 log = get_logger(__name__)
-
-
-class GeminiRateLimitedError(Exception):
-    """Raised when Gemini returns HTTP 429 / ResourceExhausted (H5)."""
 
 
 async def call_gemini_structured(
@@ -76,47 +77,22 @@ async def embed_text(
     timeout_seconds: float | None = None,
 ) -> list[float] | None:
     """
-    Generate a 768-dim embedding using Google Gemini embeddings.
+    Generate an embedding using the configured Embedder (default: gemini-embedding-2).
     Raises GeminiRateLimitedError on HTTP 429 / Quota errors identically to call_gemini_structured.
     Returns None on blank input, timeout, or non-429 failure.
     """
-    clean = text.strip()
-    if not clean:
-        return None
-    settings = get_settings()
-    if timeout_seconds is None:
-        timeout_seconds = settings.gemini_resolve_timeout_seconds
+    return await get_embedder().embed(
+        text, task_type=task_type, timeout_seconds=timeout_seconds
+    )
 
-    try:
-        import google.generativeai as genai
 
-        genai.configure(api_key=settings.gemini_api_key)  # type: ignore[attr-defined]
-
-        async def _call() -> list[float] | None:
-            res = await asyncio.to_thread(
-                genai.embed_content,  # type: ignore[attr-defined]
-                model="models/text-embedding-004",
-                content=clean,
-                task_type=task_type,
-            )
-            vec: Any = (
-                res.get("embedding")
-                if isinstance(res, dict)
-                else getattr(res, "embedding", None)
-            )
-            if not vec:
-                return None
-            return [float(x) for x in vec]
-
-        return await asyncio.wait_for(_call(), timeout=timeout_seconds)
-
-    except TimeoutError:
-        log.warning("gemini_embed_timeout", timeout_seconds=timeout_seconds)
-        return None
-    except Exception as exc:
-        msg = str(exc).lower()
-        if "429" in msg or "resourceexhausted" in msg or "quota" in msg:
-            log.warning("gemini_rate_limited")
-            raise GeminiRateLimitedError("Gemini 429") from exc
-        log.error("gemini_embed_error", error_type=type(exc).__name__)
-        return None
+async def embed_texts(
+    texts: Sequence[str],
+    *,
+    task_type: str = "RETRIEVAL_DOCUMENT",
+    timeout_seconds: float | None = None,
+) -> list[list[float] | None]:
+    """Generate a batch of embeddings using the configured Embedder."""
+    return await get_embedder().embed_batch(
+        texts, task_type=task_type, timeout_seconds=timeout_seconds
+    )

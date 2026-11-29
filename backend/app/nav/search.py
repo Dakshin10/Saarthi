@@ -18,6 +18,7 @@ from app.agent.schemas import (
     NavSource,
 )
 from app.db.models import NavAppRow, NavDestinationRow
+from app.integrations.embedder import get_embedder
 from app.integrations.gemini import GeminiRateLimitedError, embed_text
 
 
@@ -185,9 +186,17 @@ async def search_destinations(
         rate_limited = True
         q_vec = None
 
+    active_model = get_embedder().model_name
     results: list[DestinationSearchResult] = []
     for dr, dest, lang_descs in candidates:
-        if q_vec is not None and dr.embedding:
+        # Compare vectors only when stored embedding matches active model and dimensionality.
+        can_compare_vec = (
+            q_vec is not None
+            and dr.embedding is not None
+            and dr.embedding_model == active_model
+            and len(dr.embedding) == len(q_vec)
+        )
+        if can_compare_vec and q_vec is not None and dr.embedding is not None:
             vec_score = cosine_similarity(q_vec, dr.embedding)
             lex = _lexical_score(query, lang_descs, dest.breadcrumb)
             score = max(0.0, vec_score * 0.85 + lex * 0.15)

@@ -34,6 +34,7 @@ from app.db.models import (
     NavElementRow,
     NavScreenRow,
 )
+from app.integrations.embedder import get_embedder
 from app.integrations.gemini import GeminiRateLimitedError, embed_text
 from app.nav.search import destination_embedding_text
 from app.recipes.loader import load_all_recipes
@@ -390,6 +391,9 @@ async def upsert_nav_destination(
     app_row: NavAppRow,
     dest: NavDestination,
     embedding: list[float] | None = None,
+    *,
+    embedding_model: str | None = None,
+    embedding_version: str | None = None,
 ) -> NavDestinationRow:
     res = await db.execute(
         select(NavDestinationRow).where(
@@ -401,6 +405,9 @@ async def upsert_nav_destination(
     row = res.scalar_one_or_none()
     ctrl_json = dest.target_control.model_dump_json() if dest.target_control else None
     desc_json = dest.descriptions.model_dump_json()
+    embedder = get_embedder()
+    resolved_model = embedding_model or embedder.model_name if embedding is not None else None
+    resolved_version = embedding_version or embedder.version if embedding is not None else None
     if row is None:
         row = NavDestinationRow(
             id=dest.id,
@@ -414,6 +421,8 @@ async def upsert_nav_destination(
             breadcrumb=dest.breadcrumb,
             descriptions_json=desc_json,
             embedding=embedding,
+            embedding_model=resolved_model,
+            embedding_version=resolved_version,
             sensitive=dest.sensitive,
             source=dest.source.value,
             needs_review=dest.needs_review,
@@ -429,6 +438,8 @@ async def upsert_nav_destination(
         row.descriptions_json = desc_json
         if embedding is not None:
             row.embedding = embedding
+            row.embedding_model = resolved_model
+            row.embedding_version = resolved_version
         row.sensitive = dest.sensitive
         row.needs_review = dest.needs_review
         row.updated_at = now

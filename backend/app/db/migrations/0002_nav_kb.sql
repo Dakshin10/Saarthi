@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS nav_destinations (
     breadcrumb          TEXT NOT NULL,
     descriptions_json   TEXT NOT NULL,
     embedding           VECTOR(768),
+    embedding_model     TEXT,
+    embedding_version   TEXT,
     sensitive           BOOLEAN NOT NULL DEFAULT FALSE,
     source              TEXT NOT NULL DEFAULT 'recipe',
     needs_review        BOOLEAN NOT NULL DEFAULT FALSE,
@@ -113,5 +115,7 @@ CREATE INDEX IF NOT EXISTS idx_nav_edges_app_from_sig
     ON nav_edges (app_id, from_signature);
 CREATE INDEX IF NOT EXISTS idx_nav_destinations_app_sig
     ON nav_destinations (app_id, screen_signature);
+CREATE INDEX IF NOT EXISTS idx_nav_destinations_emb_model
+    ON nav_destinations (embedding_model, embedding_version);
 CREATE INDEX IF NOT EXISTS idx_nav_destinations_embedding
     ON nav_destinations USING hnsw (embedding vector_cosine_ops);

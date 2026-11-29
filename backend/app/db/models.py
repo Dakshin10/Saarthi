@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from typing import Any
 
@@ -21,6 +22,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator, UserDefinedType
 
+from app.core import config as app_config
 from app.db.database import Base
 
 
@@ -40,9 +42,23 @@ class EmbeddingVector(TypeDecorator[list[float]]):
     impl = Text
     cache_ok = True
 
-    def __init__(self, dim: int = 768) -> None:
+    def __init__(self, dim: int | None = None) -> None:
         super().__init__()
-        self.dim = dim
+        self._configured_dim = dim
+
+    @property
+    def dim(self) -> int:
+        if self._configured_dim is not None:
+            return self._configured_dim
+        if app_config._settings is not None:
+            return app_config._settings.embedding_dim
+        try:
+            return int(os.environ.get("EMBEDDING_DIM", "768"))
+        except ValueError:
+            return 768
+
+    def __repr__(self) -> str:
+        return f"EmbeddingVector(dim={self.dim})"
 
     def load_dialect_impl(self, dialect: Dialect) -> Any:
         if dialect.name == "postgresql":
@@ -70,6 +86,8 @@ class EmbeddingVector(TypeDecorator[list[float]]):
         if not raw:
             return None
         parsed = json.loads(raw)
+        if not isinstance(parsed, list):
+            return None
         return [float(x) for x in parsed]
 
 
@@ -385,6 +403,7 @@ class NavDestinationRow(Base):
             "package", "version_range", "oem", "system_lang", "id", name="uq_nav_dest_key"
         ),
         Index("idx_nav_destinations_app_sig", "app_id", "screen_signature"),
+        Index("idx_nav_destinations_emb_model", "embedding_model", "embedding_version"),
     )
 
     pk: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -398,7 +417,9 @@ class NavDestinationRow(Base):
     target_control_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     breadcrumb: Mapped[str] = mapped_column(Text, nullable=False)
     descriptions_json: Mapped[str] = mapped_column(Text, nullable=False)
-    embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(768), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    embedding_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(16), default="recipe")
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
