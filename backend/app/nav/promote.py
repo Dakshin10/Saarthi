@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -16,8 +16,12 @@ from app.db.models import (
     NavDestinationRow,
     NavEdgeRow,
     NavScreenRow,
+    NavTeachRecordingRow,
+    NavVerifyRunRow,
     TraceLogRow,
 )
+from app.nav.ingest import detect_pii_reason
+from app.nav.seed_schema import is_runtime_placeholder
 
 _PII_PATTERNS = [
     re.compile(r"\b[6-9]\d{9}\b"),  # 10-digit Indian mobile
@@ -236,12 +240,108 @@ async def promote_ready_traces(
     return promoted_dest_ids
 
 
+def _requires_strict_promotion_gates(dest: NavDestinationRow) -> bool:
+    return dest.source in ("web_seed", "human") or dest.evidence == "model_prior"
+
+
+async def check_promotion_gates(
+    db: AsyncSession,
+    dest: NavDestinationRow,
+    *,
+    now: datetime | None = None,
+) -> list[str]:
+    """
+    Verify strict promotion gates for web_seed / human / model_prior entries:
+      1) >= 1 human Teach recording on this OEM
+      2) >= 1 automated replay pass within the last 14 days on this OEM
+      3) Every step edge has postconditions and passes PII/placeholder checks
+    """
+    if not _requires_strict_promotion_gates(dest):
+        return []
+
+    blockers: list[str] = []
+    check_now = now or datetime.now(tz=UTC)
+
+    # Gate 1: >= 1 Teach recording
+    rec_count = dest.teach_recordings_count or 0
+    teach_rows = (
+        await db.execute(
+            select(NavTeachRecordingRow).where(
+                NavTeachRecordingRow.oem_family == dest.oem,
+                (
+                    (NavTeachRecordingRow.destination_id == dest.id)
+                    | (NavTeachRecordingRow.seed_task_id == dest.seed_task_id)
+                )
+                if dest.seed_task_id
+                else (NavTeachRecordingRow.destination_id == dest.id),
+            )
+        )
+    ).scalars().all()
+    if rec_count < 1 and not teach_rows:
+        blockers.append(f"Gate 1: needs >= 1 Teach recording on OEM '{dest.oem}'")
+
+    # Gate 2: >= 1 automated replay pass within last 14 days
+    verify_rows = (
+        await db.execute(
+            select(NavVerifyRunRow).where(
+                NavVerifyRunRow.destination_id == dest.id,
+                NavVerifyRunRow.oem_family == dest.oem,
+                NavVerifyRunRow.passed.is_(True),
+            )
+        )
+    ).scalars().all()
+    last_replay = dest.last_replay_at
+    if last_replay is None and verify_rows:
+        last_replay = max(r.ran_at for r in verify_rows if r.ran_at is not None)
+    pass_count = max(dest.replay_pass_count or 0, len(verify_rows))
+    if pass_count < 1 or last_replay is None:
+        blockers.append(f"Gate 2: needs >= 1 passing replay run on OEM '{dest.oem}'")
+    else:
+        aware_replay = (
+            last_replay if last_replay.tzinfo is not None else last_replay.replace(tzinfo=UTC)
+        )
+        if (check_now - aware_replay) > timedelta(days=14):
+            blockers.append("Gate 2: latest passing replay is older than 14 days")
+
+    # Gate 3: Edge postconditions + PII/placeholder gate
+    edges = (
+        await db.execute(
+            select(NavEdgeRow).where(
+                NavEdgeRow.app_id == dest.app_id,
+                NavEdgeRow.status != "rejected",
+            )
+        )
+    ).scalars().all()
+    if not edges:
+        blockers.append("Gate 3: no navigation edges recorded for destination")
+    else:
+        for edge in edges:
+            if not edge.expected_after_json or not edge.to_signature:
+                blockers.append("Gate 3: every step edge requires expected_after postcondition")
+                break
+            if (edge.step_caption and detect_pii_reason(edge.step_caption) is not None) or (
+                edge.step_caption and is_runtime_placeholder(edge.step_caption)
+            ):
+                blockers.append("Gate 3: edge contains unredacted PII or placeholder text")
+                break
+
+    if detect_pii_reason(dest.breadcrumb) is not None:
+        blockers.append("Gate 3: destination breadcrumb failed PII check")
+
+    return blockers
+
+
 async def approve_candidate_destination(
     db: AsyncSession,
     dest_id: str,
+    *,
+    enforce_strict_gates: bool = True,
 ) -> NavDestinationRow | None:
-    """Approve candidate destination, label EN/TA/HI via labeller.py, embed, and activate edges."""
-    from app.agent.schemas import NavApp, NavDestination, NavSource
+    """
+    Approve candidate destination, preserve rich descriptions or label EN/TA/HI,
+    compute embedding, and activate candidate/seed edges.
+    """
+    from app.agent.schemas import NavApp, NavDescriptions, NavDestination, NavSource
     from app.integrations.embedder import get_embedder
     from app.integrations.groq_client import embed_text
     from app.nav.labeller import _fallback_descriptions, lint_descriptions_dict
@@ -253,11 +353,26 @@ async def approve_candidate_destination(
     dest = res.scalar_one_or_none()
     if dest is None:
         return None
-    dest.needs_review = False
 
-    # Label with EN/TA/HI descriptions via labeller.py & compute embedding for Layer 1 search
-    descs = lint_descriptions_dict(_fallback_descriptions(dest.breadcrumb, dest.breadcrumb))
-    dest.descriptions_json = json.dumps(descs.model_dump(), ensure_ascii=False)
+    if enforce_strict_gates:
+        blockers = await check_promotion_gates(db, dest)
+        if blockers:
+            raise ValueError("Promotion blocked: " + "; ".join(blockers))
+
+    dest.needs_review = False
+    dest.status = "active"
+
+    # Preserve rich multilingual seed/edited descriptions when present;
+    # fall back to labeller descriptions for trace entries.
+    try:
+        existing_descs = NavDescriptions.model_validate(json.loads(dest.descriptions_json or "{}"))
+    except Exception:
+        existing_descs = NavDescriptions()
+    if existing_descs.en or existing_descs.ta or existing_descs.hi:
+        descs = existing_descs
+    else:
+        descs = lint_descriptions_dict(_fallback_descriptions(dest.breadcrumb, dest.breadcrumb))
+        dest.descriptions_json = json.dumps(descs.model_dump(), ensure_ascii=False)
     try:
         dest_model = NavDestination(
             id=dest.id,
@@ -274,6 +389,8 @@ async def approve_candidate_destination(
             sensitive=dest.sensitive,
             source=NavSource(dest.source),
             needs_review=False,
+            status="active",
+            evidence=dest.evidence,
         )
         emb = await embed_text(
             destination_embedding_text(dest_model),
@@ -290,7 +407,7 @@ async def approve_candidate_destination(
     edge_res = await db.execute(
         select(NavEdgeRow).where(
             NavEdgeRow.app_id == dest.app_id,
-            NavEdgeRow.status == "candidate",
+            NavEdgeRow.status.in_(["candidate", "seed"]),
         )
     )
     for edge in edge_res.scalars().all():

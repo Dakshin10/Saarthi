@@ -1,19 +1,25 @@
 """Admin endpoints for reviewing and approving trace-promoted KB candidates (Phase 10)."""
 from __future__ import annotations
 
+import html
+import json
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.schemas import NavDescriptions
 from app.core.auth import require_admin_jwt
+from app.core.config import get_settings
 from app.db.database import get_db
-from app.db.models import NavDestinationRow, NavEdgeRow, NavVerifyRunRow
+from app.db.models import NavAppRow, NavDestinationRow, NavEdgeRow, NavVerifyRunRow
+from app.nav.ingest import detect_pii_reason
 from app.nav.packs import build_app_memory_pack, list_pack_manifests
-from app.nav.promote import approve_candidate_destination
+from app.nav.promote import approve_candidate_destination, check_promotion_gates
 from app.nav.teach_merge import TeachRecordingIn, merge_teach_recording
 
 router = APIRouter(prefix="/nav", tags=["nav-admin"])
@@ -27,50 +33,262 @@ class CandidateDestinationOut(BaseModel):
     screen_signature: str
     breadcrumb: str
     needs_review: bool
+    source: str = "recipe"
+    status: str = "active"
+    evidence: str = "recipe"
+    system_lang: str = "en"
+    seed_task_id: str | None = None
+    teach_recordings_count: int = 0
+    replay_pass_count: int = 0
+    replay_fail_count: int = 0
+    last_replay_at: str | None = None
+    promotion_blockers: list[str] = Field(default_factory=list)
+
+
+class CandidatePatchIn(BaseModel):
+    breadcrumb: str | None = None
+    descriptions: NavDescriptions | None = None
+    done_when_labels: list[str] | None = None
+
+
+class CandidateSplitIn(BaseModel):
+    oem: str | None = None
+    version_range: str | None = None
+    system_lang: str | None = None
+
+
+async def _to_candidate_out(
+    db: AsyncSession, r: NavDestinationRow
+) -> CandidateDestinationOut:
+    blockers = await check_promotion_gates(db, r)
+    return CandidateDestinationOut(
+        id=r.id,
+        package=r.package,
+        version_range=r.version_range,
+        oem=r.oem,
+        screen_signature=r.screen_signature,
+        breadcrumb=r.breadcrumb,
+        needs_review=r.needs_review,
+        source=r.source,
+        status=r.status,
+        evidence=r.evidence,
+        system_lang=r.system_lang,
+        seed_task_id=r.seed_task_id,
+        teach_recordings_count=r.teach_recordings_count or 0,
+        replay_pass_count=r.replay_pass_count or 0,
+        replay_fail_count=r.replay_fail_count or 0,
+        last_replay_at=r.last_replay_at.isoformat() if r.last_replay_at else None,
+        promotion_blockers=blockers,
+    )
 
 
 @router.get("/candidates", response_model=list[CandidateDestinationOut])
 async def list_candidate_destinations(
+    oem: str | None = None,
+    package: str | None = None,
+    source: str | None = None,
+    status_filter: str | None = None,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> list[CandidateDestinationOut]:
-    res = await db.execute(
-        select(NavDestinationRow).where(NavDestinationRow.needs_review.is_(True))
-    )
-    return [
-        CandidateDestinationOut(
-            id=r.id,
-            package=r.package,
-            version_range=r.version_range,
-            oem=r.oem,
-            screen_signature=r.screen_signature,
-            breadcrumb=r.breadcrumb,
-            needs_review=r.needs_review,
-        )
-        for r in res.scalars().all()
-    ]
+    stmt = select(NavDestinationRow).where(NavDestinationRow.needs_review.is_(True))
+    if oem:
+        stmt = stmt.where(NavDestinationRow.oem == oem.strip().lower())
+    if package:
+        stmt = stmt.where(NavDestinationRow.package == package.strip())
+    if source:
+        stmt = stmt.where(NavDestinationRow.source == source.strip())
+    if status_filter:
+        stmt = stmt.where(NavDestinationRow.status == status_filter.strip())
+    res = await db.execute(stmt)
+    return [await _to_candidate_out(db, r) for r in res.scalars().all()]
 
 
 @router.post("/candidates/{dest_id}/approve", response_model=CandidateDestinationOut)
 async def approve_candidate(
     dest_id: str,
+    _admin_id: Annotated[str, Depends(require_admin_jwt)],
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> CandidateDestinationOut:
-    dest = await approve_candidate_destination(db, dest_id)
+    try:
+        dest = await approve_candidate_destination(db, dest_id, enforce_strict_gates=True)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     if dest is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Candidate destination not found",
         )
     await db.commit()
-    return CandidateDestinationOut(
-        id=dest.id,
-        package=dest.package,
-        version_range=dest.version_range,
-        oem=dest.oem,
-        screen_signature=dest.screen_signature,
-        breadcrumb=dest.breadcrumb,
-        needs_review=dest.needs_review,
+    return await _to_candidate_out(db, dest)
+
+
+@router.patch("/candidates/{dest_id}", response_model=CandidateDestinationOut)
+async def patch_candidate(
+    dest_id: str,
+    body: CandidatePatchIn,
+    _admin_id: Annotated[str, Depends(require_admin_jwt)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> CandidateDestinationOut:
+    dest = (
+        await db.execute(select(NavDestinationRow).where(NavDestinationRow.id == dest_id))
+    ).scalars().first()
+    if dest is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if body.breadcrumb is not None:
+        if detect_pii_reason(body.breadcrumb) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="PII in breadcrumb",
+            )
+        dest.breadcrumb = body.breadcrumb.strip()
+    if body.descriptions is not None:
+        for txt in (
+            *body.descriptions.en,
+            *body.descriptions.ta,
+            *body.descriptions.hi,
+            *body.descriptions.ta_roman,
+            *body.descriptions.hi_roman,
+        ):
+            if detect_pii_reason(txt) is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="PII in descriptions",
+                )
+        dest.descriptions_json = body.descriptions.model_dump_json()
+    if body.done_when_labels is not None:
+        for lbl in body.done_when_labels:
+            if detect_pii_reason(lbl) is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="PII in done_when_labels",
+                )
+        dest.done_when_json = json.dumps(body.done_when_labels, ensure_ascii=False)
+    await db.commit()
+    return await _to_candidate_out(db, dest)
+
+
+@router.post(
+    "/candidates/{dest_id}/split",
+    response_model=CandidateDestinationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def split_candidate(
+    dest_id: str,
+    body: CandidateSplitIn,
+    _admin_id: Annotated[str, Depends(require_admin_jwt)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> CandidateDestinationOut:
+    src = (
+        await db.execute(select(NavDestinationRow).where(NavDestinationRow.id == dest_id))
+    ).scalars().first()
+    if src is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    new_oem = (body.oem or src.oem).strip().lower()
+    new_ver = (body.version_range or src.version_range).strip()
+    new_lang = (body.system_lang or src.system_lang).strip().lower()
+    new_id = f"{src.id}.{new_oem}.{new_lang}"
+    if new_ver != "*":
+        new_id = f"{new_id}.{new_ver}"
+
+    app_row = (
+        await db.execute(
+            select(NavAppRow).where(
+                NavAppRow.package == src.package,
+                NavAppRow.version_range == new_ver,
+                NavAppRow.oem == new_oem,
+                NavAppRow.system_lang == new_lang,
+            )
+        )
+    ).scalar_one_or_none()
+    if app_row is None:
+        app_row = NavAppRow(
+            package=src.package,
+            display_name=src.package.rsplit(".", 1)[-1].title(),
+            version_range=new_ver,
+            oem=new_oem,
+            system_lang=new_lang,
+        )
+        db.add(app_row)
+        await db.flush()
+
+    cloned = NavDestinationRow(
+        id=new_id,
+        app_id=app_row.id,
+        package=src.package,
+        version_range=new_ver,
+        oem=new_oem,
+        system_lang=new_lang,
+        screen_signature=src.screen_signature,
+        fuzzy_fingerprint=src.fuzzy_fingerprint,
+        target_control_json=src.target_control_json,
+        breadcrumb=src.breadcrumb,
+        descriptions_json=src.descriptions_json,
+        sensitive=src.sensitive,
+        source="human",
+        needs_review=True,
+        status="seed",
+        evidence=src.evidence,
+        seed_task_id=src.seed_task_id,
+        sources_json=src.sources_json,
+        done_when_json=src.done_when_json,
     )
+    db.add(cloned)
+    await db.commit()
+    return await _to_candidate_out(db, cloned)
+
+
+@router.post("/candidates/{dest_id}/reject", response_model=CandidateDestinationOut)
+async def reject_candidate(
+    dest_id: str,
+    _admin_id: Annotated[str, Depends(require_admin_jwt)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> CandidateDestinationOut:
+    dest = (
+        await db.execute(select(NavDestinationRow).where(NavDestinationRow.id == dest_id))
+    ).scalars().first()
+    if dest is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    dest.status = "rejected"
+    dest.needs_review = False
+    await db.commit()
+    return await _to_candidate_out(db, dest)
+
+
+@router.get("/admin-ui", response_class=HTMLResponse)
+async def nav_admin_review_ui(
+    _admin_id: Annotated[str, Depends(require_admin_jwt)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> HTMLResponse:
+    if get_settings().app_env == "production":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    res = await db.execute(
+        select(NavDestinationRow).where(NavDestinationRow.needs_review.is_(True))
+    )
+    rows = res.scalars().all()
+    items_html = []
+    for r in rows:
+        blockers = await check_promotion_gates(db, r)
+        blk_text = ", ".join(blockers) if blockers else "READY"
+        items_html.append(
+            "<tr>"
+            f"<td>{html.escape(r.id)}</td>"
+            f"<td>{html.escape(r.oem)} / {html.escape(r.system_lang)}</td>"
+            f"<td>{html.escape(r.evidence)} ({html.escape(r.source)})</td>"
+            f"<td>teach={r.teach_recordings_count} pass={r.replay_pass_count}</td>"
+            f"<td>{html.escape(blk_text)}</td>"
+            "</tr>"
+        )
+    body = (
+        "<!doctype html><html><body><h1>Saarthi KB Review Queue</h1>"
+        "<table border='1'><thead><tr>"
+        "<th>ID</th><th>OEM/Locale</th><th>Evidence</th><th>Telemetry</th><th>Gates</th>"
+        f"</tr></thead><tbody>{''.join(items_html)}</tbody></table></body></html>"
+    )
+    return HTMLResponse(content=body)
 
 
 class TeachUploadOut(BaseModel):
@@ -90,7 +308,7 @@ async def upload_teach_recording(
         res = await merge_teach_recording(db, body, teacher_id=admin_id)
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
     await db.commit()
