@@ -32,7 +32,7 @@
 
 - Files changed: `mobile/android/app/src/main/AndroidManifest.xml`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/VoiceTurnRouter.kt` (new), `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/FloatingOverlayService.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/OverlayManager.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/bridge/SaarthiHostApiImpl.kt`, `mobile/lib/core/saarthi_bridge.dart`, `mobile/lib/features/conversation/chat_screen.dart`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`.
 - Tests added: `voiceTurnRouter_drops_stale_turn_transcripts_and_routes_control_commands` in `VoicePipelineTest.kt`.
-- Commands run: deferred in batch mode (Kotlin compile check runs after S3; `flutter test` runs after S5).
+- Commands run: deferred in batch mode.
 - Leftovers: physical device mic + floating bubble + Flutter `ChatScreen` voice E2E verification.
 
 ## S3 — DONE-UNVERIFIED
@@ -53,68 +53,40 @@
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/screen/RedactedSnapshot.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/screen/Redactor.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/resolve/PostconditionEvaluator.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
 - Tests added: `redactor_masks_whatsapp_chat_rows_unless_matching_target_label` (`ScreenPerceptionTest.kt`), `postconditionEvaluator_checks_element_checked_state` (`GuidanceAndOverlayTest.kt`).
-- Commands run: deferred in batch mode (full Gradle suite runs after S5).
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
-
-## S4 — DONE-UNVERIFIED (backend drift test DONE; Android/Dart tests deferred)
-
-- Files changed: `scripts/generate_offline_recipes.py` (new), `mobile/android/app/src/main/assets/recipes/*.json` (generated), `mobile/lib/core/offline_recipes.g.dart` (generated), `mobile/lib/core/backend_api.dart` (deleted `_fallbackPlan`), `mobile/android/app/src/main/kotlin/ai/saarthi/task/AssetTaskRepository.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/task/AssetTaskRepositoryTest.kt` (new), `backend/tests/test_recipe_drift.py` (new), `mobile/test/backend_api_test.dart`.
-- Tests added: `test_generated_offline_recipes_have_no_drift` (`test_recipe_drift.py`), `matches_english_and_tamil_utterances_without_backend` (`AssetTaskRepositoryTest.kt`), `offline generated recipes match WhatsApp font size and display size` (`backend_api_test.dart`).
-- Commands run: `python Saarthi\scripts\generate_offline_recipes.py` — wrote 3 files; `cd backend && ruff check . && pytest tests/test_recipe_drift.py -q` — `All checks passed!`, `1 passed`.
-- Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel` after S5.
-
-## S2 — DONE-UNVERIFIED
-
-- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/TokenStore.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/WisprStreamer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/FallbackRecognizer.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`.
-- Tests added: `tokenStore_refreshes_at_80_percent_and_persists_deviceJwt`, `fallbackRecognizer_encodes_valid_wav_for_l2_rest` (`VoicePipelineTest.kt`).
-- Commands run: deferred in batch mode (full Gradle suite runs after S5).
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
-
-## S6 — DONE-UNVERIFIED
-
-- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/StepCardView.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
-- Tests added: expanded `guidedStrings_stay_single_language_and_concise` in `GuidanceAndOverlayTest.kt` to cover `listening`, `thinking`, `didntCatch`, `micOff`, `stopped`, `resumed`, `circleHint`, `circleNeedsVision`, `circleNothingFound`, `circleAsk` across `en`, `ta`, `hi`.
-- Commands run: deferred in batch mode (full Gradle suite runs after S5).
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5.
-
-## S5 — DONE-UNVERIFIED
-
-- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/screen/PerceptionStrategy.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
-- Tests added: `perceptionStrategy_prefers_accessibility_and_blocks_sensitive` (`ScreenPerceptionTest.kt`).
-- Commands run: full suites (`./gradlew testDebugUnitTest --offline --parallel`, `flutter test`, `cd backend && pytest`) running after S5.
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` and `flutter test` on a machine with Android/Flutter SDKs.
+- Commands run: deferred in batch mode.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` once `flutter.sdk` is configured in `local.properties`.
 
 ## SENSITIVE-EVENT — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
 - Tests added: `backendClient_sends_sensitive_event_with_zero_elements` (`ScreenPerceptionTest.kt`).
-- Commands run: deferred in batch mode (full Gradle suite runs after S5).
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
+- Commands run: deferred in batch mode.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` once `flutter.sdk` is configured in `local.properties`.
 
-## S4 — DONE-UNVERIFIED (backend drift test DONE; Android/Dart tests deferred)
+## S4 — DONE-UNVERIFIED (backend drift test DONE; Android/Dart tests not run)
 
 - Files changed: `scripts/generate_offline_recipes.py` (new), `mobile/android/app/src/main/assets/recipes/*.json` (generated), `mobile/lib/core/offline_recipes.g.dart` (generated), `mobile/lib/core/backend_api.dart` (deleted `_fallbackPlan`), `mobile/android/app/src/main/kotlin/ai/saarthi/task/AssetTaskRepository.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/task/AssetTaskRepositoryTest.kt` (new), `backend/tests/test_recipe_drift.py` (new), `mobile/test/backend_api_test.dart`.
 - Tests added: `test_generated_offline_recipes_have_no_drift` (`test_recipe_drift.py`), `matches_english_and_tamil_utterances_without_backend` (`AssetTaskRepositoryTest.kt`), `offline generated recipes match WhatsApp font size and display size` (`backend_api_test.dart`).
 - Commands run: `python Saarthi\scripts\generate_offline_recipes.py` — wrote 3 files; `cd backend && ruff check . && pytest tests/test_recipe_drift.py -q` — `All checks passed!`, `1 passed`.
-- Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel` after S5.
+- Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel`.
 
 ## S2 — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/TokenStore.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/WisprStreamer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/FallbackRecognizer.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`.
 - Tests added: `tokenStore_refreshes_at_80_percent_and_persists_deviceJwt`, `fallbackRecognizer_encodes_valid_wav_for_l2_rest` (`VoicePipelineTest.kt`).
-- Commands run: deferred in batch mode (full Gradle suite runs after S5).
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
+- Commands run: deferred in batch mode.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel`; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
 
 ## S6 — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/StepCardView.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
 - Tests added: expanded `guidedStrings_stay_single_language_and_concise` in `GuidanceAndOverlayTest.kt` to cover `listening`, `thinking`, `didntCatch`, `micOff`, `stopped`, `resumed`, `circleHint`, `circleNeedsVision`, `circleNothingFound`, `circleAsk` across `en`, `ta`, `hi`.
-- Commands run: deferred in batch mode (full Gradle suite runs after S5).
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5.
+- Commands run: deferred in batch mode.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel`.
 
 ## S5 — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/screen/PerceptionStrategy.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
 - Tests added: `perceptionStrategy_prefers_accessibility_and_blocks_sensitive` (`ScreenPerceptionTest.kt`).
-- Commands run: full suites (`./gradlew testDebugUnitTest --offline --parallel`, `flutter test`, `cd backend && pytest`) running after S5.
-- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` and `flutter test` on a machine with Android/Flutter SDKs.
+- Commands run: full Android (`./gradlew testDebugUnitTest --offline --parallel`) and Flutter (`flutter test`) suites were **NOT run** (Android `local.properties`/`flutter.sdk` and `flutter` CLI are absent in this environment). Backend: `cd backend && ruff check .` passed; `pytest tests/contract/test_schemas.py tests/test_recipe_drift.py tests/test_log_lint.py -q` passed (`18 passed in 0.65s`), while `test_prod_config.py` failed collection on missing `python-jose` and `@pytest.mark.asyncio` tests hung in the Windows sandbox.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel`, `flutter test`, and full `cd backend && pytest` in an environment with Android/Flutter SDKs and `python-jose`.
