@@ -16,6 +16,7 @@ from app.agent.nodes.recover import (
 )
 from app.agent.nodes.resolve import (
     ResolveOutput,
+    _handle_idle_or_control,
     resolve_node,
     validate_and_rewrite_resolution,
 )
@@ -368,3 +369,46 @@ async def test_verify_last_step_completes_without_out_of_bounds_index() -> None:
     out_oob = await verify_node(SessionState(plan=plan, snapshot=snap, current_step=5))
     assert out_oob["phase"] == "done"
     assert out_oob["directive"]["type"] == "COMPLETE"
+
+
+def test_control_and_idle_handlers_without_snapshot() -> None:
+    """USER_IDLE and CONTROL events produce valid directives even when snapshot is None."""
+    idle_out = _handle_idle_or_control(SessionState(event_type="USER_IDLE"))
+    assert idle_out is not None
+    assert idle_out["directive"]["type"] == "ASK"
+
+    stop_out = _handle_idle_or_control(
+        SessionState(event_type="CONTROL", control_command="STOP")
+    )
+    assert stop_out is not None
+    assert stop_out["phase"] == "done"
+    assert stop_out["directive"]["type"] == "END"
+
+    done_out = _handle_idle_or_control(
+        SessionState(event_type="CONTROL", control_command="DONE")
+    )
+    assert done_out is not None
+    assert done_out["phase"] == "done"
+    assert done_out["directive"]["type"] == "COMPLETE"
+
+    yes_out = _handle_idle_or_control(
+        SessionState(
+            event_type="CONTROL",
+            control_command="YES",
+            phase="confirming",
+            plan=_sample_plan(),
+        )
+    )
+    assert yes_out is not None
+    assert yes_out["phase"] == "guiding"
+    assert yes_out["directive"]["type"] == "GUIDE_STEP"
+
+    repeat_out = _handle_idle_or_control(
+        SessionState(
+            event_type="CONTROL",
+            control_command="REPEAT",
+            plan=_sample_plan(),
+        )
+    )
+    assert repeat_out is not None
+    assert repeat_out["directive"]["type"] == "SPEAK"
