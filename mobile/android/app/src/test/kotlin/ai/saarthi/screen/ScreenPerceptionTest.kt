@@ -108,4 +108,27 @@ class ScreenPerceptionTest {
         assertTrue(snap.elements[1].scrollable)
         assertEquals("e0", snap.elements[2].clickableAncestorId)
     }
+
+    @Test
+    fun fuzzyFingerprint_matches_renamed_and_extra_banner_but_rejects_unrelated() {
+        val base = (0 until 8).map { i ->
+            RedactedElement("e$i", "Item $i", null, "id/row_$i", "button", listOf(0f, 0f, 1f, 0.1f), "middle_center", true, true)
+        }
+        val renamed = (0 until 8).map { i ->
+            RedactedElement("e$i", "Renamed $i", null, "id/row_$i", "button", listOf(0f, 0f, 1f, 0.1f), "middle_center", true, true)
+        }
+        val withBanner = base + RedactedElement("eb", "Promo", null, "id/promo", "text", listOf(0f, 0.8f, 1f, 0.9f), "bottom_center", false, true)
+        val unrelated = (0 until 5).map { i ->
+            RedactedElement("u$i", "Switch $i", null, "id/sw_$i", "switch", listOf(0f, 0f, 1f, 0.1f), "middle_center", true, true)
+        }
+
+        val tBase = FuzzyScreenFingerprint.computeTokens(base)
+        val tRenamed = FuzzyScreenFingerprint.computeTokens(renamed)
+        val tBanner = FuzzyScreenFingerprint.computeTokens(withBanner)
+        val tUnrelated = FuzzyScreenFingerprint.computeTokens(unrelated)
+
+        assertEquals(1.0, FuzzyScreenFingerprint.jaccardSimilarity(tBase, tRenamed), 0.001)
+        assertTrue(FuzzyScreenFingerprint.jaccardSimilarity(tBase, tBanner) >= 0.8)
+        assertTrue(FuzzyScreenFingerprint.jaccardSimilarity(tBase, tUnrelated) < 0.8)
+    }
 }

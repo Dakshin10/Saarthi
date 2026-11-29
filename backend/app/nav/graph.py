@@ -4,6 +4,7 @@ from __future__ import annotations
 import heapq
 import json
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +20,9 @@ from app.agent.schemas import (
     NavScreen,
     NavSource,
 )
+from app.core.config import get_settings
 from app.db.models import NavAppRow, NavDestinationRow, NavEdgeRow, NavScreenRow
+from app.nav.fingerprint import compute_fuzzy_fingerprint, jaccard_similarity
 
 
 @dataclass
@@ -52,6 +55,31 @@ class AppNavGraph:
     screens: dict[str, NavScreen]
     edges_by_from: dict[str, list[NavEdge]]
     destinations: dict[str, NavDestination]
+    screen_fuzzy_fps: dict[str, str] = field(default_factory=dict)
+
+    def match_screen(
+        self,
+        screen_signature: str | None,
+        elements: list[Any],
+        threshold: float | None = None,
+    ) -> str | None:
+        """Match exact screen_signature first, then fuzzy Jaccard >= threshold."""
+        if screen_signature and screen_signature in self.screens:
+            return screen_signature
+        thresh = (
+            threshold if threshold is not None else get_settings().fuzzy_fingerprint_threshold
+        )
+        snap_fp = compute_fuzzy_fingerprint(elements)
+        best_sig: str | None = None
+        best_score = 0.0
+        for sig, stored_fp in self.screen_fuzzy_fps.items():
+            if not stored_fp:
+                continue
+            score = jaccard_similarity(snap_fp, stored_fp)
+            if score >= thresh and score > best_score:
+                best_score = score
+                best_sig = sig
+        return best_sig
 
     def default_entry_signature(self) -> str | None:
         recipe_entry = f"recipe:{self.app.package}:entry"
@@ -180,7 +208,10 @@ async def load_app_graph(
         .order_by(NavScreenRow.id.asc())
     )
     screens: dict[str, NavScreen] = {}
+    screen_fuzzy_fps: dict[str, str] = {}
     for sr in scr_res.scalars().all():
+        if sr.fuzzy_fingerprint:
+            screen_fuzzy_fps[sr.signature] = sr.fuzzy_fingerprint
         screens[sr.signature] = NavScreen(
             signature=sr.signature,
             app=app,
@@ -241,6 +272,7 @@ async def load_app_graph(
         screens=screens,
         edges_by_from=edges_by_from,
         destinations=destinations,
+        screen_fuzzy_fps=screen_fuzzy_fps,
     )
 
 

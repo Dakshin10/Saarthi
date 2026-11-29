@@ -217,6 +217,29 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 9 adds fuzzy screen fingerprints keyed by app version and OEM.
 
+---
+
+## Phase 9 — Fuzzy screen fingerprints keyed by app version & OEM
+- **Date:** 2026-11-29
+- **Summary:**
+  - Implemented structural fuzzy screen fingerprinting (`compute_fuzzy_fingerprint`, `jaccard_similarity`) over `(role, resource_id, class_name)` ignoring text in [backend/app/nav/fingerprint.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/fingerprint.py) and [FuzzyScreenFingerprint.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/screen/FuzzyScreenFingerprint.kt).
+  - Added configurable `FUZZY_FINGERPRINT_THRESHOLD=0.8` in [backend/app/core/config.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/core/config.py), `.env.example`, `.env.prod.example`, and [docs/CONFIG.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/CONFIG.md).
+  - Added `fuzzy_fingerprint` columns to `NavScreenRow` and `NavDestinationRow` ([backend/app/db/models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/db/models.py)) with Alembic migration [0003_fuzzy_fingerprint.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/db/alembic/versions/0003_fuzzy_fingerprint.py).
+  - Updated `AppNavGraph.match_screen` ([backend/app/nav/graph.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/graph.py)) and `matches_expected_screen` in `verify_node` ([backend/app/agent/nodes/verify.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/verify.py)) to match exact signatures first and fall back to fuzzy Jaccard `>= 0.8`, while `resolve_nav_app` prefers exact `(package, version_range, oem)` and falls back to `generic`/`*`.
+- **Files touched:**
+  - `backend/app/nav/{fingerprint.py,graph.py}`, `backend/app/agent/nodes/verify.py`, `backend/app/core/config.py`
+  - `backend/app/db/{models.py,alembic/versions/0003_fuzzy_fingerprint.py}`
+  - `.env.example`, `.env.prod.example`, `docs/{CONFIG.md,PROGRESS.md}`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/screen/FuzzyScreenFingerprint.kt`
+  - `backend/tests/nav/test_fuzzy_fingerprint.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 60 files), `python -m pytest --tb=short -q` (106 passed; 3 new tests in `test_fuzzy_fingerprint.py`)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (14 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL, including `FuzzyScreenFingerprint` test)
+- **Open issues:**
+  - None blocking; Phase 10 adds opt-in trace logging, promotion to KB, stale-edge detection, and `docs/CRAWLING.md`.
+
+
 
 
 

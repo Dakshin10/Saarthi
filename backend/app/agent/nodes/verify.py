@@ -14,6 +14,24 @@ from app.agent.schemas import (
     ScreenSnapshot,
 )
 from app.agent.state import SessionState
+from app.core.config import get_settings
+from app.nav.fingerprint import compute_fuzzy_fingerprint, jaccard_similarity
+
+
+def matches_expected_screen(
+    snapshot: ScreenSnapshot,
+    expected_signature: str | None,
+    expected_fuzzy_fp: str | None = None,
+    threshold: float | None = None,
+) -> bool:
+    """Return True if snapshot matches expected signature or fuzzy Jaccard >= threshold."""
+    if expected_signature and snapshot.screen_signature == expected_signature:
+        return True
+    if not expected_fuzzy_fp:
+        return False
+    thresh = threshold if threshold is not None else get_settings().fuzzy_fingerprint_threshold
+    snap_fp = compute_fuzzy_fingerprint(snapshot.elements)
+    return jaccard_similarity(snap_fp, expected_fuzzy_fp) >= thresh
 
 
 def evaluate_postcondition(
@@ -93,7 +111,12 @@ async def verify_node(state: SessionState) -> dict[str, Any]:
         }
 
     step = plan.steps[state.current_step]
-    if evaluate_postcondition(step.expected_after, snap):
+    expected_fuzzy_fp = getattr(step, "expected_after_fuzzy_fp", None)
+    if evaluate_postcondition(step.expected_after, snap) or matches_expected_screen(
+        snap,
+        step.expected_after_signature,
+        expected_fuzzy_fp,
+    ):
         next_step = state.current_step + 1
         return {
             "current_step": next_step,
