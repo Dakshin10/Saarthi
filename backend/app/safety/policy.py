@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
 
 RiskTier = Literal["none", "low", "medium", "high"]
 
@@ -76,9 +77,9 @@ def veto_step_reason(
 
 
 def blocks_irreversible_jump(
-    steps: list[dict[str, object]],
+    steps: Sequence[Mapping[str, Any]],
     target_step_index: int,
-    filled_element_texts: dict[str, str],
+    filled_element_texts: Mapping[str, str],
 ) -> bool:
     """Block jumping ahead to a high-risk step while earlier input steps remain blank."""
     if target_step_index <= 0 or target_step_index >= len(steps):
@@ -89,7 +90,7 @@ def blocks_irreversible_jump(
         return False
     for prior in steps[:target_step_index]:
         spec = prior.get("target_spec")
-        if not isinstance(spec, dict):
+        if not isinstance(spec, Mapping):
             continue
         roles = spec.get("roles") or []
         if "edit_text" in roles:
