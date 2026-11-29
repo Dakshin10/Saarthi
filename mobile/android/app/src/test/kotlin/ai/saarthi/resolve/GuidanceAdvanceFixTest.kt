@@ -285,4 +285,50 @@ class GuidanceAdvanceFixTest {
             GuidanceStepNavigator.findSkipAheadIndex(steps, currentIndex = 0, visibleSnap = chatsScreen),
         )
     }
+
+    @Test
+    fun top_right_overflow_fallback_picks_rightmost_compact_icon_when_unlabeled() {
+        val whatsappUi = snap(
+            "com.whatsapp",
+            listOf(
+                // Wide Search bar spanning across upper portion -> must NOT be chosen
+                RedactedElement(
+                    id = "e0",
+                    text = "Ask Meta AI or Search",
+                    contentDesc = null,
+                    viewId = "com.whatsapp:id/my_search_bar",
+                    role = "edit_text",
+                    boundsNorm = listOf(0.03f, 0.08f, 0.97f, 0.14f),
+                    region = "top_center",
+                    clickable = true,
+                    visible = true,
+                ),
+                // Camera icon left of overflow
+                RedactedElement(
+                    id = "e1",
+                    text = null,
+                    contentDesc = "Camera",
+                    viewId = null,
+                    role = "image_button",
+                    boundsNorm = listOf(0.86f, 0.04f, 0.92f, 0.09f),
+                    region = "top_right",
+                    clickable = true,
+                    visible = true,
+                ),
+                // Rightmost unlabeled overflow icon (⋮)
+                RedactedElement(
+                    id = "e2",
+                    text = null,
+                    contentDesc = null,
+                    viewId = null,
+                    role = "image_button",
+                    boundsNorm = listOf(0.93f, 0.04f, 0.99f, 0.09f),
+                    region = "top_right",
+                    clickable = true,
+                    visible = true,
+                ),
+            ),
+        )
+        assertEquals(2, GuidanceStepNavigator.resolveTopRightOverflowFallback(whatsappUi))
+    }
 }

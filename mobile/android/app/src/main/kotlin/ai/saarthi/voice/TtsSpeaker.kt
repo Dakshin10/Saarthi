@@ -29,6 +29,7 @@ class TtsSpeaker(
     private var lastLocale: Locale = Locale("ta", "IN")
     private var pendingText: String? = null
     private var pendingLocale: Locale = lastLocale
+    var onSpeakingStateChanged: ((Boolean) -> Unit)? = null
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -40,10 +41,18 @@ class TtsSpeaker(
             if (ready) {
                 tts?.setSpeechRate(speechRate)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) { abandonFocus() }
+                    override fun onStart(utteranceId: String?) {
+                        onSpeakingStateChanged?.invoke(true)
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        abandonFocus()
+                        onSpeakingStateChanged?.invoke(false)
+                    }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { abandonFocus() }
+                    override fun onError(utteranceId: String?) {
+                        abandonFocus()
+                        onSpeakingStateChanged?.invoke(false)
+                    }
                 })
                 val queued = pendingText
                 val queuedLocale = pendingLocale
@@ -151,6 +160,7 @@ class TtsSpeaker(
         stopMediaPlayer()
         tts?.stop()
         abandonFocus()
+        onSpeakingStateChanged?.invoke(false)
     }
 
     fun shutdown() {

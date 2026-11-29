@@ -38,6 +38,30 @@ object GuidedStrings {
         else -> "Step $index of $total"
     }
 
+    fun languageDisplayName(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "தமிழ்"
+        "hi" -> "हिन्दी"
+        else -> "English"
+    }
+
+    fun guidingStatus(lang: String, index: Int, total: Int): String = when (normalizeLang(lang)) {
+        "ta" -> "வழிகாட்டுகிறது · $index/$total"
+        "hi" -> "मार्गदर्शन · $index/$total"
+        else -> "Guiding you · $index/$total"
+    }
+
+    fun speakingStatus(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "பேசுகிறது…"
+        "hi" -> "बोल रहा है…"
+        else -> "Speaking…"
+    }
+
+    fun nextButton(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "அடுத்து ▸"
+        "hi" -> "आगे ▸"
+        else -> "Next ▸"
+    }
+
     fun repeatButton(lang: String): String = when (normalizeLang(lang)) {
         "ta" -> "🔊 மீண்டும்"
         "hi" -> "🔊 दोहराएँ"
@@ -57,9 +81,9 @@ object GuidedStrings {
     }
 
     fun doneButton(lang: String): String = when (normalizeLang(lang)) {
-        "ta" -> "✕ முடிந்தது"
-        "hi" -> "✕ बंद करें"
-        else -> "✕ Done"
+        "ta" -> "✓ முடிந்தது"
+        "hi" -> "✓ हो गया"
+        else -> "✓ Done"
     }
 
     fun tapCallout(lang: String, label: String): String = when (normalizeLang(lang)) {
@@ -83,13 +107,13 @@ object GuidedStrings {
     fun wrongTap(lang: String): String = when (normalizeLang(lang)) {
         "ta" -> "பரவாயில்லை — மீண்டும் செல்வோம்"
         "hi" -> "कोई बात नहीं — वापस चलते हैं"
-        else -> "That's okay — let's go back"
+        else -> "That's okay — let's try again"
     }
 
     fun targetMissing(lang: String): String = when (normalizeLang(lang)) {
         "ta" -> "பட்டன் தெரியவில்லை — நான் உதவுகிறேன்"
         "hi" -> "बटन दिख नहीं रहा — मैं मदद करता हूँ"
-        else -> "I can't see the button — let me help"
+        else -> "Searching for button on screen…"
     }
 
     fun sensitiveHold(lang: String): String = when (normalizeLang(lang)) {
@@ -106,53 +130,65 @@ object GuidedStrings {
 }
 
 /**
- * StepCardView — Top (or auto-flipped bottom) Guided Mode banner card:
- * - Warm cream card matching app_theme.dart (#FDF7F0, 16dp radius, subtle shadow)
- * - Header: Saarthi badge + single-language "Step n of m" + progress dots
- * - Instruction: 20sp bold (max 2 lines), scales cleanly at 1.3x+ font scale
- * - Optional gentle recovery notice pill (off-screen scroll, wrong tap, target missing)
- * - Bottom row: Repeat / Back / Stop buttons (>=48dp height, autosized text)
+ * StepCardView — Sleek compact floating dark navigation bar:
+ * - Floating dark pill (#1E1F22, 20dp radius, subtle border) positioned cleanly at the bottom
+ * - Instruction header (15.5sp crisp white, max 2 lines)
+ * - Control strip: Circular orb button (repeat voice), Back button, prominent "Next ▸", Stop "■"
+ * - Footer: live emerald status dot ("Speaking…" / "Guiding you · n/m") + active language pill + flip "⇅"
  */
 class StepCardView(
     context: Context,
     private var onRepeat: () -> Unit,
     private var onBack: () -> Unit,
     private var onStop: () -> Unit,
+    private var onNext: (() -> Unit)? = null,
 ) : LinearLayout(context) {
 
     private val density = resources.displayMetrics.density
     private var activeLanguage = "en"
+    private var currentStepIdx = 1
+    private var currentStepTotal = 1
+    private var isHoldState = false
+    private var isCompletionState = false
+    private var currentVoiceState: AssistantUiState = AssistantUiState.GUIDING
     private var lastAnnounced = ""
 
-    private val badgeBg = GradientDrawable().apply {
+    private val statusDotBg = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#D97736"))
+        setColor(Color.parseColor("#00E676"))
     }
 
-    private val badgeView = TextView(context).apply {
-        text = "✦"
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        val size = (26 * density).toInt()
+    private val statusDotView = View(context).apply {
+        val size = (8 * density).toInt()
         layoutParams = LayoutParams(size, size).apply {
-            marginEnd = (8 * density).toInt()
+            marginEnd = (6 * density).toInt()
         }
-        background = badgeBg
+        background = statusDotBg
     }
 
-    private val stepLabel = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+    private val statusLabel = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#8C4A1A"))
+        setTextColor(Color.parseColor("#E8EAEF"))
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
 
-    private val dotsRow = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    private val langBadge = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        setTextColor(Color.parseColor("#B0B5C0"))
+        val hPad = (8 * density).toInt()
+        val vPad = (3 * density).toInt()
+        setPadding(hPad, vPad, hPad, vPad)
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#2B2D32"))
+            cornerRadius = 8f * density
+        }
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = (6 * density).toInt()
+        }
     }
 
     private var onFlipPosition: (() -> Unit)? = null
@@ -160,51 +196,54 @@ class StepCardView(
     private val moveCardButton = TextView(context).apply {
         text = "⇅"
         contentDescription = "Move card"
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#6B3813"))
+        setTextColor(Color.parseColor("#C2C6D0"))
         gravity = Gravity.CENTER
-        val w = (34 * density).toInt()
-        val h = (28 * density).toInt()
+        val w = (28 * density).toInt()
+        val h = (24 * density).toInt()
         layoutParams = LayoutParams(w, h).apply {
             marginStart = (6 * density).toInt()
         }
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#F3E4D5"))
-            cornerRadius = 10f * density
+            setColor(Color.parseColor("#2B2D32"))
+            cornerRadius = 8f * density
         }
         setOnClickListener { onFlipPosition?.invoke() }
     }
 
     private val captionLabel = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#2B1B10"))
+        setTextColor(Color.parseColor("#F5F6F8"))
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         setLineSpacing(2f * density, 1.05f)
     }
 
     private val noticeLabel = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#6B3813"))
+        setTextColor(Color.parseColor("#FFD54F"))
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         visibility = View.GONE
         val hPad = (10 * density).toInt()
-        val vPad = (6 * density).toInt()
+        val vPad = (5 * density).toInt()
         setPadding(hPad, vPad, hPad, vPad)
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#F5E2D0"))
+            setColor(Color.parseColor("#332917"))
             cornerRadius = 10f * density
+            setStroke((1f * density).toInt(), Color.parseColor("#5C431C"))
         }
     }
 
-    private lateinit var repeatButton: Button
-    private lateinit var backButton: Button
-    private lateinit var stopButton: Button
+    private val orbRepeatButton: TextView
+    private val backButton: Button
+    private val nextButton: Button
+    private val stopButton: Button
     private var cardTapListener: (() -> Unit)? = null
+
     private val optionsRow = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -216,40 +255,29 @@ class StepCardView(
 
     private val waveformView = VoiceWaveformView(context).apply {
         visibility = View.GONE
-        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (26 * density).toInt()).apply {
-            bottomMargin = (6 * density).toInt()
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (24 * density).toInt()).apply {
+            bottomMargin = (8 * density).toInt()
         }
     }
 
     init {
         orientation = VERTICAL
-        val hPad = (12 * density).toInt()
-        val vPad = (8 * density).toInt()
+        val hPad = (14 * density).toInt()
+        val vPad = (12 * density).toInt()
         setPadding(hPad, vPad, hPad, vPad)
-        elevation = 10f * density
+        elevation = 14f * density
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#FDF7F0"))
-            cornerRadius = 16f * density
-            setStroke((1.5f * density).toInt(), Color.parseColor("#EED9C4"))
+            setColor(Color.parseColor("#F01D1E22"))
+            cornerRadius = 20f * density
+            setStroke((1.2f * density).toInt(), Color.parseColor("#3A3D45"))
         }
 
-        val headerRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        }
-        headerRow.addView(badgeView)
-        headerRow.addView(stepLabel)
-        headerRow.addView(dotsRow)
-        headerRow.addView(moveCardButton)
-        addView(headerRow)
-
-        captionLabel.setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
+        captionLabel.setPadding(0, 0, 0, (10 * density).toInt())
         addView(captionLabel)
 
         val noticeParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = (6 * density).toInt()
+            bottomMargin = (8 * density).toInt()
         }
         addView(noticeLabel, noticeParams)
         addView(waveformView)
@@ -260,13 +288,58 @@ class StepCardView(
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         }
-        repeatButton = makeActionButton("🔊 Repeat", "#F3E4D5", "#6B3813", 0) { onRepeat() }
-        backButton = makeActionButton("↩ Back", "#F3E4D5", "#6B3813", (8 * density).toInt()) { onBack() }
-        stopButton = makeActionButton("✕ Stop", "#8C4A1A", "#FFFFFF", (8 * density).toInt()) { onStop() }
-        btnRow.addView(repeatButton)
+
+        val orbSize = (44 * density).toInt()
+        orbRepeatButton = TextView(context).apply {
+            text = "🔊"
+            contentDescription = "Repeat instruction"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            layoutParams = LayoutParams(orbSize, orbSize).apply {
+                marginEnd = (8 * density).toInt()
+            }
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#4DA3FF"), Color.parseColor("#2962FF")),
+            ).apply {
+                shape = GradientDrawable.OVAL
+            }
+            setOnClickListener { onRepeat() }
+        }
+
+        backButton = makeActionButton("↩", "#2D2F35", "#D7DBE2", 0, weight = 0f, fixedWidthPx = (40 * density).toInt()) {
+            onBack()
+        }.apply {
+            (layoutParams as LayoutParams).marginEnd = (8 * density).toInt()
+        }
+
+        nextButton = makeActionButton("Next ▸", "#373A42", "#FFFFFF", 0, weight = 1f) {
+            onNext?.invoke() ?: onRepeat()
+        }
+
+        stopButton = makeActionButton("■", "#3D2224", "#FFFFFF", (8 * density).toInt(), weight = 0f, fixedWidthPx = orbSize) {
+            onStop()
+        }
+
+        btnRow.addView(orbRepeatButton)
         btnRow.addView(backButton)
+        btnRow.addView(nextButton)
         btnRow.addView(stopButton)
         addView(btnRow)
+
+        val footerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (9 * density).toInt()
+            }
+        }
+        footerRow.addView(statusDotView)
+        footerRow.addView(statusLabel)
+        footerRow.addView(langBadge)
+        footerRow.addView(moveCardButton)
+        addView(footerRow)
 
         setOnClickListener { cardTapListener?.invoke() }
     }
@@ -276,6 +349,8 @@ class StepCardView(
         bgHex: String,
         fgHex: String,
         startMarginPx: Int,
+        weight: Float,
+        fixedWidthPx: Int = 0,
         onClick: () -> Unit,
     ): Button = Button(context).apply {
         text = label
@@ -284,21 +359,25 @@ class StepCardView(
         setTextColor(Color.parseColor(fgHex))
         setSingleLine(true)
         ellipsize = TextUtils.TruncateAt.END
-        setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP)
-        val minH = (48 * density).toInt()
-        minHeight = minH
-        minimumHeight = minH
+        setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_SP)
+        val btnH = (44 * density).toInt()
+        minHeight = btnH
+        minimumHeight = btnH
         minWidth = 0
         minimumWidth = 0
-        val hPad = (6 * density).toInt()
-        val vPad = (6 * density).toInt()
+        val hPad = (8 * density).toInt()
+        val vPad = (4 * density).toInt()
         setPadding(hPad, vPad, hPad, vPad)
-        layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+        layoutParams = if (weight > 0f) {
+            LayoutParams(0, btnH, weight)
+        } else {
+            LayoutParams(fixedWidthPx.coerceAtLeast(btnH), btnH)
+        }.apply {
             marginStart = startMarginPx
         }
         background = GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
-            cornerRadius = 14f * density
+            cornerRadius = 12f * density
         }
         setOnClickListener { onClick() }
     }
@@ -307,12 +386,14 @@ class StepCardView(
         onRepeat: () -> Unit,
         onBack: () -> Unit,
         onStop: () -> Unit,
+        onNext: (() -> Unit)? = null,
         onCardTap: (() -> Unit)? = null,
         onFlipCard: (() -> Unit)? = null,
     ) {
         this.onRepeat = onRepeat
         this.onBack = onBack
         this.onStop = onStop
+        this.onNext = onNext
         this.cardTapListener = onCardTap
         this.onFlipPosition = onFlipCard
         moveCardButton.visibility = if (onFlipCard != null) View.VISIBLE else View.GONE
@@ -320,7 +401,9 @@ class StepCardView(
     }
 
     fun setVoiceUiState(state: AssistantUiState, rmsLevel: Float = 0f) {
-        if (!state.showsWaveform) {
+        currentVoiceState = state
+        refreshFooterStatus()
+        if (!state.showsWaveform || state == AssistantUiState.SPEAKING) {
             waveformView.setMode(VoiceWaveformView.Mode.IDLE)
             waveformView.visibility = View.GONE
             return
@@ -346,7 +429,7 @@ class StepCardView(
         optionsRow.visibility = View.VISIBLE
         trimmed.forEachIndexed { idx, label ->
             val margin = if (idx == 0) 0 else (8 * density).toInt()
-            val btn = makeActionButton(label, "#D49B28", "#2B1B10", margin) {
+            val btn = makeActionButton(label, "#00E676", "#101814", margin, weight = 1f) {
                 onSelect(label)
             }
             optionsRow.addView(btn)
@@ -363,27 +446,27 @@ class StepCardView(
         isCompletion: Boolean = false,
     ) {
         activeLanguage = GuidedStrings.normalizeLang(language)
+        currentStepIdx = stepIndex.coerceAtLeast(1)
+        currentStepTotal = stepTotal.coerceAtLeast(1)
+        isHoldState = isHold
+        isCompletionState = isCompletion
+
+        langBadge.text = GuidedStrings.languageDisplayName(activeLanguage)
+        captionLabel.text = captionText
 
         if (isCompletion) {
-            badgeView.text = "✓"
-            badgeBg.setColor(Color.parseColor("#2E7D32"))
-            stepLabel.text = GuidedStrings.stepOf(activeLanguage, stepTotal.coerceAtLeast(1), stepTotal.coerceAtLeast(1))
-            captionLabel.text = captionText
             noticeLabel.visibility = View.GONE
-            renderDots(stepTotal, stepTotal)
-            repeatButton.visibility = View.GONE
+            orbRepeatButton.visibility = View.GONE
             backButton.visibility = View.GONE
+            nextButton.visibility = View.GONE
             stopButton.visibility = View.VISIBLE
-            stopButton.text = GuidedStrings.doneButton(activeLanguage)
-            stopButton.contentDescription = stopButton.text
+            stopButton.text = "✓"
+            stopButton.contentDescription = GuidedStrings.doneButton(activeLanguage)
+            (stopButton.background as? GradientDrawable)?.setColor(Color.parseColor("#1E6F3D"))
+            refreshFooterStatus()
             announceIfTalkBackChanged(captionText)
             return
         }
-
-        badgeView.text = if (isHold) "🛡" else "✦"
-        badgeBg.setColor(Color.parseColor(if (isHold) "#8C4A1A" else "#D97736"))
-        stepLabel.text = GuidedStrings.stepOf(activeLanguage, stepIndex, stepTotal)
-        captionLabel.text = captionText
 
         if (!noticeText.isNullOrBlank()) {
             noticeLabel.text = noticeText
@@ -392,67 +475,65 @@ class StepCardView(
             noticeLabel.visibility = View.GONE
         }
 
-        renderDots(stepIndex, stepTotal)
+        orbRepeatButton.visibility = View.VISIBLE
+        orbRepeatButton.contentDescription = GuidedStrings.repeatButton(activeLanguage)
 
-        repeatButton.visibility = View.VISIBLE
-        repeatButton.text = GuidedStrings.repeatButton(activeLanguage)
-        repeatButton.contentDescription = repeatButton.text
-
-        backButton.visibility = View.VISIBLE
-        backButton.text = GuidedStrings.backButton(activeLanguage)
-        backButton.contentDescription = backButton.text
         val canGoBack = stepIndex > 1 && !isHold
+        backButton.visibility = if (canGoBack) View.VISIBLE else View.GONE
         backButton.isEnabled = canGoBack
-        backButton.alpha = if (canGoBack) 1f else 0.45f
+        backButton.contentDescription = GuidedStrings.backButton(activeLanguage)
+
+        val hasNextHandler = onNext != null && !isHold
+        nextButton.visibility = View.VISIBLE
+        nextButton.isEnabled = hasNextHandler
+        nextButton.alpha = if (hasNextHandler) 1f else 0.5f
+        nextButton.text = if (stepIndex >= stepTotal) {
+            GuidedStrings.doneButton(activeLanguage)
+        } else {
+            GuidedStrings.nextButton(activeLanguage)
+        }
+        nextButton.contentDescription = nextButton.text
 
         stopButton.visibility = View.VISIBLE
-        stopButton.text = GuidedStrings.stopButton(activeLanguage)
-        stopButton.contentDescription = stopButton.text
+        stopButton.text = "■"
+        stopButton.contentDescription = GuidedStrings.stopButton(activeLanguage)
+        (stopButton.background as? GradientDrawable)?.setColor(Color.parseColor("#3D2224"))
+
+        refreshFooterStatus()
 
         val speakable = if (!noticeText.isNullOrBlank()) "$captionText. $noticeText" else captionText
-        announceIfTalkBackChanged("${stepLabel.text}. $speakable")
+        val stepPrefix = GuidedStrings.stepOf(activeLanguage, currentStepIdx, currentStepTotal)
+        announceIfTalkBackChanged("$stepPrefix. $speakable")
     }
 
-    private fun renderDots(stepIndex: Int, stepTotal: Int) {
-        dotsRow.removeAllViews()
-        val total = stepTotal.coerceIn(1, 8)
-        val dotSize = (7 * density).toInt()
-        val activeDotWidth = (16 * density).toInt()
-        val gap = (4 * density).toInt()
-        val clampedActive = stepIndex.coerceIn(1, total)
-
-        for (i in 1..total) {
-            val dot = View(context).apply {
-                val isCurrent = i == clampedActive
-                val isDone = i < clampedActive
-                layoutParams = LayoutParams(if (isCurrent) activeDotWidth else dotSize, dotSize).apply {
-                    marginStart = if (i == 1) 0 else gap
-                }
-                background = GradientDrawable().apply {
-                    cornerRadius = dotSize / 2f
-                    setColor(
-                        Color.parseColor(
-                            when {
-                                isCurrent -> "#D97736"
-                                isDone -> "#8C4A1A"
-                                else -> "#E8D2BE"
-                            }
-                        )
-                    )
-                }
+    private fun refreshFooterStatus() {
+        when {
+            isCompletionState -> {
+                statusDotBg.setColor(Color.parseColor("#00E676"))
+                statusLabel.text = GuidedStrings.doneButton(activeLanguage)
             }
-            dotsRow.addView(dot)
+            isHoldState -> {
+                statusDotBg.setColor(Color.parseColor("#FFB300"))
+                statusLabel.text = GuidedStrings.stepOf(activeLanguage, currentStepIdx, currentStepTotal)
+            }
+            currentVoiceState == AssistantUiState.SPEAKING -> {
+                statusDotBg.setColor(Color.parseColor("#00E676"))
+                statusLabel.text = "${GuidedStrings.speakingStatus(activeLanguage)} · $currentStepIdx/$currentStepTotal"
+            }
+            else -> {
+                statusDotBg.setColor(Color.parseColor("#00E676"))
+                statusLabel.text = GuidedStrings.guidingStatus(activeLanguage, currentStepIdx, currentStepTotal)
+            }
         }
     }
 
-    private fun announceIfTalkBackChanged(message: String) {
-        if (message == lastAnnounced) return
+    private fun announceIfTalkBackChanged(announcement: String) {
+        if (announcement == lastAnnounced) return
+        lastAnnounced = announcement
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        if (am?.isTouchExplorationEnabled == true) {
-            lastAnnounced = message
-            announceForAccessibility(message)
-        } else {
-            lastAnnounced = message
+        if (am?.isEnabled == true && am.isTouchExplorationEnabled) {
+            @Suppress("DEPRECATION")
+            announceForAccessibility(announcement)
         }
     }
 }

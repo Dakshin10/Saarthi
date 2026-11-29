@@ -74,6 +74,34 @@ object GuidanceStepNavigator {
             "more" in txt
     }
 
+    /**
+     * Resolves a top-right overflow icon index on live screens:
+     * 1) Prefer explicit overflow/menu indicators (`isOverflowFallbackCandidate`).
+     * 2) Otherwise select the rightmost compact tappable icon in the top app bar
+     *    (`cy <= 0.16`, `right >= 0.85`, width < 0.25) so unlabeled Compose/M3 `⋮` icons still highlight.
+     */
+    fun resolveTopRightOverflowFallback(snap: RedactedSnapshot): Int? {
+        val explicit = snap.elements.indexOfFirst { isOverflowFallbackCandidate(it) }
+        if (explicit >= 0) return explicit
+
+        return snap.elements.withIndex()
+            .filter { (_, el) ->
+                if (!el.visible) return@filter false
+                val tappable = el.clickable || el.clickableAncestorId != null
+                if (!tappable || el.boundsNorm.size < 4) return@filter false
+                val left = el.boundsNorm[0]
+                val top = el.boundsNorm[1]
+                val right = el.boundsNorm[2]
+                val bottom = el.boundsNorm[3]
+                val width = (right - left).coerceAtLeast(0f)
+                val cy = (top + bottom) / 2f
+                right >= 0.85f && cy <= 0.16f && width > 0f && width < 0.25f &&
+                    el.role in setOf("image_button", "button", "image", "other")
+            }
+            .maxByOrNull { (_, el) -> el.boundsNorm[2] + (el.boundsNorm[0] + el.boundsNorm[2]) / 2f }
+            ?.index
+    }
+
     fun matchesClick(
         step: StepSpec,
         click: ClickInput,

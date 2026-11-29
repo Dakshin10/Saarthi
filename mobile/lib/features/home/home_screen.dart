@@ -77,7 +77,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final showEnableCard = widget.accessibilityEnabled == false || (!_a11yEnabled && !_overlayEnabled);
+    final a11yOff = widget.accessibilityEnabled == false || !_a11yEnabled;
+    final overlayOff = widget.accessibilityEnabled == false || !_overlayEnabled;
+    final showEnableCard = a11yOff || overlayOff;
 
     return ValueListenableBuilder<AppLanguage>(
       valueListenable: appLanguage,
@@ -132,7 +134,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           Text(
                             pickLang(
                               lang,
-                              en: 'Accessibility is turned off',
+                              en: a11yOff
+                                  ? 'Accessibility is turned off'
+                                  : 'Floating Overlay is turned off',
                               ta: 'Accessibility முடக்கப்பட்டுள்ளது',
                               hi: 'Accessibility बंद है',
                             ),
@@ -142,9 +146,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           Text(
                             pickLang(
                               lang,
-                              en: 'Enable Accessibility or Floating Overlay so Saarthi stays floating outside the app.',
-                              ta: 'வெளியில் மிதக்க Accessibility அல்லது Overlay அனுமதியை இயக்கவும்.',
-                              hi: 'ऐप के बाहर फ़्लोटिंग गाइड के लिए Accessibility या Overlay चालू करें।',
+                              en: 'Enable Accessibility and Floating Overlay so Saarthi can highlight buttons with a glowing box and guide you automatically.',
+                              ta: 'திரையில் பட்டன்களைக் காட்ட Accessibility மற்றும் Overlay அனுமதியை இயக்கவும்.',
+                              hi: 'बटन पर चमकता बॉक्स दिखाने और ऑटो गाइड के लिए Accessibility और Overlay चालू करें।',
                             ),
                             style: const TextStyle(fontSize: 15, color: SaarthiColors.inkMuted),
                           ),
@@ -153,14 +157,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              FilledButton.tonal(
-                                onPressed: () => SaarthiBridge.openAccessibilitySettings(),
-                                child: Text(pickLang(lang, en: 'Accessibility', ta: 'Accessibility', hi: 'Accessibility')),
-                              ),
-                              FilledButton.tonal(
-                                onPressed: () => SaarthiBridge.openOverlaySettings(),
-                                child: Text(pickLang(lang, en: 'Floating Overlay', ta: 'மிதக்கும் Overlay', hi: 'फ़्लोटिंग ओवरले')),
-                              ),
+                              if (a11yOff)
+                                FilledButton.tonal(
+                                  onPressed: () => SaarthiBridge.openAccessibilitySettings(),
+                                  child: Text(pickLang(lang, en: 'Accessibility', ta: 'Accessibility', hi: 'Accessibility')),
+                                ),
+                              if (!_overlayEnabled)
+                                FilledButton.tonal(
+                                  onPressed: () => SaarthiBridge.openOverlaySettings(),
+                                  child: Text(pickLang(lang, en: 'Floating Overlay', ta: 'மிதக்கும் Overlay', hi: 'फ़्लोटिंग ओवरले')),
+                                ),
                             ],
                           ),
                         ],

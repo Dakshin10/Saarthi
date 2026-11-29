@@ -12,8 +12,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PointF
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
@@ -246,13 +244,18 @@ class OverlayManager(private val context: Context) {
         onRepeat: () -> Unit,
         onBack: () -> Unit,
         onStop: () -> Unit,
+        onNext: (() -> Unit)? = null,
         onCardTap: (() -> Unit)? = null,
         options: List<String> = emptyList(),
         onOptionSelected: ((String) -> Unit)? = null,
         targetRegionHint: String? = null,
     ) {
         if (!canDrawOverlays()) return
-        currentUiState = if (isHold || isCompletion) AssistantUiState.EXPANDED else AssistantUiState.GUIDING
+        if (isHold || isCompletion) {
+            currentUiState = AssistantUiState.EXPANDED
+        } else if (currentUiState != AssistantUiState.SPEAKING && currentUiState != AssistantUiState.LISTENING) {
+            currentUiState = AssistantUiState.GUIDING
+        }
         mainHandler.post {
             // Strictly two windows in Guided Mode: remove floating orb if present.
             removeFloatingBubbleNow()
@@ -262,12 +265,13 @@ class OverlayManager(private val context: Context) {
             val screenH = metrics.screenHeight
             val insets = metrics.insets
             val density = context.resources.displayMetrics.density
-            val margin12 = (12f * density)
-            val bannerWidthPx = (screenW - insets.cutoutLeft - insets.cutoutRight - margin12 * 2f)
-                .toInt()
-                .coerceAtLeast((220 * density).toInt())
+            val margin16 = (16f * density)
+            val usableW = (screenW - insets.cutoutLeft - insets.cutoutRight - margin16 * 2f)
+                .coerceAtLeast(220f * density)
+            val bannerWidthPx = minOf(usableW, 340f * density).toInt()
+            val centeredMarginPx = ((screenW - bannerWidthPx) / 2f).coerceAtLeast(insets.cutoutLeft + margin16)
 
-            val card = stepCardView ?: StepCardView(context, onRepeat, onBack, onStop).also { v ->
+            val card = stepCardView ?: StepCardView(context, onRepeat, onBack, onStop, onNext).also { v ->
                 val params = WindowManager.LayoutParams(
                     bannerWidthPx,
                     WindowManager.LayoutParams.WRAP_CONTENT,
@@ -277,8 +281,8 @@ class OverlayManager(private val context: Context) {
                     PixelFormat.TRANSLUCENT,
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
-                    x = (insets.cutoutLeft + margin12).toInt()
-                    y = (maxOf(insets.statusBarTop, insets.cutoutTop) + 8f * density).toInt()
+                    x = centeredMarginPx.toInt()
+                    y = (screenH - insets.gestureBottom - 160f * density).toInt().coerceAtLeast(0)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         layoutInDisplayCutoutMode =
                             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -298,13 +302,14 @@ class OverlayManager(private val context: Context) {
                 onRepeat = onRepeat,
                 onBack = onBack,
                 onStop = onStop,
+                onNext = onNext,
                 onCardTap = onCardTap,
                 onFlipCard = {
-                    val curPos = lastBannerPosition ?: CardPlacement.Position.TOP
-                    userManualFlip = if (curPos == CardPlacement.Position.TOP) {
-                        CardPlacement.Position.BOTTOM
-                    } else {
+                    val curPos = lastBannerPosition ?: CardPlacement.Position.BOTTOM
+                    userManualFlip = if (curPos == CardPlacement.Position.BOTTOM) {
                         CardPlacement.Position.TOP
+                    } else {
+                        CardPlacement.Position.BOTTOM
                     }
                     showStep(
                         stepIndex = stepIndex,
@@ -324,6 +329,7 @@ class OverlayManager(private val context: Context) {
                         onRepeat = onRepeat,
                         onBack = onBack,
                         onStop = onStop,
+                        onNext = onNext,
                         onCardTap = onCardTap,
                         options = options,
                         onOptionSelected = onOptionSelected,
@@ -341,6 +347,7 @@ class OverlayManager(private val context: Context) {
                 isCompletion = isCompletion,
             )
             card.bindOptions(options, onOptionSelected)
+            card.setVoiceUiState(currentUiState, currentRmsLevel)
 
             card.measure(
                 View.MeasureSpec.makeMeasureSpec(bannerWidthPx, View.MeasureSpec.EXACTLY),
@@ -351,7 +358,7 @@ class OverlayManager(private val context: Context) {
             val preferBottom = if (userManualFlip != null) {
                 userManualFlip == CardPlacement.Position.BOTTOM
             } else {
-                isTopHint
+                true
             }
             val effectiveTarget = if (targetBoundsPx != null && !isHold && !isCompletion) {
                 CardPlacement.RectF(
@@ -364,7 +371,7 @@ class OverlayManager(private val context: Context) {
                 // Keep top app-bar targets uncovered even before target bounds resolve or during recovery.
                 CardPlacement.RectF(0f, insets.statusBarTop, screenW.toFloat(), insets.statusBarTop + 120f * density)
             } else {
-                CardPlacement.RectF(screenW / 2f, screenH * 0.7f, screenW / 2f + 1f, screenH * 0.7f + 1f)
+                CardPlacement.RectF(screenW / 2f, screenH * 0.25f, screenW / 2f + 1f, screenH * 0.25f + 1f)
             }
 
             val placement = CardPlacement.computeBannerPlacement(
@@ -373,10 +380,10 @@ class OverlayManager(private val context: Context) {
                 targetInScreen = effectiveTarget,
                 bannerHeight = measuredBannerH,
                 insets = insets,
-                horizontalMarginPx = margin12,
-                topGapPx = 8f * density,
-                bottomGapPx = 12f * density,
-                collisionPaddingPx = 52f * density,
+                horizontalMarginPx = centeredMarginPx,
+                topGapPx = 10f * density,
+                bottomGapPx = 18f * density,
+                collisionPaddingPx = 44f * density,
                 keyboardVisible = keyboardVisible,
                 keyboardTopScreenY = keyboardTopPx ?: screenH,
                 preferBottom = preferBottom,
@@ -454,8 +461,12 @@ class OverlayManager(private val context: Context) {
                         highlightView = v
                     }
                 }
-                val homeX = lastHomeScreenX ?: ((finalBannerRect.left + finalBannerRect.right) / 2f)
-                val homeY = lastHomeScreenY ?: finalBannerRect.bottom
+                val homeX = (finalBannerRect.left + finalBannerRect.right) / 2f
+                val homeY = if (placement.position == CardPlacement.Position.BOTTOM) {
+                    finalBannerRect.top
+                } else {
+                    finalBannerRect.bottom
+                }
                 hv.setHome(homeX, homeY)
                 hv.updateState(
                     screenTarget = targetBoundsPx,
@@ -694,40 +705,47 @@ class OverlayManager(private val context: Context) {
         }
         private val cursorHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#CCFFB300")
+            color = Color.parseColor("#B800E676")
         }
         private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#88FFB300")
+            color = Color.parseColor("#8000E676")
         }
         private val tetherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#44FFB300")
-            strokeWidth = 1.5f * density
+            color = Color.parseColor("#4D00E676")
+            strokeWidth = 1.4f * density
         }
 
         private val scrimPaint = Paint().apply {
             style = Paint.Style.FILL
-            color = Color.argb(102, 0, 0, 0) // ~40% black spotlight scrim
+            color = Color.argb(28, 0, 0, 0)
         }
-        private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        }
-        private val darkOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val glowOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#2B1B10")
+            color = Color.parseColor("#3300E676")
+            strokeWidth = 12f * density
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val glowMidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor("#6600E676")
             strokeWidth = 6.5f * density
             strokeJoin = Paint.Join.ROUND
         }
-        private val goldenStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val boxFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#1200E676")
+        }
+        private val mintStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#FFB300")
-            strokeWidth = 4f * density
+            color = Color.parseColor("#00E676")
+            strokeWidth = 3.2f * density
             strokeJoin = Paint.Join.ROUND
         }
         private val tickCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#2E7D32")
+            color = Color.parseColor("#00C853")
         }
         private val tickMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -738,18 +756,14 @@ class OverlayManager(private val context: Context) {
         }
         private val arrowOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#2B1B10")
+            color = Color.parseColor("#0B2A18")
             strokeWidth = 4.5f * density
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
         private val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#FFB300")
-        }
-
-        init {
-            setLayerType(LAYER_TYPE_HARDWARE, null)
+            color = Color.parseColor("#00E676")
         }
 
         fun setHome(screenX: Float, screenY: Float) {
@@ -807,16 +821,23 @@ class OverlayManager(private val context: Context) {
             val ox = locationBuf[0].toFloat()
             val oy = locationBuf[1].toFloat()
             val localLeft = targetInScreen.left - ox
+            val localRight = targetInScreen.right - ox
             val localTop = targetInScreen.top - oy
             val localBottom = targetInScreen.bottom - oy
-            val edgeGuard = 18f * density
-            val destX = (localLeft - 14f * density).coerceAtLeast(edgeGuard)
-            val destY = ((localTop + localBottom) / 2f).coerceIn(edgeGuard, (height - edgeGuard).coerceAtLeast(edgeGuard))
+            val effectiveH = if (height > 0) height.toFloat() else screenHeight
+            val edgeGuard = 14f * density
+            val targetW = (localRight - localLeft).coerceAtLeast(1f)
+            val destX = if (targetW >= 72f * density) {
+                (localLeft + 10f * density).coerceIn(edgeGuard, (localRight - edgeGuard).coerceAtLeast(edgeGuard))
+            } else {
+                (localLeft - 4f * density).coerceAtLeast(edgeGuard)
+            }
+            val destY = ((localTop + localBottom) / 2f).coerceIn(edgeGuard, (effectiveH - edgeGuard).coerceAtLeast(edgeGuard))
             flightEnd.set(destX, destY)
             flightStart.set(if (cursorVisible) cursor else if (hasHome) home else flightEnd)
             flightControl.set(
                 (flightStart.x + flightEnd.x) / 2f,
-                (flightStart.y + flightEnd.y) / 2f - 56f * density,
+                (flightStart.y + flightEnd.y) / 2f - 48f * density,
             )
             cursorVisible = true
             trail.clear()
@@ -828,7 +849,7 @@ class OverlayManager(private val context: Context) {
             }
             ringReveal = 0f
             flightAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 480L
+                duration = 460L
                 interpolator = flightInterpolator
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float
@@ -839,7 +860,7 @@ class OverlayManager(private val context: Context) {
                     )
                     trail.addLast(PointF(cursor.x, cursor.y))
                     while (trail.size > 10) trail.removeFirst()
-                    ringReveal = ((f - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                    ringReveal = ((f - 0.45f) / 0.55f).coerceIn(0f, 1f)
                     invalidate()
                 }
                 start()
@@ -881,7 +902,7 @@ class OverlayManager(private val context: Context) {
             if (pulseAnimator == null || activeStrongPulse != strongPulse) {
                 pulseAnimator?.cancel()
                 activeStrongPulse = strongPulse
-                val maxScale = if (strongPulse) 1.12f else 1.06f
+                val maxScale = if (strongPulse) 1.09f else 1.04f
                 val durMs = if (strongPulse) 750L else 1200L
                 pulseAnimator = ValueAnimator.ofFloat(1.0f, maxScale).apply {
                     duration = durMs
@@ -944,7 +965,7 @@ class OverlayManager(private val context: Context) {
                 originY,
             )
 
-            val pad = 8f * density
+            val pad = 6f * density
             val (boxW, boxH) = computeSpotlightBoxSize(
                 mapped.right - mapped.left + pad * 2f,
                 mapped.bottom - mapped.top + pad * 2f,
@@ -954,64 +975,54 @@ class OverlayManager(private val context: Context) {
             val cy = (mapped.top + mapped.bottom) / 2f
 
             val baseBox = RectF(cx - boxW / 2f, cy - boxH / 2f, cx + boxW / 2f, cy + boxH / 2f)
-            val bloomScale = 0.85f + 0.15f * ringReveal
+            val bloomScale = 0.88f + 0.12f * ringReveal
             val pulsedHalfW = (baseBox.width() * pulseScale * bloomScale) / 2f
             val pulsedHalfH = (baseBox.height() * pulseScale * bloomScale) / 2f
-            val pulsedBox = RectF(cx - pulsedHalfW, cy - pulsedHalfH, cx + pulsedHalfW, cy + pulsedHalfH)
-            val radius = 12f * density
+            val edgeMargin = 5f * density
+            val viewW = if (width > 0) width.toFloat() else screenWidth
+            val viewH = if (height > 0) height.toFloat() else screenHeight
+            val pulsedBox = RectF(
+                (cx - pulsedHalfW).coerceAtLeast(edgeMargin),
+                (cy - pulsedHalfH).coerceAtLeast(edgeMargin),
+                (cx + pulsedHalfW).coerceAtMost((viewW - edgeMargin).coerceAtLeast(edgeMargin + 1f)),
+                (cy + pulsedHalfH).coerceAtMost((viewH - edgeMargin).coerceAtLeast(edgeMargin + 1f)),
+            )
+            val radius = 14f * density
 
-            // 1. 40% dimmed spotlight scrim with clear target cut-out
-            val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-            if (ringReveal > 0.05f) {
-                canvas.drawRoundRect(pulsedBox, radius, radius, clearPaint)
-            }
-            canvas.restoreToCount(layer)
+            // 1. Subtle mint highlight fill + multi-layer glowing mint border (clear transparent screen)
+            val alphaScale = (0.35f + 0.65f * ringReveal).coerceIn(0f, 1f)
+            boxFillPaint.alpha = (18 * alphaScale).toInt()
+            canvas.drawRoundRect(pulsedBox, radius, radius, boxFillPaint)
 
-            // 2. Crisp dark-outlined 4dp golden highlight border
-            if (ringReveal > 0.05f) {
-                val borderAlpha = (255 * ringReveal).toInt().coerceIn(0, 255)
-                darkOutlinePaint.alpha = borderAlpha
-                canvas.drawRoundRect(pulsedBox, radius, radius, darkOutlinePaint)
-                goldenStrokePaint.color = Color.parseColor(if (showTick) "#66BB6A" else "#FFD54F")
-                goldenStrokePaint.alpha = borderAlpha
-                canvas.drawRoundRect(pulsedBox, radius, radius, goldenStrokePaint)
-            }
+            glowOuterPaint.alpha = (55 * alphaScale).toInt()
+            canvas.drawRoundRect(pulsedBox, radius, radius, glowOuterPaint)
+
+            glowMidPaint.alpha = (115 * alphaScale).toInt()
+            canvas.drawRoundRect(pulsedBox, radius, radius, glowMidPaint)
+
+            mintStrokePaint.color = Color.parseColor(if (showTick) "#69F0AE" else "#00E676")
+            mintStrokePaint.alpha = (255 * alphaScale).toInt()
+            canvas.drawRoundRect(pulsedBox, radius, radius, mintStrokePaint)
 
             if (showTick) {
                 drawCenterTick(canvas, cx, cy)
                 return
             }
 
-            // 2b. Flying Bezier cursor + tether + fading comet trail
+            // 2. Smooth tether line from floating guide bar + flying Bezier cursor + ring dot
             if (cursorVisible) {
-                if (hasHome && ringReveal < 0.99f) {
+                if (hasHome) {
                     canvas.drawLine(home.x, home.y, cursor.x, cursor.y, tetherPaint)
                 }
                 val trailSize = trail.size
                 trail.forEachIndexed { i, pt ->
                     val frac = (i + 1).toFloat() / maxOf(1, trailSize)
-                    trailPaint.alpha = (140 * frac).toInt()
-                    canvas.drawCircle(pt.x, pt.y, (3f + 4f * frac) * density, trailPaint)
+                    trailPaint.alpha = (120 * frac).toInt()
+                    canvas.drawCircle(pt.x, pt.y, (2.5f + 3.5f * frac) * density, trailPaint)
                 }
-                canvas.drawCircle(cursor.x, cursor.y, 11f * density, cursorHaloPaint)
-                canvas.drawCircle(cursor.x, cursor.y, 5f * density, cursorCorePaint)
+                canvas.drawCircle(cursor.x, cursor.y, 10f * density, cursorHaloPaint)
+                canvas.drawCircle(cursor.x, cursor.y, 4.5f * density, cursorCorePaint)
             }
-
-            // 3. Filled 40dp dark-outlined golden arrow on the side with most free space
-            val arrowSizePx = 40f * density
-            val gapPx = 8f * density
-            val bounceAmpPx = 7f * density
-            val placement = CardPlacement.chooseArrowSide(
-                safeBounds = safe,
-                targetBox = CardPlacement.RectF(pulsedBox.left, pulsedBox.top, pulsedBox.right, pulsedBox.bottom),
-                bannerRect = bannerOverlay,
-                arrowSizePx = arrowSizePx,
-                gapPx = gapPx,
-                bounceHeadroomPx = bounceAmpPx,
-            )
-            val shiftPx = bounceFraction * bounceAmpPx
-            drawFilledArrow(canvas, placement, shiftPx)
         }
 
         private fun drawCenterTick(canvas: Canvas, cx: Float, cy: Float) {
@@ -1048,42 +1059,6 @@ class OverlayManager(private val context: Context) {
             canvas.drawPath(path, arrowOutlinePaint)
             canvas.drawPath(path, arrowFillPaint)
         }
-
-        private fun drawFilledArrow(
-            canvas: Canvas,
-            placement: CardPlacement.ArrowPlacement,
-            shiftTowardTargetPx: Float,
-        ) {
-            val b = placement.bounds
-            val path = Path()
-            when (placement.side) {
-                CardPlacement.ArrowSide.BELOW -> {
-                    val tipY = b.top - shiftTowardTargetPx
-                    val tailY = b.bottom - shiftTowardTargetPx
-                    buildFilledArrowPath(path, CardPlacement.ArrowSide.BELOW, b.centerX(), tipY, b.centerX(), tailY, b.bottom - b.top)
-                }
-                CardPlacement.ArrowSide.ABOVE -> {
-                    val tipY = b.bottom + shiftTowardTargetPx
-                    val tailY = b.top + shiftTowardTargetPx
-                    buildFilledArrowPath(path, CardPlacement.ArrowSide.ABOVE, b.centerX(), tipY, b.centerX(), tailY, b.bottom - b.top)
-                }
-                CardPlacement.ArrowSide.RIGHT -> {
-                    val tipX = b.left - shiftTowardTargetPx
-                    val tailX = b.right - shiftTowardTargetPx
-                    buildFilledArrowPath(path, CardPlacement.ArrowSide.RIGHT, tipX, b.centerY(), tailX, b.centerY(), b.right - b.left)
-                }
-                CardPlacement.ArrowSide.LEFT -> {
-                    val tipX = b.right + shiftTowardTargetPx
-                    val tailX = b.left + shiftTowardTargetPx
-                    buildFilledArrowPath(path, CardPlacement.ArrowSide.LEFT, tipX, b.centerY(), tailX, b.centerY(), b.right - b.left)
-                }
-            }
-            canvas.drawPath(path, arrowOutlinePaint)
-            canvas.drawPath(path, arrowFillPaint)
-        }
-
-        private fun CardPlacement.RectF.centerX(): Float = (left + right) / 2f
-        private fun CardPlacement.RectF.centerY(): Float = (top + bottom) / 2f
 
         private fun buildFilledArrowPath(
             out: Path,

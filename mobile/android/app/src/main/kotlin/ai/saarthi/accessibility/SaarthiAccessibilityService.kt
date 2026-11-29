@@ -9,6 +9,7 @@ import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.overlay.AssistantUiState
+import ai.saarthi.overlay.FloatingOverlayService
 import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
@@ -96,6 +97,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private val debouncer = EventDebouncer(windowDebounceMs = DEBOUNCE_REANCHOR_MS, contentDebounceMs = DEBOUNCE_REANCHOR_MS)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val isSessionActive: Boolean
+        get() = sessionActive
 
     private var sessionActive = false
     private var cardVisible = true
@@ -231,7 +235,20 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun ensureTtsInitialized() {
         if (!::ttsSpeaker.isInitialized) {
-            ttsSpeaker = TtsSpeaker(this) { VoiceController.isAnyListening }.apply { init() }
+            ttsSpeaker = TtsSpeaker(this) { VoiceController.isAnyListening }.apply {
+                onSpeakingStateChanged = { speaking ->
+                    if (::overlayManager.isInitialized) {
+                        overlayManager.setUiState(
+                            when {
+                                speaking -> AssistantUiState.SPEAKING
+                                sessionActive -> AssistantUiState.GUIDING
+                                else -> AssistantUiState.COLLAPSED
+                            },
+                        )
+                    }
+                }
+                init()
+            }
         }
     }
 
@@ -243,6 +260,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     fun showBubbleOnly() {
+        if (sessionActive) return
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         overlayManager.showFloatingBubble(
             onTap = {
@@ -365,10 +383,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         if (steps.isEmpty()) {
+            FloatingOverlayService.isGuidanceActive = false
             sessionActive = false
             return
         }
 
+        FloatingOverlayService.isGuidanceActive = true
         sessionActive = true
         cardVisible = true
         debouncer.reset()
@@ -425,6 +445,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     fun stopGuidance() {
+        FloatingOverlayService.isGuidanceActive = false
         coordinator.nextTurn()
         circleSession.clear()
         sessionActive = false
@@ -656,6 +677,19 @@ class SaarthiAccessibilityService : AccessibilityService() {
         jumpToStep(currentStep - 1)
         updateOverlayFromLiveTree(allowSkipAhead = false)
         scheduleFollowUpScans()
+    }
+
+    private fun advanceStepManually() {
+        if (!sessionActive || isTransitioningStep || steps.isEmpty()) return
+        val nextIdx = currentStep + 1
+        coordinator.advanceGuidedStep()
+        if (nextIdx <= steps.lastIndex) {
+            jumpToStep(nextIdx)
+            updateOverlayFromLiveTree(allowSkipAhead = false)
+            scheduleFollowUpScans()
+        } else {
+            showCompletionAndScheduleDismiss()
+        }
     }
 
     private fun collectSubtreeDetails(
@@ -1106,6 +1140,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 keyboardTopPx = kbTopPx,
                 onRepeat = { speakInLanguage(currentStepSpec.speechText) },
                 onBack = { goBackOneStep() },
+                onNext = { advanceStepManually() },
                 onStop = { stopGuidance() },
                 targetRegionHint = currentStepSpec.regionHint,
             )
@@ -1204,11 +1239,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         pxBoundsList: List<RectF>,
     ): Pair<RectF, String?>? {
         if (step.regionHint != "top_right") return null
-        val candidate = snap.elements.withIndex().firstOrNull { (_, el) ->
-            GuidanceStepNavigator.isOverflowFallbackCandidate(el)
-        } ?: return null
-        val rect = pxBoundsList.getOrNull(candidate.index) ?: return null
-        return rect to (candidate.value.contentDesc ?: candidate.value.text ?: "More options")
+        val matchIdx = GuidanceStepNavigator.resolveTopRightOverflowFallback(snap) ?: return null
+        val rect = pxBoundsList.getOrNull(matchIdx) ?: return null
+        val el = snap.elements.getOrNull(matchIdx)
+        return rect to (el?.contentDesc ?: el?.text ?: "More options")
     }
 
     /**
@@ -1425,7 +1459,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val rect = Rect()
         node.getBoundsInScreen(rect)
 
-        val selfClickable = node.isClickable
+        val selfClickable = node.isClickable ||
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
         val nextClickableRect = if (selfClickable && !rect.isEmpty) rect else clickableAncestorRect
 
         val rawText = node.text?.toString()
@@ -1462,7 +1497,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 scrollable = node.isScrollable,
                 clickableAncestorId = if (!selfClickable) clickableAncestorId else null,
             )
-            val inVisibleVerticalBand = visible && drawRect.bottom > safeTop && drawRect.top < safeBottom
+            val inVisibleVerticalBand = visible && drawRect.bottom > safeTop * 0.5f && drawRect.top < safeBottom
             if (inVisibleVerticalBand) {
                 val addedIndex = outNodes.size
                 if (selfClickable) {
