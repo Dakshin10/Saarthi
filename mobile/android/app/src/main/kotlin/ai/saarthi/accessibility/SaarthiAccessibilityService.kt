@@ -65,7 +65,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
         private const val MISSING_TARGET_RECOVERY_MS = 3000L
         private const val IDLE_ESCALATION_MS = 15_000L
         private const val COMPLETION_DISMISS_MS = 4000L
-        private const val MAX_SCAN_NODES = 120
+        const val MAX_SCAN_NODES = 600
+
+        /**
+         * Text fallback order: text -> contentDescription -> hintText (API 26+).
+         * Ensures empty input fields labelled only by their hint (e.g. "Where to?") are visible.
+         */
+        fun resolveDisplayText(text: String?, hintText: String?): String? {
+            val cleanText = text?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanText != null) return cleanText
+            return hintText?.trim()?.takeIf { it.isNotEmpty() }
+        }
     }
 
     data class GuidedStepSpec(
@@ -160,7 +170,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_SCROLLED or
             AccessibilityEvent.TYPE_VIEW_CLICKED
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-        info.flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+        info.flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
             AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
             AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY
         info.notificationTimeout = 100
@@ -378,7 +389,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (!sessionActive) return
         event ?: return
         val pkg = event.packageName?.toString().orEmpty()
-        if (pkg == "ai.saarthi") return
+        if (pkg == packageName || pkg == "ai.saarthi") return
 
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             handleViewClicked(event)
@@ -392,6 +403,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (!relevant) return
 
         val isWin = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (isWin && lastMatchedBounds != null && !isTransitioningStep) {
+            val prevPkg = latestRedactedSnapshot?.packageName
+            if (prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg) {
+                overlayManager.clearHighlightInstant()
+                lastMatchedBounds = null
+            }
+        }
         if (debouncer.shouldProcess(pkg, isWin)) {
             if (!isTransitioningStep) {
                 updateOverlayFromLiveTree(allowSkipAhead = true)
@@ -1019,7 +1037,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val selfClickable = node.isClickable
         val nextClickableRect = if (selfClickable && !rect.isEmpty) rect else clickableAncestorRect
 
-        val text = node.text?.toString()
+        val rawText = node.text?.toString()
+        val hintText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            node.hintText?.toString()
+        } else {
+            null
+        }
+        val text = resolveDisplayText(rawText, hintText)
         val desc = node.contentDescription?.toString()
         val viewId = node.viewIdResourceName
         val isOverflowHint = viewId?.contains("overflow", ignoreCase = true) == true

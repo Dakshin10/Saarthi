@@ -388,6 +388,15 @@ class OverlayManager(private val context: Context) {
         mainHandler.post { removeHighlightNow() }
     }
 
+    /** Immediately removes the highlight on window-state transitions without waiting for settle. */
+    fun clearHighlightInstant() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            removeHighlightNow()
+        } else {
+            mainHandler.post { removeHighlightNow() }
+        }
+    }
+
     private fun removeHighlightNow() {
         highlightView?.let { v ->
             v.cancelAnimations()

@@ -5,15 +5,17 @@ import ai.saarthi.screen.RedactedElement
 import ai.saarthi.screen.RedactedSnapshot
 
 /**
- * StepResolver — fast-path on-device matcher (P11, 01 §6).
+ * StepResolver — fast-path on-device matcher (P11, 01 §6, hardened with ScreenSaathi TargetResolver).
  *
- * Scoring weights:
- *   exact text/desc match          0.45
- *   fuzzy/contains match           0.35 (token ratio>=0.85 or contains)
- *   viewId contains hint           0.25
- *   role matches                   0.10
- *   bounds in region_hint          0.10
- *   node is clickable              0.10
+ * Ranked word-boundary scoring (never raw substring `.contains()` on labels so "call" cannot match "Recall"):
+ *   exact text/desc match            0.45
+ *   separator-stripped normalized    0.42  (e.g. "wi-fi" == "wifi")
+ *   word-prefix / tokenRatio>=0.85   0.38
+ *   whole-word boundary (\b...\b)    0.35
+ *   viewId contains hint             0.25
+ *   role matches                     0.10
+ *   bounds in region_hint            0.10
+ *   node is clickable                0.10
  *   node visible (required)
  */
 object StepResolver {
@@ -26,6 +28,11 @@ object StepResolver {
 
     enum class Status { RESOLVED, AMBIGUOUS, NOT_FOUND }
 
+    private data class ScoredCandidate(
+        val element: RedactedElement,
+        val score: Float,
+    )
+
     fun resolve(spec: TargetSpecDto, snapshot: RedactedSnapshot): ResolveResult {
         if (spec.packageName != null && snapshot.packageName != spec.packageName) {
             return ResolveResult(Status.NOT_FOUND, reason = "package_mismatch")
@@ -33,43 +40,52 @@ object StepResolver {
 
         val scored = snapshot.elements
             .filter { it.visible }
-            .map { el -> el to scoreElement(spec, el) }
-            .filter { it.second > 0f }
-            .sortedByDescending { it.second }
+            .map { el -> ScoredCandidate(el, scoreElement(spec, el)) }
+            .filter { it.score > 0f }
+            .sortedWith(
+                compareByDescending<ScoredCandidate> { it.score }
+                    .thenByDescending { it.element.clickable || it.element.clickableAncestorId != null }
+                    .thenBy { boundsArea(it.element.boundsNorm) }
+            )
 
         if (scored.isEmpty()) {
             return ResolveResult(Status.NOT_FOUND, reason = "no_candidates")
         }
 
-        val (bestEl, bestScore) = scored[0]
-        val secondScore = if (scored.size > 1) scored[1].second else 0f
+        val best = scored[0]
+        // Two overlapping elements (e.g. a label inside its clickable button container) represent one target.
+        val rivals = scored.drop(1).filter { cand ->
+            (best.score - cand.score) < 0.15f && !boundsOverlap(best.element.boundsNorm, cand.element.boundsNorm)
+        }
 
         // Threshold 0.55 allows a clickable exact-text element (0.45 + 0.10 = 0.55) to resolve cleanly
         // when role/viewId hints are unspecified (e.g. live Android trees).
-        if (bestScore >= 0.55f && (bestScore - secondScore) >= 0.15f) {
-            return ResolveResult(Status.RESOLVED, elementId = bestEl.id, score = bestScore)
+        if (best.score >= 0.55f && rivals.isEmpty()) {
+            return ResolveResult(Status.RESOLVED, elementId = best.element.id, score = best.score)
         }
-        if (bestScore >= 0.55f && (bestScore - secondScore) < 0.15f) {
-            return ResolveResult(Status.AMBIGUOUS, score = bestScore, reason = "close_tie")
+        if (best.score >= 0.55f && rivals.isNotEmpty()) {
+            return ResolveResult(Status.AMBIGUOUS, score = best.score, reason = "close_tie")
         }
-        return ResolveResult(Status.NOT_FOUND, score = bestScore, reason = "below_threshold")
+        return ResolveResult(Status.NOT_FOUND, score = best.score, reason = "below_threshold")
     }
 
     private fun scoreElement(spec: TargetSpecDto, el: RedactedElement): Float {
         var score = 0f
-        val labelsNorm = spec.labels.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val labelsNorm = spec.labels.map { normalizeText(it) }.filter { it.isNotEmpty() }
         val candidates = listOfNotNull(el.text, el.contentDesc)
-            .map { it.trim().lowercase() }
+            .map { normalizeText(it) }
             .filter { it.isNotEmpty() }
 
-        if (candidates.any { it in labelsNorm }) {
-            score += 0.45f
-        } else if (candidates.any { c ->
-                labelsNorm.any { l -> tokenRatio(c, l) >= 0.85f || c.contains(l) }
-            }
-        ) {
-            score += 0.35f
+        val labelScore = when {
+            candidates.any { c -> labelsNorm.any { l -> c == l } } -> 0.45f
+            candidates.any { c -> labelsNorm.any { l -> stripped(c).isNotEmpty() && stripped(c) == stripped(l) } } -> 0.42f
+            candidates.any { c ->
+                labelsNorm.any { l -> startsWithWord(c, l) || tokenRatio(c, l) >= 0.85f }
+            } -> 0.38f
+            candidates.any { c -> labelsNorm.any { l -> containsWord(c, l) } } -> 0.35f
+            else -> 0f
         }
+        score += labelScore
 
         if (el.viewId != null && spec.viewIdHints.any { hint -> el.viewId.contains(hint, ignoreCase = true) }) {
             score += 0.25f
@@ -86,11 +102,42 @@ object StepResolver {
         return score
     }
 
+    private fun normalizeText(s: String): String = s.trim().lowercase()
+
+    /** Drops separators so "wi-fi", "wi fi", and "wifi" compare equal. */
+    private fun stripped(s: String): String = s.replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+    private fun startsWithWord(haystack: String, needle: String): Boolean {
+        if (needle.isEmpty()) return false
+        if (haystack == needle || haystack.startsWith("$needle ")) return true
+        val sh = stripped(haystack)
+        val sn = stripped(needle)
+        return sn.isNotEmpty() && sh.startsWith(sn) && sh.length <= sn.length * 2
+    }
+
+    private fun containsWord(haystack: String, needle: String): Boolean {
+        if (needle.isEmpty()) return false
+        return Regex("(?<!\\p{L})${Regex.escape(needle)}(?!\\p{L})").containsMatchIn(haystack)
+    }
+
+    private fun boundsArea(b: List<Float>): Float {
+        if (b.size < 4) return Float.MAX_VALUE
+        val w = (b[2] - b[0]).coerceAtLeast(0f)
+        val h = (b[3] - b[1]).coerceAtLeast(0f)
+        return w * h
+    }
+
+    private fun boundsOverlap(a: List<Float>, b: List<Float>): Boolean {
+        if (a.size < 4 || b.size < 4) return false
+        return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
+    }
+
     private fun tokenRatio(a: String, b: String): Float {
         if (a == b) return 1f
         if (a.isEmpty() || b.isEmpty()) return 0f
-        val aSet = a.split(" ").toSet()
-        val bSet = b.split(" ").toSet()
+        val aSet = a.split(" ").filter { it.isNotBlank() }.toSet()
+        val bSet = b.split(" ").filter { it.isNotBlank() }.toSet()
+        if (aSet.isEmpty() || bSet.isEmpty()) return 0f
         return aSet.intersect(bSet).size.toFloat() / maxOf(aSet.size, bSet.size).toFloat()
     }
 }
