@@ -13,6 +13,14 @@
     "target_spec": { "$ref": "TargetSpec.json" },
     "expected_after": { "$ref": "Postcondition.json" },
     "risk": { "type": "string", "enum": ["none", "low", "medium", "high"] },
+    "target_selector": { "type": ["object", "null"] },
+    "instructions_by_lang": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "default": {}
+    },
+    "tts_audio_url": { "type": ["string", "null"], "default": null },
+    "expected_after_signature": { "type": ["string", "null"], "default": null },
     "assist": {
       "type": ["object", "null"],
       "additionalProperties": false,

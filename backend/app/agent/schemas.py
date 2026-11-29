@@ -145,6 +145,10 @@ class StepSpec(BaseModel):
     target_spec: TargetSpec
     expected_after: Postcondition
     risk: Literal["none", "low", "medium", "high"] = "none"
+    target_selector: NavElement | None = None
+    instructions_by_lang: dict[str, str] = Field(default_factory=dict)
+    tts_audio_url: str | None = None
+    expected_after_signature: str | None = None
     assist: AssistSpec | None = None
 
 
@@ -600,6 +604,7 @@ class StreamScreenSnapshotMsg(BaseModel):
     seq: int = Field(ge=1)
     screen: ScreenSnapshot
     step_id: str | None = None
+    plan_ahead: bool = False
 
 
 class StreamScreenDiffMsg(BaseModel):
@@ -609,6 +614,7 @@ class StreamScreenDiffMsg(BaseModel):
     seq: int = Field(ge=1)
     diff: ScreenDiff
     step_id: str | None = None
+    plan_ahead: bool = False
 
 
 class StreamTapObservedMsg(BaseModel):
@@ -694,3 +700,8 @@ StreamServerMessage = (
     | StreamAckMsg
     | StreamErrorMsg
 )
+
+
+StepSpec.model_rebuild()
+Plan.model_rebuild()
+StreamPlanMsg.model_rebuild()

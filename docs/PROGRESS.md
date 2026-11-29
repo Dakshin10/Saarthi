@@ -127,6 +127,29 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 5 wires `SessionStreamClient` plan-ahead execution and async verification.
 
+---
+
+## Phase 5 — Plan-ahead execution
+- **Date:** 2026-11-29
+- **Summary:**
+  - Extended `StepSpec` (`target_selector`, `instructions_by_lang`, `tts_audio_url`, `expected_after_signature`) and `SessionStream` (`plan_ahead`) in [docs/schemas/StepSpec.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/StepSpec.json), [docs/schemas/SessionStream.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/SessionStream.json), and [scripts/gen_models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/gen_models.py), and regenerated Pydantic v2 and Kotlin DTOs.
+  - Added swappable `Planner` and `StepVerifier` interfaces in [backend/app/agent/interfaces.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/interfaces.py).
+  - Enriched Layer 1 KB plans in [backend/app/nav/planner.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/nav/planner.py) with `target_selector` fallback chains, localized instructions (`en`/`ta`/`hi`/`ta_mixed`), SHA-256 cached `tts_audio_url` links, and `expected_after_signature` fingerprints.
+  - Wired asynchronous `verify_node` -> `recover_node` background checking on `/v1/sessions/{id}/stream` ([backend/app/api/v1/sessions.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/sessions.py)) so on-script plan-ahead steps receive immediate `ack` without blocking, while off-script deviations emit recovery `step_directive`s (preserving ≤ 25 directives / ≤ 3 failures per step).
+  - Implemented `PlanAheadExecutor` ([mobile/android/app/src/main/kotlin/ai/saarthi/resolve/PlanAheadExecutor.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/resolve/PlanAheadExecutor.kt)) resolving steps locally with `StepResolver` and advancing via `expectedAfterSignature` / `expectedPackage` while reporting in the background.
+- **Files touched:**
+  - `docs/schemas/{StepSpec.json,SessionStream.json}`, `scripts/gen_models.py`, `backend/app/agent/schemas.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/net/model/Models.kt`
+  - `backend/app/agent/{interfaces.py,state.py,nodes/plan.py}`, `backend/app/nav/planner.py`, `backend/app/api/v1/sessions.py`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/resolve/PlanAheadExecutor.kt`
+  - `backend/tests/api/{test_ws_stream.py,test_plan_ahead.py}`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/PlanAheadExecutorTest.kt`, `docs/PROGRESS.md`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 56 files), `python -m pytest --tb=short -q` (92 passed including 2s-delayed async server test & deviation recovery test)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (12 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (31 unit tests passed including `PlanAheadExecutorTest`, lint PASS)
+- **Open issues:**
+  - None blocking; Phase 6 adds the Layer 2 live screen agent (`live_agent_node`) for unknown tasks/apps.
+
+
 
 
 

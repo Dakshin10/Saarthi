@@ -22,7 +22,9 @@ from app.agent.schemas import (
     StepSpec,
     TargetSpec,
 )
+from app.core.config import get_settings
 from app.db.models import NavElementRow
+from app.integrations.tts import resolve_voice_for_language, tts_cache_key
 from app.nav.graph import (
     NavPathResult,
     NavPathStep,
@@ -299,8 +301,16 @@ def nav_path_to_plan(
         )
     )
 
+    settings = get_settings()
+    _, tts_voice = resolve_voice_for_language(lang)
+    cdn_base = settings.tts_cdn_base_url.rstrip("/")
+
     if needs_open_prefix:
         speech, caption = _format_step_copy(display_name, lang, is_open_app=True)
+        by_lang = {
+            l_code: _format_step_copy(display_name, l_code, is_open_app=True)[0]
+            for l_code in ("en", "ta", "hi", "ta_mixed")
+        }
         steps.append(
             StepSpec(
                 step_id="k0",
@@ -314,6 +324,8 @@ def nav_path_to_plan(
                 speech_text=speech,
                 caption_text=caption,
                 risk="none",
+                instructions_by_lang=by_lang,
+                tts_audio_url=f"{cdn_base}/{tts_cache_key(lang, tts_voice, speech)}.mp3",
                 assist=AssistSpec(type="OPEN_APP", package=pkg),
             )
         )
@@ -330,6 +342,18 @@ def nav_path_to_plan(
             recipe_speech=nav_step.speech_text,
             recipe_caption=nav_step.caption,
         )
+        by_lang = {
+            l_code: _format_step_copy(
+                _best_label_for_lang(nav_step.target, l_code, nav_step.caption),
+                l_code,
+                is_open_app=is_open,
+                is_terminal=nav_step.is_terminal_control,
+                control_kind=nav_step.target.control_kind,
+                recipe_speech=nav_step.speech_text,
+                recipe_caption=nav_step.caption,
+            )[0]
+            for l_code in ("en", "ta", "hi", "ta_mixed")
+        }
         key_slug = re.sub(r"[^a-z0-9]+", "_", nav_step.caption.lower()).strip("_")[:32] or "step"
         risk = compute_risk_tier(nav_step.caption, None, pkg)
         if path.destination.sensitive:
@@ -349,6 +373,10 @@ def nav_path_to_plan(
                 speech_text=speech,
                 caption_text=caption,
                 risk=risk,
+                target_selector=nav_step.target,
+                instructions_by_lang=by_lang,
+                tts_audio_url=f"{cdn_base}/{tts_cache_key(lang, tts_voice, speech)}.mp3",
+                expected_after_signature=nav_step.to_signature,
                 assist=AssistSpec(type="OPEN_APP", package=pkg) if is_open else None,
             )
         )

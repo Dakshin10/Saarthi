@@ -62,7 +62,8 @@
         "type": { "const": "screen_snapshot" },
         "seq": { "type": "integer", "minimum": 1 },
         "screen": { "$ref": "ScreenSnapshot.json" },
-        "step_id": { "type": ["string", "null"] }
+        "step_id": { "type": ["string", "null"] },
+        "plan_ahead": { "type": "boolean", "default": false }
       }
     },
     {
@@ -74,7 +75,8 @@
         "type": { "const": "screen_diff" },
         "seq": { "type": "integer", "minimum": 1 },
         "diff": { "$ref": "#/$defs/ScreenDiff" },
-        "step_id": { "type": ["string", "null"] }
+        "step_id": { "type": ["string", "null"] },
+        "plan_ahead": { "type": "boolean", "default": false }
       }
     },
     {

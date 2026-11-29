@@ -465,6 +465,7 @@ sealed class StreamMessageDto {
         override val seq: Int,
         val screen: ScreenSnapshotDto,
         val stepId: String? = null,
+        val planAhead: Boolean = false,
     ) : StreamMessageDto() {
         override val type: String = "screen_snapshot"
         fun toJson(): JSONObject = JSONObject().apply {
@@ -472,6 +473,7 @@ sealed class StreamMessageDto {
             put("seq", seq)
             put("screen", screen.toJson())
             put("step_id", stepId ?: JSONObject.NULL)
+            put("plan_ahead", planAhead)
         }
     }
 
@@ -479,6 +481,7 @@ sealed class StreamMessageDto {
         override val seq: Int,
         val diff: ScreenDiffDto,
         val stepId: String? = null,
+        val planAhead: Boolean = false,
     ) : StreamMessageDto() {
         override val type: String = "screen_diff"
         fun toJson(): JSONObject = JSONObject().apply {
@@ -486,6 +489,7 @@ sealed class StreamMessageDto {
             put("seq", seq)
             put("diff", diff.toJson())
             put("step_id", stepId ?: JSONObject.NULL)
+            put("plan_ahead", planAhead)
         }
     }
 

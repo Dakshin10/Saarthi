@@ -70,6 +70,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
         return {
             "plan": kb_plan.model_dump(),
             "plan_version": kb_plan.plan_version,
+            "plan_ahead": True,
             "current_step": 0,
             "nav_destination_id": kb_dest.id,
             "gemini_calls": state.gemini_calls,

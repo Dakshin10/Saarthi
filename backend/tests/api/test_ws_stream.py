@@ -212,6 +212,7 @@ def test_whatsapp_font_size_full_session_websocket_disconnect_resume_and_otel(
     try:
         with (
             patch("app.agent.nodes.intent.call_gemini_structured", new=intent_mock),
+            patch("app.agent.nodes.plan.plan_from_nav_kb", new=AsyncMock(return_value=None)),
             patch("app.agent.nodes.plan.call_gemini_structured", new=plan_mock),
             patch("app.agent.nodes.resolve.call_gemini_structured", new=resolve_mock),
             patch("app.nav.search.embed_text", new=AsyncMock(return_value=None)),

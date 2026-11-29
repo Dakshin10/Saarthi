@@ -1,6 +1,7 @@
 """Wire LangGraph agent into POST /sessions/{session_id}/events (P6/P8/P10)."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import create_graph
 from app.agent.nodes.recover import recover_node
+from app.agent.nodes.verify import verify_node
 from app.agent.prompts.messages import get_message
 from app.agent.schemas import (
     AskDirective,
@@ -539,6 +541,55 @@ async def _ensure_task_run(db: AsyncSession, session_id: str) -> TaskRun:
     return task_run
 
 
+async def _verify_plan_ahead_async(
+    *,
+    session_id: str,
+    install_id: str,
+    event: Event,
+    websocket: WebSocket,
+    seq: int,
+) -> None:
+    """Async verify_node check for plan-ahead sessions; emits directive only on deviation."""
+    store = get_session_store()
+    state = await store.get(session_id)
+    if state is None or state.plan is None or event.screen is None:
+        return
+
+    state.last_snapshot = state.snapshot
+    state.snapshot = event.screen.model_dump()
+    state.directive = None
+
+    verify_updates = await verify_node(state)
+    new_state = state.model_copy(update=verify_updates)
+
+    if new_state.phase == "recovering":
+        new_state.failures_this_step += 1
+        rec_updates = await recover_node(new_state)
+        new_state = new_state.model_copy(update=rec_updates)
+        if new_state.directive is not None:
+            new_state.directive_count += 1
+            await store.save(session_id, new_state)
+            adapter: TypeAdapter[Directive] = TypeAdapter(Directive)
+            directive = adapter.validate_python(new_state.directive)
+            await websocket.send_json(
+                StreamStepDirectiveMsg(seq=seq, directive=directive).model_dump()
+            )
+            log.info("plan_ahead_deviation_directive", session_id=session_id, event_seq=seq)
+            return
+
+    if new_state.phase == "done" and new_state.directive is not None:
+        await store.save(session_id, new_state)
+        adapter_done: TypeAdapter[Directive] = TypeAdapter(Directive)
+        directive_done = adapter_done.validate_python(new_state.directive)
+        await websocket.send_json(
+            StreamStepDirectiveMsg(seq=seq, directive=directive_done).model_dump()
+        )
+        return
+
+    # On-script step advancement: persist updated state without interrupting the phone
+    await store.save(session_id, new_state)
+
+
 @router.websocket("/{session_id}/stream")
 async def session_stream(
     websocket: WebSocket,
@@ -591,6 +642,7 @@ async def session_stream(
 
         adapter: TypeAdapter[StreamClientMessage] = TypeAdapter(StreamClientMessage)
         settings = get_settings()
+        bg_tasks: set[asyncio.Task[None]] = set()
 
         try:
             while True:
@@ -710,6 +762,50 @@ async def session_stream(
                             ),
                         )
 
+                    use_plan_ahead = False
+                    if isinstance(msg, (StreamScreenSnapshotMsg, StreamScreenDiffMsg)):
+                        latest_state = await store.get(session_id)
+                        use_plan_ahead = bool(
+                            latest_state is not None
+                            and latest_state.plan is not None
+                            and (msg.plan_ahead or latest_state.plan_ahead)
+                        )
+
+                    if use_plan_ahead:
+                        db_sess.last_event_seq = msg.seq
+                        task_run = await _ensure_task_run(db, session_id)
+                        db.add(
+                            StepEvent(
+                                task_id=task_run.task_id,
+                                step_id=event.task_context.current_step_id
+                                if event.task_context
+                                else None,
+                                kind=msg.type,
+                                path="fast",
+                                latency_ms=0,
+                            )
+                        )
+                        await db.commit()
+                        await websocket.send_json(
+                            StreamAckMsg(
+                                seq=msg.seq,
+                                ack_seq=msg.seq,
+                                session_id=session_id,
+                            ).model_dump()
+                        )
+                        task = asyncio.create_task(
+                            _verify_plan_ahead_async(
+                                session_id=session_id,
+                                install_id=install_id,
+                                event=event,
+                                websocket=websocket,
+                                seq=msg.seq,
+                            )
+                        )
+                        bg_tasks.add(task)
+                        task.add_done_callback(bg_tasks.discard)
+                        continue
+
                     if settings.gemini_api_key == "ci-placeholder":
                         resp = _canned_response(event)
                     else:
@@ -752,3 +848,6 @@ async def session_stream(
                     )
         except WebSocketDisconnect:
             log.info("ws_session_disconnected", session_id=session_id)
+        finally:
+            for t in list(bg_tasks):
+                t.cancel()

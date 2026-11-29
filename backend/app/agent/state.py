@@ -26,6 +26,7 @@ class SessionState(BaseModel):
     goal: str | None = None
     plan: dict[str, Any] | None = None
     plan_version: int = 1
+    plan_ahead: bool = False
     current_step: int = 0
     failures_this_step: int = 0
     replans: int = 0
