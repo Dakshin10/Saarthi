@@ -103,4 +103,37 @@ class VoicePipelineTest {
         assertTrue(utt is VoiceTurnRouter.Outcome.Utterance)
         assertEquals("Increase WhatsApp font size", (utt as VoiceTurnRouter.Outcome.Utterance).text)
     }
+
+    @Test
+    fun tokenStore_refreshes_at_80_percent_and_persists_deviceJwt() {
+        var persisted: String? = null
+        val store = ai.saarthi.net.TokenStore(object : ai.saarthi.net.TokenStore.JwtPersistence {
+            override fun load(): String? = persisted
+            override fun save(jwt: String) { persisted = jwt }
+            override fun clear() { persisted = null }
+        })
+
+        store.store("wispr_tok", expiresAtMs = 11_000L, issuedAtMs = 1_000L)
+        assertTrue(store.hasValidToken(nowMs = 8_999L))
+        assertTrue(!store.needsRefresh(nowMs = 8_999L))
+
+        // At 80% elapsed (9_000ms), refresh is required
+        assertTrue(store.needsRefresh(nowMs = 9_000L))
+        assertTrue(!store.hasValidToken(nowMs = 9_000L))
+
+        store.setDeviceJwt("jwt_abc")
+        assertEquals("jwt_abc", persisted)
+        assertEquals("jwt_abc", store.getDeviceJwt())
+        store.clearDeviceJwt()
+        assertNull(persisted)
+    }
+
+    @Test
+    fun fallbackRecognizer_encodes_valid_wav_for_l2_rest() {
+        val fb = FallbackRecognizer()
+        val wav = fb.encodePcm16AsWav(ShortArray(160) { 100 }, 16_000)
+        assertEquals(44 + 320, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
+    }
 }

@@ -2,6 +2,9 @@ package ai.saarthi.voice
 
 import ai.saarthi.net.TokenStore
 import android.util.Base64
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -71,7 +74,14 @@ class WisprStreamer(
                 if (response?.code == 401 && !retriedAuth) {
                     retriedAuth = true
                     tokenStore.invalidate()
-                    listener?.onError("AUTH_RETRY_NEEDED")
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val refreshed = runCatching { onRefreshToken() }.getOrNull()
+                        if (!refreshed.isNullOrBlank()) {
+                            connect(wsUrl, languages)
+                        } else {
+                            listener?.onError("AUTH_REFRESH_FAILED")
+                        }
+                    }
                 } else {
                     listener?.onError("WS_FAILURE")
                 }

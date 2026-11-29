@@ -63,6 +63,13 @@
 - Commands run: `python Saarthi\scripts\generate_offline_recipes.py` — wrote 3 files; `cd backend && ruff check . && pytest tests/test_recipe_drift.py -q` — `All checks passed!`, `1 passed`.
 - Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel` after S5.
 
+## S2 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/TokenStore.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/WisprStreamer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/FallbackRecognizer.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`.
+- Tests added: `tokenStore_refreshes_at_80_percent_and_persists_deviceJwt`, `fallbackRecognizer_encodes_valid_wav_for_l2_rest` (`VoicePipelineTest.kt`).
+- Commands run: deferred in batch mode (full Gradle suite runs after S5).
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
+
 ## SENSITIVE-EVENT — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
@@ -76,3 +83,10 @@
 - Tests added: `test_generated_offline_recipes_have_no_drift` (`test_recipe_drift.py`), `matches_english_and_tamil_utterances_without_backend` (`AssetTaskRepositoryTest.kt`), `offline generated recipes match WhatsApp font size and display size` (`backend_api_test.dart`).
 - Commands run: `python Saarthi\scripts\generate_offline_recipes.py` — wrote 3 files; `cd backend && ruff check . && pytest tests/test_recipe_drift.py -q` — `All checks passed!`, `1 passed`.
 - Leftovers: run `flutter test` and `./gradlew testDebugUnitTest --offline --parallel` after S5.
+
+## S2 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/TokenStore.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/WisprStreamer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/voice/FallbackRecognizer.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt`.
+- Tests added: `tokenStore_refreshes_at_80_percent_and_persists_deviceJwt`, `fallbackRecognizer_encodes_valid_wav_for_l2_rest` (`VoicePipelineTest.kt`).
+- Commands run: deferred in batch mode (full Gradle suite runs after S5).
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5; test live Wispr L2 REST and Android `SpeechRecognizer` L3 on device.
