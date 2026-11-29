@@ -41,3 +41,10 @@
 - Tests added: `s3_hintText_fallback_typeSystem_redaction_and_instant_transition_gate` in `ScreenPerceptionTest.kt`.
 - Commands run: `cd mobile/android && .\gradlew.bat compileDebugKotlin compileDebugUnitTestKotlin --offline` — hung with empty log (Android SDK/Gradle/flutter.sdk `local.properties` absent in sandbox, same as R1).
 - Leftovers: configure `flutter.sdk` in `mobile/android/local.properties` and run `./gradlew compileDebugKotlin compileDebugUnitTestKotlin testDebugUnitTest --offline`; verify instant clear & `TYPE_SYSTEM` dialogs on a physical device.
+
+## PROD-CONFIG — DONE-UNVERIFIED
+
+- Files changed: `mobile/lib/core/backend_api.dart`, `mobile/android/app/build.gradle.kts`, `backend/app/api/v1/sessions.py`, `backend/app/api/v1/health.py`, `backend/tests/api/test_prod_config.py` (new), `mobile/test/backend_api_test.dart` (new).
+- Tests added: `test_canned_or_fail_blocks_production`, `test_canned_or_fail_increments_counter_in_non_prod`; `mobile/test/backend_api_test.dart`.
+- Commands run: `cd backend && ruff check .` — passed; `pytest tests/api/test_prod_config.py -q` — collection error `ModuleNotFoundError: No module named 'jose'`.
+- Leftovers: install `python-jose` in backend env and run `pytest tests/api/test_prod_config.py`; run `flutter test test/backend_api_test.dart`.

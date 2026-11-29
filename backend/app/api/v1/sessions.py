@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +67,24 @@ class RecoverRequest(BaseModel):
     step_id: str | None = None
     expected_package: str | None = None
     language: str = "en"
+
+
+_canned_fallback_count: int = 0
+
+
+def get_canned_fallback_count() -> int:
+    return _canned_fallback_count
+
+
+def _canned_or_fail(event: Event, app_env: str, reason: str) -> EventResponse:
+    global _canned_fallback_count
+    if app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AGENT_UNAVAILABLE", "message": f"Agent unavailable: {reason}"},
+        )
+    _canned_fallback_count += 1
+    return _canned_response(event)
 
 
 def _canned_response(event: Event) -> EventResponse:
@@ -147,8 +165,9 @@ async def _run_agent(
     cp_row: LangGraphCheckpoint | None,
 ) -> EventResponse:
     """Invoke the LangGraph agent and update the session checkpoint."""
+    settings = get_settings()
     if _GRAPH is None:
-        return _canned_response(event)
+        return _canned_or_fail(event, settings.app_env, "graph_not_initialized")
 
     raw_cp = cp_row.checkpoint_json if cp_row else "{}"
     state = (
@@ -185,7 +204,7 @@ async def _run_agent(
         cp_row.checkpoint_json = new_state.model_dump_json()
 
     if new_state.directive is None:
-        return _canned_response(event)
+        return _canned_or_fail(event, settings.app_env, "no_directive")
 
     from pydantic import TypeAdapter
 
@@ -291,7 +310,7 @@ async def handle_event(
 
     settings = get_settings()
     if settings.gemini_api_key == "ci-placeholder":
-        response = _canned_response(body)
+        response = _canned_or_fail(body, settings.app_env, "placeholder_gemini_key")
     else:
         cp_res = await db.execute(
             select(LangGraphCheckpoint).where(

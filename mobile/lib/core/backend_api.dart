@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'app_language.dart';
@@ -55,10 +56,26 @@ class GuidancePlan {
 /// Connects chat utterances to the local Docker / cloud FastAPI backend,
 /// with an offline curated fallback if the server is unreachable.
 class SaarthiBackendApi {
-  static const List<String> _baseCandidates = [
-    'http://10.0.2.2:8000',
-    'http://localhost:8000',
-  ];
+  static const String _envBaseUrl = String.fromEnvironment('SAARTHI_BACKEND_URL');
+
+  static List<String> baseCandidatesFor({
+    bool releaseMode = kReleaseMode,
+    String envUrl = _envBaseUrl,
+  }) {
+    final trimmed = envUrl.trim();
+    if (trimmed.isNotEmpty) {
+      return [trimmed];
+    }
+    if (releaseMode) {
+      return const [];
+    }
+    return const [
+      'http://10.0.2.2:8000',
+      'http://localhost:8000',
+    ];
+  }
+
+  static List<String> get _baseCandidates => baseCandidatesFor();
 
   String? _activeBase;
   String? _deviceJwt;
