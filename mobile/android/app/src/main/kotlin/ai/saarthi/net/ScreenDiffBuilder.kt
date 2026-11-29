@@ -20,6 +20,8 @@ object ScreenDiffBuilder {
         desc = el.contentDesc,
         viewId = el.viewId,
         clickable = el.clickable,
+        scrollable = el.scrollable,
+        clickableAncestorId = el.clickableAncestorId,
         visible = el.visible,
         region = el.region,
         boundsNorm = el.boundsNorm.map { it.toDouble() },

@@ -47,10 +47,23 @@ class Element(BaseModel):
     desc: str | None = Field(default=None, max_length=80)
     view_id: str | None = None
     clickable: bool
+    scrollable: bool = False
+    clickable_ancestor_id: str | None = None
     checked: bool | None = None
     visible: bool
     region: ScreenRegion
     bounds_norm: list[float] = Field(min_length=4, max_length=4)
+
+
+class LiveAgentDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["tap", "scroll_down", "scroll_up", "user_types", "done", "ask_user"]
+    element_id: str | None = None
+    instruction: str
+    expected_change: str = ""
+    step_estimate: str = ""
+    confidence: float = Field(ge=0.0, le=1.0)
 
 
 class ScreenSnapshot(BaseModel):

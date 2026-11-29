@@ -247,11 +247,26 @@ class SaarthiBackendApi {
         message.contains('अधिसूचना') ||
         message.contains('नोटिफिकेशन') ||
         message.contains('அறிவிப்பு')) {
-      final n1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐத் தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final n2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final n3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');
-      final n4 = pickLang(lang, en: 'Tap on Notifications', ta: 'Notifications-ஐத் தட்டவும்', hi: 'Notifications पर दबाएँ');
-      final n5 = pickLang(lang, en: 'Tap Conversation tones to toggle sounds', ta: 'Conversation tones-ஐத் தட்டி ஒலியை மாற்றவும்', hi: 'आवाज़ बदलने के लिए Conversation tones दबाएँ');
+      final n1 = pickLang(lang,
+          en: 'Tap on WhatsApp to open it',
+          ta: 'WhatsApp-ஐத் தட்டவும்',
+          hi: 'WhatsApp खोलने के लिए दबाएँ');
+      final n2 = pickLang(lang,
+          en: 'Tap the three dots at the top right',
+          ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
+          hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
+      final n3 = pickLang(lang,
+          en: 'Tap on Settings',
+          ta: 'Settings-ஐத் தட்டவும்',
+          hi: 'Settings पर दबाएँ');
+      final n4 = pickLang(lang,
+          en: 'Tap on Notifications',
+          ta: 'Notifications-ஐத் தட்டவும்',
+          hi: 'Notifications पर दबाएँ');
+      final n5 = pickLang(lang,
+          en: 'Tap Conversation tones to toggle sounds',
+          ta: 'Conversation tones-ஐத் தட்டி ஒலியை மாற்றவும்',
+          hi: 'आवाज़ बदलने के लिए Conversation tones दबाएँ');
       return GuidancePlan(
         replyText: pickLang(
           lang,
@@ -278,8 +293,20 @@ class SaarthiBackendApi {
           GuidanceStepItem(
             caption: n2,
             speechText: n2,
-            labels: const ['More options', 'Menu', 'More', 'Overflow', 'மேலும் விருப்பங்கள்', 'अधिक विकल्प'],
-            viewIdHints: const ['menuitem_overflow', 'overflow', 'more_options', 'menu'],
+            labels: const [
+              'More options',
+              'Menu',
+              'More',
+              'Overflow',
+              'மேலும் விருப்பங்கள்',
+              'अधिक विकल्प'
+            ],
+            viewIdHints: const [
+              'menuitem_overflow',
+              'overflow',
+              'more_options',
+              'menu'
+            ],
             roles: const ['image_button', 'button', 'image'],
             regionHint: 'top_right',
           ),
@@ -300,8 +327,16 @@ class SaarthiBackendApi {
           GuidanceStepItem(
             caption: n5,
             speechText: n5,
-            labels: const ['Conversation tones', 'Notification tone', 'Mute notifications'],
-            viewIdHints: const ['conversation_sound_switch', 'switchWidget', 'title'],
+            labels: const [
+              'Conversation tones',
+              'Notification tone',
+              'Mute notifications'
+            ],
+            viewIdHints: const [
+              'conversation_sound_switch',
+              'switchWidget',
+              'title'
+            ],
             roles: const ['switch', 'text', 'other'],
           ),
         ],
@@ -312,12 +347,28 @@ class SaarthiBackendApi {
         lower.contains('theme') ||
         message.contains('वॉलपेपर') ||
         message.contains('வால்பேப்பர்')) {
-      final w1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐத் தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final w2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final w3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');
-      final w4 = pickLang(lang, en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
-      final w5 = pickLang(lang, en: 'Tap on Wallpaper', ta: 'Wallpaper-ஐத் தட்டவும்', hi: 'Wallpaper पर दबाएँ');
-      final w6 = pickLang(lang, en: 'Choose Bright, Dark, or Solid Colors', ta: 'Bright, Dark அல்லது Solid Colors தேர்ந்தெடுக்கவும்', hi: 'Bright, Dark या Solid Colors चुनें');
+      final w1 = pickLang(lang,
+          en: 'Tap on WhatsApp to open it',
+          ta: 'WhatsApp-ஐத் தட்டவும்',
+          hi: 'WhatsApp खोलने के लिए दबाएँ');
+      final w2 = pickLang(lang,
+          en: 'Tap the three dots at the top right',
+          ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
+          hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
+      final w3 = pickLang(lang,
+          en: 'Tap on Settings',
+          ta: 'Settings-ஐத் தட்டவும்',
+          hi: 'Settings पर दबाएँ');
+      final w4 = pickLang(lang,
+          en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
+      final w5 = pickLang(lang,
+          en: 'Tap on Wallpaper',
+          ta: 'Wallpaper-ஐத் தட்டவும்',
+          hi: 'Wallpaper पर दबाएँ');
+      final w6 = pickLang(lang,
+          en: 'Choose Bright, Dark, or Solid Colors',
+          ta: 'Bright, Dark அல்லது Solid Colors தேர்ந்தெடுக்கவும்',
+          hi: 'Bright, Dark या Solid Colors चुनें');
       return GuidancePlan(
         replyText: pickLang(
           lang,
@@ -344,8 +395,20 @@ class SaarthiBackendApi {
           GuidanceStepItem(
             caption: w2,
             speechText: w2,
-            labels: const ['More options', 'Menu', 'More', 'Overflow', 'மேலும் விருப்பங்கள்', 'अधिक विकल्प'],
-            viewIdHints: const ['menuitem_overflow', 'overflow', 'more_options', 'menu'],
+            labels: const [
+              'More options',
+              'Menu',
+              'More',
+              'Overflow',
+              'மேலும் விருப்பங்கள்',
+              'अधिक विकल्प'
+            ],
+            viewIdHints: const [
+              'menuitem_overflow',
+              'overflow',
+              'more_options',
+              'menu'
+            ],
             roles: const ['image_button', 'button', 'image'],
             regionHint: 'top_right',
           ),
@@ -373,7 +436,13 @@ class SaarthiBackendApi {
           GuidanceStepItem(
             caption: w6,
             speechText: w6,
-            labels: const ['Bright', 'Dark', 'Solid Colors', 'Change', 'My Photos'],
+            labels: const [
+              'Bright',
+              'Dark',
+              'Solid Colors',
+              'Change',
+              'My Photos'
+            ],
             viewIdHints: const ['change_wallpaper', 'title'],
             roles: const ['button', 'text', 'link_or_row'],
           ),
@@ -385,13 +454,31 @@ class SaarthiBackendApi {
             lower.contains('settings')) &&
         !lower.contains('whatsapp');
     if (!wantsSettings &&
-        (lower.contains('whatsapp') || lower.contains('font') || lower.contains('text'))) {
-      final s1 = pickLang(lang, en: 'Tap on WhatsApp to open it', ta: 'WhatsApp-ஐ தட்டவும்', hi: 'WhatsApp खोलने के लिए दबाएँ');
-      final s2 = pickLang(lang, en: 'Tap the three dots at the top right', ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்', hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
-      final s3 = pickLang(lang, en: 'Tap on Settings', ta: 'Settings-ஐத் தட்டவும்', hi: 'Settings पर दबाएँ');
-      final s4 = pickLang(lang, en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
-      final s5 = pickLang(lang, en: 'Tap on Font size', ta: 'Font size-ஐத் தட்டவும்', hi: 'Font size पर दबाएँ');
-      final s6 = pickLang(lang, en: 'Select Large to increase font size', ta: 'Large-ஐத் தேர்ந்தெடுக்கவும்', hi: 'फ़ॉन्ट बड़ा करने के लिए Large चुनें');
+        (lower.contains('whatsapp') ||
+            lower.contains('font') ||
+            lower.contains('text'))) {
+      final s1 = pickLang(lang,
+          en: 'Tap on WhatsApp to open it',
+          ta: 'WhatsApp-ஐ தட்டவும்',
+          hi: 'WhatsApp खोलने के लिए दबाएँ');
+      final s2 = pickLang(lang,
+          en: 'Tap the three dots at the top right',
+          ta: 'மேல் வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
+          hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
+      final s3 = pickLang(lang,
+          en: 'Tap on Settings',
+          ta: 'Settings-ஐத் தட்டவும்',
+          hi: 'Settings पर दबाएँ');
+      final s4 = pickLang(lang,
+          en: 'Tap on Chats', ta: 'Chats-ஐத் தட்டவும்', hi: 'Chats पर दबाएँ');
+      final s5 = pickLang(lang,
+          en: 'Tap on Font size',
+          ta: 'Font size-ஐத் தட்டவும்',
+          hi: 'Font size पर दबाएँ');
+      final s6 = pickLang(lang,
+          en: 'Select Large to increase font size',
+          ta: 'Large-ஐத் தேர்ந்தெடுக்கவும்',
+          hi: 'फ़ॉन्ट बड़ा करने के लिए Large चुनें');
       return GuidancePlan(
         replyText: pickLang(
           lang,

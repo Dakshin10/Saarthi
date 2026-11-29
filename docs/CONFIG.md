@@ -26,7 +26,10 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 | `TTS_CACHE_DIR` | `.tts_cache` | No | Local/object cache directory for synthesized TTS audio files. |
 | `TTS_VOICE_EN` / `TA` / `HI` | `en-IN-Neural2-A` / `ta-IN-Neural2-A` / `hi-IN-Neural2-A` | No | Neural voice IDs per language. |
 | `TTS_SPEECH_RATE` | `0.85` | No | Elderly-friendly slower speech rate (`0.5`–`1.5`). |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | No | Gemini model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `labeller.py`). *(Note: audit recommended updating against current Google model docs in later LLM phases.)* |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | No | Gemini Flash-class model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `live_agent_node`, `labeller.py`). |
+| `LIVE_AGENT_KB_THRESHOLD` | `0.45` | No | Layer 1 KB search score threshold below which `live_agent_node` (Layer 2) takes over. |
+| `LIVE_AGENT_CONFIDENCE_THRESHOLD` | `0.55` | No | Minimum `LiveAgentDecision.confidence` before falling back to `ask_user`. |
+| `LIVE_AGENT_CACHE_TTL_SECONDS` | `3600` | No | TTL (seconds) for cached `(package, app_version, fingerprint, goal_bucket)` live-agent decisions. |
 | `GEMINI_TEMPERATURE` | `0.1` | No | Sampling temperature for structured JSON Gemini calls. |
 | `GEMINI_PLAN_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) for planning / labelling calls. |
 | `GEMINI_RESOLVE_TIMEOUT_SECONDS` | `3.0` | No | Timeout (seconds) for step resolution calls. |

@@ -149,6 +149,32 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 6 adds the Layer 2 live screen agent (`live_agent_node`) for unknown tasks/apps.
 
+---
+
+## Phase 6 — Live screen agent (Layer 2)
+- **Date:** 2026-11-29
+- **Summary:**
+  - Extended `Element` (`scrollable`, `clickable_ancestor_id`) and added `LiveAgentDecision` schema (`action`, `element_id`, `instruction`, `expected_change`, `step_estimate`, `confidence`) in [docs/schemas/Element.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/Element.json), [docs/schemas/LiveAgentDecision.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/LiveAgentDecision.json), and [scripts/gen_models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/gen_models.py), regenerating Pydantic v2 and Kotlin DTOs.
+  - Updated `GEMINI_MODEL` default from deprecated `gemini-3.5-flash-lite` to `gemini-3.8-flash` and added `LIVE_AGENT_KB_THRESHOLD`, `LIVE_AGENT_CONFIDENCE_THRESHOLD`, and `LIVE_AGENT_CACHE_TTL_SECONDS` in [backend/app/core/config.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/core/config.py), `.env.example`, `.env.prod.example`, and [docs/CONFIG.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/CONFIG.md).
+  - Updated Android perception (`RedactedSnapshot.kt`, `ScreenNormalizer.kt`, `ScreenDiffBuilder.kt`, `SaarthiAccessibilityService.kt`) so non-interactive visible labels are preserved with `clickable = false` and `scrollable` / `clickableAncestorId` propagate.
+  - Implemented `live_agent_node` ([backend/app/agent/nodes/live_agent.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/live_agent.py)) with strict element-ID validation (rejecting coordinates, resolving `clickable_ancestor_id`, retrying once on error, falling back to `AskDirective` on 2nd failure or low confidence), Phase 4 `veto_step_reason` enforcement, `lint_speech_text()` ≤ 15 words, and TTL `LiveAgentCache` keyed by `(package, app_version, screen_fingerprint, goal_embedding_bucket)`.
+  - Wired Layer 1 → Layer 2 fallback in [backend/app/agent/nodes/plan.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/plan.py) and [backend/app/agent/graph.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/graph.py).
+  - Added 10-app / 50-task recorded evaluation harness ([eval/live_agent/runner.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/live_agent/runner.py), [eval/live_agent/fixtures/tasks_50.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/eval/live_agent/fixtures/tasks_50.json)).
+- **Files touched:**
+  - `docs/schemas/{Element.json,LiveAgentDecision.json}`, `scripts/gen_models.py`, `backend/app/agent/schemas.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/net/model/Models.kt`
+  - `backend/app/core/config.py`, `.env.example`, `.env.prod.example`, `docs/{CONFIG.md,PROGRESS.md}`
+  - `backend/app/agent/{state.py,graph.py,nodes/plan.py,nodes/live_agent.py}`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/{screen/RedactedSnapshot.kt,screen/ScreenNormalizer.kt,net/ScreenDiffBuilder.kt,accessibility/SaarthiAccessibilityService.kt}`
+  - `eval/live_agent/{__init__.py,runner.py,fixtures/tasks_50.json}`
+  - `backend/tests/agent/test_live_agent.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 57 files), `python -m pytest --tb=short -q` (98 passed, including 6 new Phase 6 tests & 50-task harness), `python -m eval.live_agent.runner` (50/50 tasks, 150/150 steps)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (12 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (PASS, including new `ScreenPerceptionTest` for non-clickable labels, `scrollable`, and `clickableAncestorId`)
+- **Open issues:**
+  - `SaarthiAccessibilityService.collectNodes` sets `clickable` and `scrollable` from `AccessibilityNodeInfo`, while `clickableAncestorId` population during tree walk can be further enriched if needed.
+
+
 
 
 

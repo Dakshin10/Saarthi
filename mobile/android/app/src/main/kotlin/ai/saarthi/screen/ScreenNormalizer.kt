@@ -32,6 +32,8 @@ object ScreenNormalizer {
         val visible: Boolean,
         val isPassword: Boolean = false,
         val inputType: Int = 0,
+        val scrollable: Boolean = false,
+        val clickableAncestorId: String? = null,
     )
 
     fun normalizeAndRedact(
@@ -75,6 +77,8 @@ object ScreenNormalizer {
                     region = computeRegion(node.boundsNorm),
                     clickable = node.clickable,
                     visible = node.visible,
+                    scrollable = node.scrollable,
+                    clickableAncestorId = node.clickableAncestorId,
                 )
             }
 

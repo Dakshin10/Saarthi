@@ -12,6 +12,8 @@ data class ElementDto(
     val desc: String? = null,
     val viewId: String? = null,
     val clickable: Boolean,
+    val scrollable: Boolean = false,
+    val clickableAncestorId: String? = null,
     val checked: Boolean? = null,
     val visible: Boolean,
     val region: String,
@@ -24,6 +26,8 @@ data class ElementDto(
         put("desc", desc ?: JSONObject.NULL)
         put("view_id", viewId ?: JSONObject.NULL)
         put("clickable", clickable)
+        put("scrollable", scrollable)
+        put("clickable_ancestor_id", clickableAncestorId ?: JSONObject.NULL)
         put("checked", checked ?: JSONObject.NULL)
         put("visible", visible)
         put("region", region)

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.agent.nodes.intent import answer_node, clarify_node, intent_node
+from app.agent.nodes.live_agent import live_agent_node
 from app.agent.nodes.plan import confirm_node, plan_node
 from app.agent.nodes.recover import recover_node
 from app.agent.nodes.resolve import resolve_node
@@ -22,6 +23,8 @@ def _route_event(state: SessionState) -> str:
     if state.event_type == "UTTERANCE":
         return "intent"
     if state.event_type == "SCREEN_CHANGED":
+        if state.live_agent_active or state.plan is None:
+            return "live_agent"
         return "verify"
     if state.event_type in ("CONTROL", "USER_IDLE"):
         return "resolve"
@@ -40,8 +43,14 @@ def _route_after_verify(state: SessionState) -> str:
     if state.directive is not None or state.phase == "done":
         return "safety"
     if state.phase == "recovering":
-        return "recover"
+        return "live_agent" if state.live_agent_active else "recover"
     return "resolve"
+
+
+def _route_after_plan(state: SessionState) -> str:
+    if state.live_agent_active and state.snapshot is not None:
+        return "live_agent"
+    return "confirm"
 
 
 def create_graph() -> Any:
@@ -56,6 +65,7 @@ def create_graph() -> Any:
         builder.add_node("answer", answer_node)
         builder.add_node("plan", plan_node)
         builder.add_node("confirm", confirm_node)
+        builder.add_node("live_agent", live_agent_node)
         builder.add_node("verify", verify_node)
         builder.add_node("recover", recover_node)
         builder.add_node("resolve", resolve_node)
@@ -67,6 +77,7 @@ def create_graph() -> Any:
             {
                 "intent": "intent",
                 "verify": "verify",
+                "live_agent": "live_agent",
                 "resolve": "resolve",
                 "safety": "safety",
             },
@@ -76,14 +87,24 @@ def create_graph() -> Any:
             _route_after_intent,
             {"plan": "plan", "answer": "answer", "safety": "safety"},
         )
-        builder.add_edge("plan", "confirm")
+        builder.add_conditional_edges(
+            "plan",
+            _route_after_plan,
+            {"confirm": "confirm", "live_agent": "live_agent"},
+        )
+        builder.add_edge("live_agent", "safety")
         builder.add_edge("confirm", "safety")
         builder.add_edge("answer", "safety")
         builder.add_edge("clarify", "safety")
         builder.add_conditional_edges(
             "verify",
             _route_after_verify,
-            {"resolve": "resolve", "recover": "recover", "safety": "safety"},
+            {
+                "resolve": "resolve",
+                "recover": "recover",
+                "live_agent": "live_agent",
+                "safety": "safety",
+            },
         )
         builder.add_edge("recover", "safety")
         builder.add_edge("resolve", "safety")

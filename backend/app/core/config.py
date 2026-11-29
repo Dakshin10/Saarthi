@@ -33,10 +33,13 @@ class Settings(BaseSettings):
     tts_voice_hi: str = "hi-IN-Neural2-A"
     tts_speech_rate: float = 0.85
     # Gemini model & embeddings
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_temperature: float = 0.1
     gemini_plan_timeout_seconds: float = 5.0
     gemini_resolve_timeout_seconds: float = 3.0
+    live_agent_kb_threshold: float = 0.45
+    live_agent_confidence_threshold: float = 0.55
+    live_agent_cache_ttl_seconds: int = 3600
     embedding_model: str = "gemini-embedding-2"
     embedding_dim: int = 768
     embedding_version: str = "1"

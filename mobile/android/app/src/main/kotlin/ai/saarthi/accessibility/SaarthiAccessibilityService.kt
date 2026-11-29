@@ -951,11 +951,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     (drawRect.right / screenW).toDouble().coerceIn(0.0, 1.0),
                     (drawRect.bottom / screenH).toDouble().coerceIn(0.0, 1.0),
                 ),
-                clickable = isTappable,
+                clickable = selfClickable,
                 checked = node.isChecked,
                 visible = true,
                 isPassword = node.isPassword,
                 inputType = node.inputType,
+                scrollable = node.isScrollable,
             )
             val inVisibleVerticalBand = visible && drawRect.bottom > safeTop && drawRect.top < safeBottom
             if (inVisibleVerticalBand) {

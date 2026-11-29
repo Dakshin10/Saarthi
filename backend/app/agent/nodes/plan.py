@@ -14,6 +14,7 @@ from app.agent.schemas import (
     SpeakDirective,
 )
 from app.agent.state import SessionState
+from app.core.config import get_settings
 from app.db.database import get_session_factory
 from app.integrations.gemini import call_gemini_structured
 from app.nav.planner import plan_from_nav_kb
@@ -47,6 +48,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     query_candidates = [q for q in dict.fromkeys([raw_transcript, raw_goal]) if q]
 
     kb_result = None
+    settings = get_settings()
     if query_candidates:
         try:
             async with get_session_factory()() as db:
@@ -59,6 +61,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                         current_package=snap.get("package"),
                         language=state.prefs.language,
                         oem=state.oem,
+                        min_score=settings.live_agent_kb_threshold,
                     )
                     if kb_result is not None:
                         break
@@ -78,6 +81,12 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
 
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)
+    if recipe is None and state.snapshot is not None:
+        return {
+            "live_agent_active": True,
+            "plan": None,
+            "gemini_calls": state.gemini_calls,
+        }
 
     prompt = (
         f"{SYSTEM_PROMPT_V1}\n\n"

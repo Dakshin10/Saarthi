@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/LiveAgentDecision.json",
+  "title": "LiveAgentDecision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "instruction", "expected_change", "step_estimate", "confidence"],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["tap", "scroll_down", "scroll_up", "user_types", "done", "ask_user"]
+    },
+    "element_id": { "type": ["string", "null"], "default": null },
+    "instruction": { "type": "string" },
+    "expected_change": { "type": "string", "default": "" },
+    "step_estimate": { "type": "string", "default": "" },
+    "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+  }
+}

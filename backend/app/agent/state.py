@@ -41,4 +41,7 @@ class SessionState(BaseModel):
     recipe_stale: bool = False
     oem: str | None = None
     device_model: str | None = None
+    app_version: str = "*"
     nav_destination_id: str | None = None
+    live_agent_active: bool = False
+    steps_done: list[str] = Field(default_factory=list)
