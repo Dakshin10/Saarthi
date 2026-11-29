@@ -1,5 +1,7 @@
 package ai.saarthi.screen
 
+import ai.saarthi.safety.SensitiveScreenDetector
+
 /**
  * ScreenNormalizer (P7, C9, C15, I1-I5):
  * - Caps elements at 60 (sets truncated=true when exceeded)
@@ -29,6 +31,7 @@ object ScreenNormalizer {
         val checked: Boolean?,
         val visible: Boolean,
         val isPassword: Boolean = false,
+        val inputType: Int = 0,
     )
 
     fun normalizeAndRedact(
@@ -39,18 +42,19 @@ object ScreenNormalizer {
         imeVisible: Boolean = false,
     ): RedactedSnapshot? {
         return try {
-            val isDenyPkg = packageName in DENY_PACKAGES
-            var sensitive = isDenyPkg
+            val localDetection = SensitiveScreenDetector.evaluate(packageName, rawNodes)
+            var sensitive = localDetection.isSensitive
             val visibleNodes = rawNodes.filter { it.visible }
             val truncated = visibleNodes.size > MAX_ELEMENTS
             val capped = visibleNodes.take(MAX_ELEMENTS)
 
             val elements = capped.mapIndexed { idx, node ->
-                if (node.isPassword) {
+                val isPwd = node.isPassword || SensitiveScreenDetector.isPasswordInputType(node.role, node.inputType)
+                if (isPwd) {
                     sensitive = true
                 }
-                val rawText = if (node.isPassword) null else node.text?.take(MAX_TEXT_LEN)
-                val rawDesc = if (node.isPassword) null else node.desc?.take(MAX_TEXT_LEN)
+                val rawText = if (isPwd) null else node.text?.take(MAX_TEXT_LEN)
+                val rawDesc = if (isPwd) null else node.desc?.take(MAX_TEXT_LEN)
 
                 val redactedText = rawText?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true

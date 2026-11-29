@@ -106,5 +106,27 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - `mobile/lib/core/backend_api.dart` now includes `offlinePlanFor` helper (alongside prior formatting).
 
+---
+
+## Phase 4 — Safety hardening
+- **Date:** 2026-11-29
+- **Summary:**
+  - Expanded backend safety denylists and veto rules (`_DENY_PACKAGES` for UPI/banking/wallet/Aadhaar/DigiLocker, `REMOTE_ACCESS_PACKAGES` for AnyDesk/TeamViewer/QuickSupport/RustDesk/AirDroid, `_HIGH_RISK_LABELS` for payment/delete-account/sign-out/factory-reset, `veto_step_reason`) in [backend/app/safety/policy.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/safety/policy.py) and wired plan-step veto checks into `safety_node` ([backend/app/agent/nodes/safety.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/safety.py)).
+  - Added `GET /v1/safety/config` ([backend/app/api/v1/safety.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/safety.py)) serving denylists for local caching.
+  - Implemented local-only `SafetyConfigCache`, `SensitiveScreenDetector` (`isPassword`, numeric password `InputType`, cached package denylist, EN/TA/HI keywords, and documented `FLAG_SECURE` Phase 0 finding), and `ScamGuard` (`TelephonyManager` call state + payment/remote-access app pause with "Continue"/"Stop") under `mobile/android/app/src/main/kotlin/ai/saarthi/safety/`.
+  - Wired `SaarthiAccessibilityService` to immediately close the overlay (`stopGuidanceAndRestoreBubble`), speak the localized halt line, and send a `SENSITIVE` halt event with zero screen content (`BackendClient.sendSensitiveHalt`), plus fixed `BackendClient.snapshotToJson` to propagate `s.isSensitive`.
+- **Files touched:**
+  - `backend/app/safety/policy.py`, `backend/app/agent/nodes/safety.py`, `backend/app/api/v1/safety.py`, `backend/app/main.py`
+  - `mobile/android/app/src/main/AndroidManifest.xml`, `mobile/android/app/src/main/kotlin/ai/saarthi/safety/{SafetyConfigCache.kt,SensitiveScreenDetector.kt,ScamGuard.kt}`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/{screen/ScreenNormalizer.kt,net/BackendClient.kt,accessibility/SaarthiAccessibilityService.kt}`
+  - `backend/tests/agent/test_safety_p4.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/safety/SafetyHardeningTest.kt`, `docs/PROGRESS.md`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 55 files), `python -m pytest --tb=short -q` (89 passed; 8 new tests in `test_safety_p4.py`)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (12 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (30 unit tests passed including 4 in `SafetyHardeningTest`, lint PASS)
+- **Open issues:**
+  - None blocking; Phase 5 wires `SessionStreamClient` plan-ahead execution and async verification.
+
+
 
 

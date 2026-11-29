@@ -9,8 +9,12 @@ RiskTier = Literal["none", "low", "medium", "high"]
 # Labels / screen classes that always raise to high risk regardless of model output
 _HIGH_RISK_LABELS = frozenset([
     "pay", "confirm payment", "send money", "upi pin", "transfer",
-    "delete chat", "delete account", "clear chat",
+    "delete chat", "delete account", "clear chat", "remove account",
+    "sign out", "log out", "logout",
+    "factory reset", "erase all data", "reset phone", "reset device",
     "otp", "one time password",
+    "கணக்கை நீக்கு", "வெளியேறு",
+    "खाता हटाएँ", "लॉग आउट", "फ़ैक्टरी रीसेट",
 ])
 
 _DENY_PACKAGES = frozenset([
@@ -19,7 +23,49 @@ _DENY_PACKAGES = frozenset([
     "in.org.npci.upiapp",  # BHIM
     "com.google.android.apps.nbu.paisa.user",  # Google Pay
     "com.amazon.mShop.android.shopping",
+    "com.sbi.lotusintouch",  # YONO SBI
+    "com.snapwork.hdfc",  # HDFC Bank
+    "com.csam.icici.bank.imobile",  # ICICI iMobile
+    "com.axis.mobile",  # Axis Mobile
+    "com.msf.kbank.mobile",  # Kotak Mobile Banking
+    "in.gov.uidai.mAadhaarPlus",  # mAadhaar
+    "com.digilocker.android",  # DigiLocker
 ])
+
+REMOTE_ACCESS_PACKAGES = frozenset([
+    "com.anydesk.anydeskandroid",
+    "com.teamviewer.teamviewer.market.mobile",
+    "com.teamviewer.quicksupport.market",
+    "com.rustdesk.rustdesk",
+    "com.sand.airdroid",
+])
+
+SENSITIVE_KEYWORDS = frozenset([
+    "pin", "otp", "password", "cvv", "upi", "aadhaar",
+    "பின்", "கடவுச்சொல்",
+    "ओटीपी", "पिन", "पासवर्ड", "यूपीआई", "आधार",
+])
+
+
+def veto_step_reason(
+    *,
+    labels: list[str] | None = None,
+    caption_text: str | None = None,
+    instruction_key: str | None = None,
+    package: str | None = None,
+) -> str | None:
+    """Return a veto reason if a plan step targets payment, delete-account, sign-out, or reset."""
+    if package and package in _DENY_PACKAGES:
+        return "deny_package"
+    texts = [t.lower() for t in (labels or []) if t]
+    if caption_text:
+        texts.append(caption_text.lower())
+    if instruction_key:
+        texts.append(instruction_key.lower().replace("_", " "))
+    for txt in texts:
+        if any(h in txt for h in _HIGH_RISK_LABELS):
+            return "vetoed_high_risk_control"
+    return None
 
 
 def compute_risk_tier(

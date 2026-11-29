@@ -118,6 +118,40 @@ class BackendClient(
         }
     }
 
+    suspend fun sendSensitiveHalt(
+        sessionId: String,
+        eventSeq: Int,
+        reason: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("event_seq", eventSeq)
+            put("type", "SENSITIVE")
+            put(
+                "sensitive",
+                JSONObject().apply {
+                    put("entered", true)
+                    put("reason", reason)
+                },
+            )
+        }
+        val req = authBuilder("$baseUrl/v1/sessions/$sessionId/events")
+            .post(payload.toString().toRequestBody(jsonMedia))
+            .build()
+        runCatching {
+            client.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    suspend fun fetchSafetyConfig(): JSONObject? = withContext(Dispatchers.IO) {
+        val req = authBuilder("$baseUrl/v1/safety/config").get().build()
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                JSONObject(resp.body?.string() ?: "{}")
+            }
+        }.getOrNull()
+    }
+
     suspend fun endSession(sessionId: String) = withContext(Dispatchers.IO) {
         val req = authBuilder("$baseUrl/v1/sessions/$sessionId/end")
             .post("{}".toRequestBody(jsonMedia))
@@ -137,7 +171,7 @@ class BackendClient(
         put("window_class", s.windowClass ?: JSONObject.NULL)
         put("screen_signature", s.signature)
         put("keyboard_visible", s.imeVisible)
-        put("sensitive", false)
+        put("sensitive", s.isSensitive)
         put("truncated", s.truncated)
         val arr = JSONArray()
         for (el in s.elements) {

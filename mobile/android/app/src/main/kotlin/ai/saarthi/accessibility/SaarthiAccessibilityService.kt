@@ -8,6 +8,9 @@ import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
 import ai.saarthi.resolve.StepResolver
+import ai.saarthi.safety.SafetyConfigCache
+import ai.saarthi.safety.ScamGuard
+import ai.saarthi.safety.SensitiveScreenDetector
 import ai.saarthi.screen.RedactedSnapshot
 import ai.saarthi.screen.Redactor
 import ai.saarthi.screen.ScreenNormalizer
@@ -560,15 +563,45 @@ class SaarthiAccessibilityService : AccessibilityService() {
         var matchedLabel: String? = null
         var offScreenDirection = OverlayManager.OffScreenDirection.NONE
         var sensitiveHold = false
+        var sensitiveReason: String? = null
         var latestSnap: RedactedSnapshot? = null
 
-        val denyPkg = pkg in setOf(
-            "com.google.android.apps.nbu.paisa.user",
-            "com.phonepe.app",
-            "net.one97.paytm",
-            "in.org.npci.upiapp",
+        SafetyConfigCache.loadFromPrefs(this)
+        val scamAlert = ScamGuard.evaluate(
+            packageName = pkg,
+            callActive = ScamGuard.isCallActive(this),
+            language = language,
         )
-        if (denyPkg) sensitiveHold = true
+        if (scamAlert.triggered) {
+            coordinator.onSensitiveHold(true)
+            cancelStepTimers()
+            if (!lastHoldSpoken) {
+                lastHoldSpoken = true
+                speakInLanguage(scamAlert.speechText)
+            }
+            overlayManager.showStep(
+                stepIndex = idx + 1,
+                stepTotal = steps.size,
+                captionText = "${scamAlert.captionText} (${scamAlert.continueLabel} / ${scamAlert.stopLabel})",
+                targetBoundsPx = null,
+                language = language,
+                isHold = true,
+                onRepeat = {
+                    lastHoldSpoken = false
+                    coordinator.onSensitiveHold(false)
+                    updateOverlayFromLiveTree(allowSkipAhead = false)
+                },
+                onBack = {},
+                onStop = { stopGuidance() },
+            )
+            return
+        }
+
+        val pkgCheck = SensitiveScreenDetector.evaluate(pkg, emptyList())
+        if (pkgCheck.isSensitive) {
+            sensitiveHold = true
+            sensitiveReason = pkgCheck.reason
+        }
 
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
@@ -600,12 +633,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     offscreenRects = offscreenRects,
                 )
 
-                val hasPassword = rawNodes.any { it.isPassword } || offscreenRawNodes.any { it.isPassword }
-                val hasOtp = (rawNodes + offscreenRawNodes).any {
-                    Redactor.isSensitiveOtpContext("${it.text.orEmpty()} ${it.desc.orEmpty()}")
-                }
-                if (hasPassword || hasOtp) {
+                val localEval = SensitiveScreenDetector.evaluate(pkg, rawNodes + offscreenRawNodes)
+                if (localEval.isSensitive) {
                     sensitiveHold = true
+                    sensitiveReason = localEval.reason
                     break
                 }
 
@@ -687,22 +718,22 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (sensitiveHold) {
             coordinator.onSensitiveHold(true)
             cancelStepTimers()
-            val holdText = GuidedStrings.sensitiveHold(language)
+            // Close overlay immediately on sensitive screen halt
+            overlayManager.stopGuidanceAndRestoreBubble { launchMainScreen() }
+            val holdText = SensitiveScreenDetector.localizedHaltSpeech(language)
             if (!lastHoldSpoken) {
                 lastHoldSpoken = true
                 speakInLanguage(holdText)
+                val sid = backendSessionId
+                val client = backendClient
+                if (sid != null && client != null) {
+                    val seq = ++backendEventSeq
+                    val reason = sensitiveReason ?: "sensitive_screen"
+                    serviceScope.launch {
+                        client.sendSensitiveHalt(sid, seq, reason)
+                    }
+                }
             }
-            overlayManager.showStep(
-                stepIndex = idx + 1,
-                stepTotal = steps.size,
-                captionText = holdText,
-                targetBoundsPx = null,
-                language = language,
-                isHold = true,
-                onRepeat = { speakInLanguage(holdText) },
-                onBack = {},
-                onStop = { stopGuidance() },
-            )
             return
         } else {
             lastHoldSpoken = false
@@ -924,6 +955,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 checked = node.isChecked,
                 visible = true,
                 isPassword = node.isPassword,
+                inputType = node.inputType,
             )
             val inVisibleVerticalBand = visible && drawRect.bottom > safeTop && drawRect.top < safeBottom
             if (inVisibleVerticalBand) {
