@@ -1,0 +1,682 @@
+[
+  {
+    "group": "A",
+    "feature": "Mic capture (AudioRecord + FGS)",
+    "code_pct": 40,
+    "verified_pct": 25,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Android device", "Microphone FGS wiring"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/VoiceController.kt:18-150", "mobile/android/app/src/main/AndroidManifest.xml:6"]
+  },
+  {
+    "group": "A",
+    "feature": "VAD (adaptive end-silence, late start, accidental tap)",
+    "code_pct": 50,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Recorded Tamil/Tanglish audio fixtures"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/Vad.kt:11-76", "mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt:33-58"]
+  },
+  {
+    "group": "A",
+    "feature": "Packetizer (1s PCM16 + RMS)",
+    "code_pct": 90,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": ["Device integration"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/Packetizer.kt:10-64", "mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt:12-30"]
+  },
+  {
+    "group": "A",
+    "feature": "Wispr streaming (WisprStreamer)",
+    "code_pct": 45,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Wispr staging API key", "Fake WS unit test"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/WisprStreamer.kt:21-111"]
+  },
+  {
+    "group": "A",
+    "feature": "REST fallback and circuit breaker",
+    "code_pct": 25,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "L",
+    "blockers": ["Wispr REST spec", "Android SpeechRecognizer integration"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/FallbackRecognizer.kt:7-34", "mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt:69-77"]
+  },
+  {
+    "group": "A",
+    "feature": "Token mint/refresh (TokenStore)",
+    "code_pct": 35,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Store issuedAtMs for 80% threshold", "EncryptedSharedPreferences for deviceJwt"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/net/TokenStore.kt:14-36", "backend/app/api/v1/voice.py:24-82"]
+  },
+  {
+    "group": "A",
+    "feature": "TTS (Tamil/Hindi/English)",
+    "code_pct": 75,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Physical Android device with ta-IN/hi-IN TTS"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/TtsSpeaker.kt:19-138"]
+  },
+  {
+    "group": "A",
+    "feature": "Control grammar",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": ["Hindi phrases", "LOUDER handler"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/ControlGrammar.kt:16-60", "mobile/android/app/src/test/kotlin/ai/saarthi/voice/VoicePipelineTest.kt:61-66"]
+  },
+  {
+    "group": "A",
+    "feature": "Barge-in (half-duplex)",
+    "code_pct": 50,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Wire VoiceController to MicBubble"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/VoiceController.kt:53-57", "mobile/android/app/src/main/kotlin/ai/saarthi/voice/TtsSpeaker.kt:70"]
+  },
+  {
+    "group": "A",
+    "feature": "Typed fallback",
+    "code_pct": 65,
+    "verified_pct": 30,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Flutter widget test for ChatScreen"],
+    "evidence": ["mobile/lib/features/conversation/chat_screen.dart:180-378", "mobile/lib/core/backend_api.dart:73-150"]
+  },
+  {
+    "group": "B",
+    "feature": "Accessibility service",
+    "code_pct": 70,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Physical Android device", "Add flagIncludeNotImportantViews"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt:47-250", "mobile/android/app/src/main/res/xml/saarthi_accessibility.xml:1-9"]
+  },
+  {
+    "group": "B",
+    "feature": "ScreenNormalizer",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["S4 WhatsApp tree dumps"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt:11-111", "mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt:29-45"]
+  },
+  {
+    "group": "B",
+    "feature": "Element cap & prioritisation",
+    "code_pct": 40,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Prioritize clickable/labeled nodes before take(60)"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt:44-46"]
+  },
+  {
+    "group": "B",
+    "feature": "Screen signature & debouncer",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": ["Device typing-burst verification"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenSignature.kt:1-40", "mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt:48-62"]
+  },
+  {
+    "group": "B",
+    "feature": "Popups / other windows",
+    "code_pct": 60,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Physical Android device"],
+    "evidence": ["mobile/android/app/src/main/res/xml/saarthi_accessibility.xml:5", "mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt:38-45"]
+  },
+  {
+    "group": "B",
+    "feature": "IME detection",
+    "code_pct": 50,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Physical Android device"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt:39,84", "mobile/android/app/src/main/kotlin/ai/saarthi/overlay/CardPlacement.kt:50-58"]
+  },
+  {
+    "group": "B",
+    "feature": "Scroll hints",
+    "code_pct": 65,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Physical Android device"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/overlay/OverlayManager.kt:38,128", "backend/app/agent/nodes/resolve.py:114-122"]
+  },
+  {
+    "group": "B",
+    "feature": "FLAG_SECURE handling",
+    "code_pct": 0,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Window FLAG_SECURE check in accessibility service"],
+    "evidence": ["mobile/android/app/src/main/AndroidManifest.xml:1-67"]
+  },
+  {
+    "group": "C",
+    "feature": "Redactor (PII, OTP, passwords)",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Implement WhatsApp [contact]/[message] row redaction"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/screen/Redactor.kt:14-53", "mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt:13-26"]
+  },
+  {
+    "group": "C",
+    "feature": "Deny-listed packages",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Sync package list between Android and backend"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt:15-20", "backend/app/safety/policy.py:16-22"]
+  },
+  {
+    "group": "C",
+    "feature": "RedactedSnapshot compile-time guarantee",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Fix hardcoded sensitive=false in BackendClient"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt:71,98,140"]
+  },
+  {
+    "group": "C",
+    "feature": "Nothing raw leaves device",
+    "code_pct": 65,
+    "verified_pct": 20,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Extend log-lint to mobile/ and format strings"],
+    "evidence": ["backend/tests/test_log_lint.py:1-49", "mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt:134-159"]
+  },
+  {
+    "group": "D",
+    "feature": "StepResolver",
+    "code_pct": 65,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Word-boundary matching for short labels"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/resolve/StepResolver.kt:19-96", "mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt:21-60"]
+  },
+  {
+    "group": "D",
+    "feature": "Ambiguity handling",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Device verification"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/resolve/StepResolver.kt:49-54"]
+  },
+  {
+    "group": "D",
+    "feature": "Postcondition evaluation",
+    "code_pct": 65,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Add checked field to RedactedElement & PostconditionEvaluator"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/resolve/PostconditionEvaluator.kt:9-75", "backend/app/agent/nodes/verify.py:19-71"]
+  },
+  {
+    "group": "D",
+    "feature": "Overlay highlight",
+    "code_pct": 75,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Physical Android device (Spike S5)"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/overlay/OverlayManager.kt:26-160"]
+  },
+  {
+    "group": "D",
+    "feature": "Step card placement",
+    "code_pct": 80,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Physical Android device"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/overlay/CardPlacement.kt:8-261", "mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt:87-120"]
+  },
+  {
+    "group": "D",
+    "feature": "Mic bubble",
+    "code_pct": 70,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Wire bubble tap to VoiceController"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/overlay/OverlayManager.kt:63-116", "mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt:199-212"]
+  },
+  {
+    "group": "D",
+    "feature": "Notch / dark-mode handling",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Physical notched device in dark mode"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/overlay/CardPlacement.kt:11-67", "mobile/android/app/src/main/kotlin/ai/saarthi/overlay/OverlayManager.kt:86,149"]
+  },
+  {
+    "group": "D",
+    "feature": "Target-moved re-anchor",
+    "code_pct": 50,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Physical Android device scroll test"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt:54,118-122"]
+  },
+  {
+    "group": "E",
+    "feature": "SessionCoordinator state machine",
+    "code_pct": 65,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Add PHONE_STATE & ACTION_SCREEN_OFF BroadcastReceivers"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/session/SessionCoordinator.kt:9-223"]
+  },
+  {
+    "group": "E",
+    "feature": "Stale-event handling",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/session/SessionCoordinator.kt:211-221", "backend/app/api/v1/sessions.py:284-287"]
+  },
+  {
+    "group": "E",
+    "feature": "Assist / do-it-for-me allowed actions",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/session/SessionCoordinator.kt:50,215-219", "mobile/android/app/src/main/kotlin/ai/saarthi/bridge/SaarthiHostApiImpl.kt:55-56"]
+  },
+  {
+    "group": "F",
+    "feature": "Agent graph and nodes",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Live Gemini API key for non-mocked verification"],
+    "evidence": ["backend/app/agent/graph.py:19-95", "backend/app/agent/nodes/intent.py:1-197", "backend/app/agent/nodes/plan.py:1-143", "backend/app/agent/nodes/resolve.py:1-145", "backend/app/agent/nodes/verify.py:1-107", "backend/app/agent/nodes/recover.py:1-139", "backend/app/agent/nodes/safety.py:1-141", "backend/app/agent/nodes/respond.py:1-66"]
+  },
+  {
+    "group": "F",
+    "feature": "Failure and directive limits",
+    "code_pct": 85,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["backend/app/agent/nodes/recover.py:16-18,55-78", "backend/tests/agent/test_agent_p8.py:12-15"]
+  },
+  {
+    "group": "F",
+    "feature": "Prompt versioning",
+    "code_pct": 50,
+    "verified_pct": 0,
+    "risk": "L",
+    "effort": "S",
+    "blockers": ["Record PROMPT_VERSION in task_runs"],
+    "evidence": ["backend/app/agent/prompts/system_v1.py:4"]
+  },
+  {
+    "group": "F",
+    "feature": "Multilingual output & Tanglish handling",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Add Tamil/Hindi terms to safety/policy.py", "Native speaker review"],
+    "evidence": ["backend/app/agent/prompts/messages.py:4-196", "backend/app/safety/policy.py:10-64"]
+  },
+  {
+    "group": "G",
+    "feature": "Nav KB schema and importer",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": ["Postgres + pgvector integration run"],
+    "evidence": ["backend/app/db/migrations/0002_nav_kb.sql", "backend/app/nav/importer.py:1-532"]
+  },
+  {
+    "group": "G",
+    "feature": "Nav graph and pathfinding",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["backend/app/nav/graph.py:1-357", "backend/tests/nav/test_nav_phase1.py"]
+  },
+  {
+    "group": "G",
+    "feature": "Nav search and embeddings",
+    "code_pct": 70,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Recipe embedding similarity in loader.py"],
+    "evidence": ["backend/app/nav/search.py:1-198", "backend/app/recipes/loader.py:25-36"]
+  },
+  {
+    "group": "G",
+    "feature": "Crawler (debug-only)",
+    "code_pct": 50,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Device crawl runs"],
+    "evidence": ["mobile/android/app/src/test/kotlin/ai/saarthi/crawl/CrawlerPhase2Test.kt"]
+  },
+  {
+    "group": "G",
+    "feature": "Labeller and PII ingest guard",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["backend/app/nav/labeller.py:1-455", "backend/app/nav/ingest.py:1-262"]
+  },
+  {
+    "group": "G",
+    "feature": "Recipes (WhatsApp font, Android display)",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Verify Tamil UI labels on real phone (Spike S4)"],
+    "evidence": ["backend/app/recipes/whatsapp/font_size_v2.json:1-140", "backend/app/recipes/settings/display_font_size_v1.json:1-75"]
+  },
+  {
+    "group": "H",
+    "feature": "API endpoints (devices, voice, sessions, preferences, health)",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Install python-jose in test env", "Wire Consent endpoint"],
+    "evidence": ["backend/app/api/v1/devices.py:1-78", "backend/app/api/v1/voice.py:1-82", "backend/app/api/v1/sessions.py:1-404", "backend/app/api/v1/preferences.py:1-62", "backend/app/api/v1/health.py:1-50"]
+  },
+  {
+    "group": "H",
+    "feature": "Auth and JWT",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Register rate-limit/attestation", "Fix CORS allow_origins"],
+    "evidence": ["backend/app/core/auth.py:18-58", "backend/app/main.py:36-42"]
+  },
+  {
+    "group": "H",
+    "feature": "Rate limits and usage anomaly",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Call check_and_enforce_usage_anomaly from voice/sessions"],
+    "evidence": ["backend/app/core/ratelimit.py:20-80", "backend/app/api/v1/voice.py:49-56"]
+  },
+  {
+    "group": "H",
+    "feature": "DB models and migrations",
+    "code_pct": 45,
+    "verified_pct": 20,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Wire Alembic migrations instead of create_all"],
+    "evidence": ["backend/app/db/database.py:53-56", "backend/app/db/models.py:1-412"]
+  },
+  {
+    "group": "H",
+    "feature": "Logging and error contract",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["backend/app/core/logging.py:1-58", "backend/app/core/errors.py:1-65"]
+  },
+  {
+    "group": "H",
+    "feature": "Config, secrets, Docker and compose",
+    "code_pct": 65,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Remove dev secret defaults for prod", "Verify gemini_model ID"],
+    "evidence": ["backend/app/core/config.py:8-43", "docker-compose.yml:1-42"]
+  },
+  {
+    "group": "I",
+    "feature": "Flutter onboarding",
+    "code_pct": 45,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Add restricted-settings, battery/OEM, TTS check, and consent API"],
+    "evidence": ["mobile/lib/features/onboarding/onboarding_screen.dart:19-180", "mobile/test/onboarding_test.dart:1-57"]
+  },
+  {
+    "group": "I",
+    "feature": "Flutter home screen",
+    "code_pct": 75,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Flutter SDK test run"],
+    "evidence": ["mobile/lib/features/home/home_screen.dart:15-334", "mobile/test/preferences_history_test.dart:41-55"]
+  },
+  {
+    "group": "I",
+    "feature": "Flutter chat and plan-confirm",
+    "code_pct": 60,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Wire VoiceController", "Configurable prod backend URL"],
+    "evidence": ["mobile/lib/features/conversation/chat_screen.dart:22-378", "mobile/lib/core/backend_api.dart:57-297"]
+  },
+  {
+    "group": "I",
+    "feature": "Flutter preferences and history",
+    "code_pct": 55,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Sync preferences with /v1/preferences", "Persist local outcomes"],
+    "evidence": ["mobile/lib/features/preferences/preferences_screen.dart:1-135", "mobile/lib/features/history/history_screen.dart:1-66"]
+  },
+  {
+    "group": "I",
+    "feature": "Flutter language switching",
+    "code_pct": 85,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["mobile/lib/core/app_language.dart", "mobile/test/onboarding_test.dart:12-33"]
+  },
+  {
+    "group": "I",
+    "feature": "Pigeon bridge",
+    "code_pct": 25,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Run dart run pigeon or remove unused pigeon spec"],
+    "evidence": ["mobile/pigeons/saarthi.dart:1-177", "mobile/lib/core/saarthi_bridge.dart:1-89", "mobile/android/app/src/main/kotlin/ai/saarthi/bridge/SaarthiHostApiImpl.kt:1-148"]
+  },
+  {
+    "group": "J",
+    "feature": "Scam awareness",
+    "code_pct": 0,
+    "verified_pct": 0,
+    "risk": "L",
+    "effort": "L",
+    "blockers": ["Post-MVP scope"],
+    "evidence": ["implementation.md:569"]
+  },
+  {
+    "group": "J",
+    "feature": "Emergency contacts / 112 guidance",
+    "code_pct": 25,
+    "verified_pct": 40,
+    "risk": "L",
+    "effort": "M",
+    "blockers": ["Trusted contact UI & backend schema"],
+    "evidence": ["backend/app/agent/nodes/safety.py:10,53-60"]
+  },
+  {
+    "group": "J",
+    "feature": "Repeat / slower explanations",
+    "code_pct": 75,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Wire voice ControlGrammar to TtsSpeaker"],
+    "evidence": ["mobile/android/app/src/main/kotlin/ai/saarthi/voice/TtsSpeaker.kt:92-99", "mobile/android/app/src/main/kotlin/ai/saarthi/voice/ControlGrammar.kt:21-22"]
+  },
+  {
+    "group": "J",
+    "feature": "Adaptive simplicity",
+    "code_pct": 0,
+    "verified_pct": 0,
+    "risk": "L",
+    "effort": "L",
+    "blockers": ["Not designed/implemented"],
+    "evidence": []
+  },
+  {
+    "group": "K",
+    "feature": "Unit / contract / e2e tests",
+    "code_pct": 60,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Install Flutter/Android SDK & python-jose"],
+    "evidence": ["backend/tests/contract/test_schemas.py", "mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt", "mobile/test/onboarding_test.dart"]
+  },
+  {
+    "group": "K",
+    "feature": "Offline eval harness",
+    "code_pct": 40,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Replace duplicated loop fixtures with 50+ distinct snapshots"],
+    "evidence": ["eval/report.py:31-242", "eval/REPORT.md:1-23"]
+  },
+  {
+    "group": "K",
+    "feature": "Live-model & speech eval",
+    "code_pct": 25,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "M",
+    "blockers": ["Wispr API key", "Gemini API key", "Recorded Tamil/Tanglish audio"],
+    "evidence": ["eval/speech/run_wispr_eval.py:1-62", "spikes/RESULTS.md:1-33"]
+  },
+  {
+    "group": "K",
+    "feature": "Latency metrics",
+    "code_pct": 25,
+    "verified_pct": 0,
+    "risk": "M",
+    "effort": "M",
+    "blockers": ["Instrument segment timestamps in StepEvent"],
+    "evidence": ["backend/app/api/v1/sessions.py:326"]
+  },
+  {
+    "group": "K",
+    "feature": "CI pipeline",
+    "code_pct": 65,
+    "verified_pct": 40,
+    "risk": "M",
+    "effort": "S",
+    "blockers": ["Remove || true on mypy", "Add Android Gradle job"],
+    "evidence": [".github/workflows/ci.yml:1-93"]
+  },
+  {
+    "group": "K",
+    "feature": "Release signing & R8",
+    "code_pct": 25,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Keystore config", "ProGuard/R8 rules", "network_security_config.xml"],
+    "evidence": ["mobile/android/app/build.gradle.kts:25-29"]
+  },
+  {
+    "group": "K",
+    "feature": "Secret scanning",
+    "code_pct": 85,
+    "verified_pct": 70,
+    "risk": "L",
+    "effort": "S",
+    "blockers": [],
+    "evidence": ["scripts/check_secrets.py", "scripts/check_secrets.sh"]
+  },
+  {
+    "group": "K",
+    "feature": "Privacy / consent / deletion flows",
+    "code_pct": 50,
+    "verified_pct": 40,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Persist onboarding consent to backend"],
+    "evidence": ["backend/app/api/v1/devices.py:69-78", "mobile/lib/features/onboarding/onboarding_screen.dart:20-46"]
+  },
+  {
+    "group": "K",
+    "feature": "Play Store accessibility declaration readiness",
+    "code_pct": 25,
+    "verified_pct": 0,
+    "risk": "H",
+    "effort": "S",
+    "blockers": ["Remove unused canTakeScreenshot & flagRequestEnhancedWebAccessibility"],
+    "evidence": ["mobile/android/app/src/main/res/xml/saarthi_accessibility.xml:5,7"]
+  }
+]

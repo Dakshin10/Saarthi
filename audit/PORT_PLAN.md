@@ -1,7 +1,7 @@
 # ScreenSaathi → Saarthi Port Plan
 
 **Date:** 2026-11-29  
-**Branch:** `integrate/screensaathi` (branched from `hardening/R2-r1-regressions`)  
+**Branch:** `feature/saarthi-improvements` (branched from `hardening/R2-r1-regressions`)  
 **Rule:** Port proven behaviour and architecture into Saarthi's stack (Flutter + Kotlin + FastAPI/LangGraph + Wispr + Gemini). Do not copy Sarvam code or client-side API keys.
 
 ---

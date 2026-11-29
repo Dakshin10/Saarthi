@@ -147,19 +147,39 @@ class BackendClient(
         client.newCall(req).execute().close()
     }
 
-    suspend fun mintVoiceToken(): Pair<String, Long>? = withContext(Dispatchers.IO) {
+    data class VoiceTokenResult(
+        val token: String,
+        val wsUrl: String,
+        val expiresAtMs: Long,
+    )
+
+    suspend fun mintVoiceToken(): VoiceTokenResult? = withContext(Dispatchers.IO) {
         val req = authBuilder("$baseUrl/v1/voice/token")
             .post("{}".toRequestBody(jsonMedia))
             .build()
         runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val body = JSONObject(resp.body?.string() ?: "{}")
-                val token = body.optString("token", "").takeIf { it.isNotBlank() } ?: return@use null
-                val expiresInSec = body.optLong("expires_in_sec", 300L)
-                token to (System.currentTimeMillis() + expiresInSec * 1000L)
+                parseVoiceTokenResponse(resp.body?.string() ?: "{}")
             }
         }.getOrNull()
+    }
+
+    internal fun parseVoiceTokenResponse(
+        rawJson: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): VoiceTokenResult? {
+        val body = JSONObject(rawJson)
+        val token = body.optString("token", "").takeIf { it.isNotBlank() } ?: return null
+        val wsUrl = body.optString("ws_url", "").takeIf { it.isNotBlank() }
+            ?: "wss://platform-api.wisprflow.ai/api/v1/dash/client_ws"
+        val expiresAtStr = body.optString("expires_at", "").takeIf { it.isNotBlank() }
+        val expiresAtMs = if (expiresAtStr != null) {
+            runCatching { java.time.Instant.parse(expiresAtStr).toEpochMilli() }.getOrNull()
+        } else {
+            null
+        } ?: (nowMs + body.optLong("expires_in_sec", 300L) * 1000L)
+        return VoiceTokenResult(token = token, wsUrl = wsUrl, expiresAtMs = expiresAtMs)
     }
 
     private fun authBuilder(url: String): Request.Builder {

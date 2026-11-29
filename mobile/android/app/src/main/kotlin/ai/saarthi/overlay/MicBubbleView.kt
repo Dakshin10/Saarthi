@@ -22,6 +22,7 @@ class MicBubbleView(
     context: Context,
     private val onTap: () -> Unit,
     private val onDragBy: (dx: Int, dy: Int) -> Unit = { _, _ -> },
+    private val onLongPress: (() -> Unit)? = null,
 ) : FrameLayout(context) {
 
     enum class BubbleState { IDLE, LISTENING, THINKING, SPEAKING }
@@ -48,6 +49,13 @@ class MicBubbleView(
     private var lastRawX = 0f
     private var lastRawY = 0f
     private var moved = false
+    private var longPressed = false
+    private val longPressRunnable = Runnable {
+        if (!moved && onLongPress != null) {
+            longPressed = true
+            onLongPress.invoke()
+        }
+    }
 
     init {
         layoutParams = LayoutParams(sizePx, sizePx)
@@ -63,6 +71,10 @@ class MicBubbleView(
                     lastRawX = event.rawX
                     lastRawY = event.rawY
                     moved = false
+                    longPressed = false
+                    if (onLongPress != null) {
+                        postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -71,6 +83,7 @@ class MicBubbleView(
                         val totalDy = abs(event.rawY - downRawY)
                         if (totalDx > touchSlop || totalDy > touchSlop) {
                             moved = true
+                            removeCallbacks(longPressRunnable)
                         }
                     }
                     if (moved) {
@@ -83,10 +96,15 @@ class MicBubbleView(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                    removeCallbacks(longPressRunnable)
+                    if (!moved && !longPressed) {
                         onTap()
                     }
                     true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(longPressRunnable)
+                    false
                 }
                 else -> false
             }

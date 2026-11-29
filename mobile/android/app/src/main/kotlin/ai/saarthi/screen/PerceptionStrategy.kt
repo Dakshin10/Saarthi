@@ -30,8 +30,16 @@ object PerceptionStrategy {
         confidence: Int,
         ambiguous: Boolean,
         selectedText: String = "",
+        allowMessagingOtpContext: Boolean = false,
+        hasPasswordField: Boolean = false,
     ): Decision {
-        if (snapshot.isSensitive) {
+        if (ScreenNormalizer.isDenyListedPackage(snapshot.packageName) || hasPasswordField) {
+            return Decision(
+                Mode.SENSITIVE_BLOCKED,
+                "banking/UPI package or password field — blocked",
+            )
+        }
+        if (snapshot.isSensitive && !allowMessagingOtpContext) {
             return Decision(
                 Mode.SENSITIVE_BLOCKED,
                 "sensitive screen — pixels and element details blocked",

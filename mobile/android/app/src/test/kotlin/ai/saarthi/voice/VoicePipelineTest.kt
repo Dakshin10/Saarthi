@@ -136,4 +136,21 @@ class VoicePipelineTest {
         assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
         assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
     }
+
+    @Test
+    fun backendClient_parses_voice_token_iso_expires_at_and_ws_url() {
+        val client = ai.saarthi.net.BackendClient("https://api.example.com", ai.saarthi.net.TokenStore())
+        val raw = """
+            {
+              "token": "wt_123",
+              "ws_url": "wss://platform-api.wisprflow.ai/api/v1/dash/client_ws",
+              "expires_at": "2026-11-29T12:00:00Z"
+            }
+        """.trimIndent()
+        val parsed = client.parseVoiceTokenResponse(raw, nowMs = 0L)
+        assertNotNull(parsed)
+        assertEquals("wt_123", parsed!!.token)
+        assertEquals("wss://platform-api.wisprflow.ai/api/v1/dash/client_ws", parsed.wsUrl)
+        assertEquals(java.time.Instant.parse("2026-11-29T12:00:00Z").toEpochMilli(), parsed.expiresAtMs)
+    }
 }

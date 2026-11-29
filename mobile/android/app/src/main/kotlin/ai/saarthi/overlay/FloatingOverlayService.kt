@@ -169,7 +169,7 @@ class FloatingOverlayService : Service() {
     private var voiceController: VoiceController? = null
     private var wisprStreamer: WisprStreamer? = null
     private var backendClient: BackendClient? = null
-    private var configuredWsUrl: String = "wss://api.wisprflow.ai/v1/stream"
+    private var configuredWsUrl: String = "wss://platform-api.wisprflow.ai/api/v1/dash/client_ws"
     private var steps: List<FallbackStep> = emptyList()
     private var activeLanguage: String = "en"
     private var completionText: String = ""
@@ -292,8 +292,9 @@ class FloatingOverlayService : Service() {
         val streamer = WisprStreamer(tokenStore) {
             val minted = backendClient?.mintVoiceToken()
             if (minted != null) {
-                tokenStore.store(minted.first, minted.second)
-                minted.first
+                configuredWsUrl = minted.wsUrl
+                tokenStore.store(minted.token, minted.expiresAtMs)
+                minted.token
             } else {
                 null
             }

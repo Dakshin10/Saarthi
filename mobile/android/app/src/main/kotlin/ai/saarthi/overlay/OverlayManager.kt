@@ -45,6 +45,7 @@ class OverlayManager(private val context: Context) {
     private var stepCardParams: WindowManager.LayoutParams? = null
     private var micBubbleView: MicBubbleView? = null
     private var micBubbleParams: WindowManager.LayoutParams? = null
+    private var circleSelectionView: ai.saarthi.circle.CircleSelectionView? = null
     private var bannerAnimator: ValueAnimator? = null
     private var lastBannerPosition: CardPlacement.Position? = null
 
@@ -63,6 +64,7 @@ class OverlayManager(private val context: Context) {
     fun showFloatingBubble(
         onTap: () -> Unit,
         state: MicBubbleView.BubbleState = MicBubbleView.BubbleState.IDLE,
+        onLongPress: (() -> Unit)? = null,
     ) {
         if (!canDrawOverlays()) return
         mainHandler.post {
@@ -70,6 +72,7 @@ class OverlayManager(private val context: Context) {
                 context = context,
                 onTap = onTap,
                 onDragBy = { dx, dy -> moveBubble(dx, dy) },
+                onLongPress = onLongPress,
             ).also { view ->
                 val metrics = readDisplayBoundsAndInsets()
                 val density = context.resources.displayMetrics.density
@@ -359,10 +362,57 @@ class OverlayManager(private val context: Context) {
 
     fun hideAll() {
         mainHandler.post {
+            removeCircleSelectionNow()
             removeHighlightNow()
             removeStepCardNow()
             removeFloatingBubbleNow()
         }
+    }
+
+    fun showCircleSelection(
+        hintText: String,
+        onSelectionComplete: (List<ai.saarthi.circle.SelectionPoint>, ai.saarthi.circle.SelectionShape) -> Unit,
+        onCancel: () -> Unit,
+    ) {
+        if (!canDrawOverlays()) return
+        mainHandler.post {
+            removeCircleSelectionNow()
+            val view = ai.saarthi.circle.CircleSelectionView(
+                context = context,
+                hintText = hintText,
+                onSelectionComplete = { pts, shape ->
+                    removeCircleSelectionNow()
+                    onSelectionComplete(pts, shape)
+                },
+                onCancel = {
+                    removeCircleSelectionNow()
+                    onCancel()
+                },
+            )
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+            }
+            runCatching {
+                windowManager.addView(view, params)
+                circleSelectionView = view
+            }
+        }
+    }
+
+    fun hideCircleSelection() {
+        mainHandler.post { removeCircleSelectionNow() }
+    }
+
+    private fun removeCircleSelectionNow() {
+        circleSelectionView?.let { runCatching { windowManager.removeView(it) } }
+        circleSelectionView = null
     }
 
     private fun areAnimationsRemoved(): Boolean {

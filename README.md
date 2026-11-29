@@ -1,20 +1,22 @@
 # Saarthi AI — Monorepo
 
-> Voice-first Android companion: listens in Tamil / English / Tanglish, reads the current screen, highlights the exact control, and guides the user one verified step at a time.
+> Voice-first Android companion: listens in English, Tamil, Hindi, and code-mixed speech, reads the live accessibility tree, highlights the exact control, and guides the user one verified step at a time.
 
 ## Repository layout
 
 ```
 saarthi/
 ├── mobile/              Flutter app + Kotlin native core
-│   ├── lib/             Flutter/Dart (UI, onboarding, home, preferences, history)
-│   ├── pigeons/         Pigeon bridge contract (saarthi.dart)
+│   ├── lib/             Flutter/Dart (UI, onboarding, home, chat, preferences, history, generated offline recipes)
+│   ├── pigeons/         Pigeon bridge contract (saarthi.dart; MethodChannel bridge in SaarthiBridge)
 │   └── android/app/src/main/kotlin/ai/saarthi/
 │       ├── accessibility/   SaarthiAccessibilityService, EventDebouncer
-│       ├── screen/          ScreenNormalizer, ScreenSignature, Redactor
+│       ├── screen/          ScreenNormalizer, ScreenSignature, Redactor, PerceptionStrategy
 │       ├── resolve/         StepResolver, PostconditionEvaluator
-│       ├── overlay/         OverlayManager, HighlightView, StepCardView, MicBubbleView, CardPlacement
-│       ├── voice/           VoiceController, Vad, Packetizer, WisprStreamer, FallbackRecognizer, TtsSpeaker, ControlGrammar
+│       ├── overlay/         OverlayManager, StepCardView, MicBubbleView, CardPlacement, FloatingOverlayService
+│       ├── circle/          CircleSession, CircleSelectionView, ScamFeatureExtractor (accessibility-text-only)
+│       ├── task/            AssetTaskRepository (generated from backend/app/recipes/)
+│       ├── voice/           VoiceController, VoiceTurnRouter, Vad, Packetizer, WisprStreamer, FallbackRecognizer, TtsSpeaker, ControlGrammar
 │       ├── session/         SessionCoordinator
 │       ├── net/             BackendClient, TokenStore, model/Models.kt
 │       └── bridge/          SaarthiHostApiImpl
@@ -23,18 +25,25 @@ saarthi/
 │   │   ├── api/v1/      Endpoints: devices, voice, sessions, preferences, health
 │   │   ├── agent/       LangGraph graph, nodes, prompts, state, schemas
 │   │   ├── integrations/ Wispr, Gemini
-│   │   ├── safety/      Policy and risk tier computation
-│   │   ├── recipes/     JSON task recipes (WhatsApp font size, Android display size)
-│   │   ├── db/          SQLAlchemy models + SQL migrations
-│   │   └── core/        Config, auth, errors, logging, rate limits
-│   └── tests/           API, agent, contract, and log-lint tests
+│   │   ├── safety/      Policy and risk tier computation (EN/HI/TA + BLOCKED tier)
+│   │   ├── recipes/     Single source of truth JSON task recipes
+│   │   └── db/          SQLAlchemy models + SQL migrations
+│   └── tests/           API, agent, contract, recipe-drift, and log-lint tests
 ├── eval/                Offline agent eval harness (`report.py`), speech eval, P1 checklist
 ├── docs/                JSON Schemas (`docs/schemas/`) and decision log (`docs/decisions.md`)
 ├── saarthi-docs/        Engineering specification (`01`–`08`)
 ├── spikes/              Day-0 risk spike results (`spikes/RESULTS.md`)
-├── scripts/             `check_secrets.py`, `check_secrets.sh`, `gen_models.py`, `demo_reset.sh`
+├── scripts/             `check_secrets.py`, `gen_models.py`, `generate_offline_recipes.py`, `demo_reset.sh`
 └── docker-compose.yml   Postgres + backend for local dev
 ```
+
+---
+
+## Feature Status (Code vs Verification)
+
+- **Implemented & unit-tested (Flutter/Backend sync):** Flutter UI screens (`OnboardingScreen`, `HomeScreen`, `ChatScreen`, `PreferencesScreen`, `HistoryScreen`), generated offline recipes (`scripts/generate_offline_recipes.py` + `test_recipe_drift.py`), backend Pydantic contracts (`test_schemas.py`), log-linting (`test_log_lint.py`), and production canned-response guard (`sessions.py` + `/v1/health` `canned_fallback_count`).
+- **Implemented, Android Gradle/device unverified (`DONE-UNVERIFIED`):** Turn-numbered `VoiceTurnRouter` + `VoiceController` + `FloatingOverlayService` mic FGS wiring, `TokenStore` 80% refresh + L2 Wispr REST / L3 `SpeechRecognizer` fallbacks, `S3` perception/overlay fixes (`hintText`, `TYPE_SYSTEM` redaction, instant highlight clear + settled re-resolve, `scaledTouchSlop`), default-deny WhatsApp chat-row redaction, `SENSITIVE` empty-element fail-closed events, `PerceptionStrategy`, and `S7` accessibility-text-only Circle-to-Understand + on-device `ScamFeatureExtractor`.
+- **Partial / Planned:** Physical device E2E validation (`spikes/RESULTS.md` spikes `S1`–`S6` are `PENDING`), Alembic migration wiring (`alembic.ini` absent; `init_db()` uses `create_all`), release keystore signing + R8 minify, and `S8` versioned JSONL eval datasets.
 
 ---
 
@@ -47,91 +56,64 @@ cp .env.example .env
 # Fill in WISPR_ORG_KEY, GEMINI_API_KEY, and JWT_SECRET in .env
 ```
 
-### 2. Backend — Local Server (Docker Compose or Direct)
+For Android builds, create `mobile/android/local.properties` (gitignored) with your local SDK paths:
+```properties
+sdk.dir=<path-to-android-sdk>
+flutter.sdk=<path-to-flutter-sdk>
+```
+
+### 2. Backend — Local Server & Checks
 
 ```bash
-# Option A: Docker Compose (Postgres + FastAPI with hot reload)
+# Docker Compose (Postgres + FastAPI)
 docker compose up -d
 curl -f http://localhost:8000/v1/health
 
-# Option B: Run FastAPI directly (from backend/)
+# Direct FastAPI server (from backend/)
 cd backend
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
 
-### 3. Backend — Tests, Lint & Type Check
-
-```bash
-cd backend
-
-# Lint
+# Lint & tests
 python -m ruff check .
-
-# Type check
-python -m mypy app
-
-# Run all unit, API, contract, agent, and log-lint tests
 python -m pytest -v --tb=short
 ```
 
-### 4. Contracts & Codegen (JSON Schema → Pydantic + Kotlin)
+### 3. Recipe Sync & Security Checks
 
 ```bash
-# Regenerate backend/app/agent/schemas.py and mobile/.../Models.kt from docs/schemas/
-python scripts/gen_models.py
-```
+# Regenerate Android asset recipes & Dart offline recipes from backend/app/recipes/
+python scripts/generate_offline_recipes.py
 
-### 5. Evaluation & Security Checks
-
-```bash
-# Run offline agent evaluation harness and regenerate eval/REPORT.md
-python eval/report.py
-
-# Run Wispr speech spike evaluation (after populating eval/speech/utterances.csv)
-python eval/speech/run_wispr_eval.py --summary
-
-# Scan repository (or built APK) for leaked API keys (Invariant G1)
+# Scan repository for leaked API keys (Invariant G1)
 python scripts/check_secrets.py
-# Or on Linux/macOS:
-bash scripts/check_secrets.sh
 ```
 
-### 6. Mobile — Flutter & Android Kotlin
+### 4. Mobile — Flutter & Android Kotlin
 
 ```bash
-# Flutter dependencies, static analysis, and widget tests
 cd mobile
 flutter pub get
-dart run pigeon --input pigeons/saarthi.dart
 flutter analyze
 flutter test
 
-# Android Kotlin unit tests
-cd mobile/android
+cd android
 ./gradlew testDebugUnitTest
-
-# Build & install debug APK on a connected physical phone
-cd mobile
-flutter build apk --debug
-adb install -r build/app/outputs/flutter-apk/app-debug.apk
-
-# Reset WhatsApp demo state on connected device
-bash scripts/demo_reset.sh
 ```
+
+### Known Environment Limitations
+- **Android Gradle in this environment:** Requires `mobile/android/local.properties` (`sdk.dir` + `flutter.sdk`), a working JDK (`JAVA_HOME` pointing to Android Studio JBR; avoid the Oracle `javapath` shim in sandboxed shells), and network access to `dl.google.com` without TLS `AEADBadTagException` interception to fetch AAR metadata.
+- **Backend tests in this Windows environment:** Tests importing `app.core.auth` require `python-jose` installed, and `@pytest.mark.asyncio` tests hang in the Windows sandbox.
 
 ---
 
-## Implementation Phases
-
-See [`implementation.md`](implementation.md) for the full 14-phase plan and exit gates.
-
-## Privacy Invariants
+## Privacy & Safety Invariants
 
 | # | Invariant |
 |---|---|
 | G1 | No Wispr or Gemini key in APK or repo (`scripts/check_secrets.py`) |
 | G2 | Audio never touches our backend |
-| G3 | `BackendClient` only accepts `RedactedSnapshot` (compile-time) |
-| G4 | No transcripts, screen text or contact names in logs (`tests/test_log_lint.py`) |
+| G3 | `BackendClient` only accepts `RedactedSnapshot` (compile-time) and sends `SENSITIVE` with zero elements when `isSensitive == true` |
+| G4 | No transcripts, screen text, or contact names in logs (`tests/test_log_lint.py`) |
 | G5 | Every directive references only element IDs in its snapshot |
-| G6 | Guided mode only; `OPEN_APP` requires local YES |
+| G6 | Guided mode only; `OPEN_APP` requires local YES and user-named/authorized package |
+| S7 | Circle-to-Understand scam analysis is explicitly user-initiated, accessibility-text-only (zero screenshots), blocked on banking/UPI packages and password fields, and sends only weighted `ScamSignals` + redacted text |

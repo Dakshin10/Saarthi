@@ -1,6 +1,10 @@
 package ai.saarthi.accessibility
 
 import ai.saarthi.MainActivity
+import ai.saarthi.circle.CircleSession
+import ai.saarthi.circle.SelectionBox
+import ai.saarthi.circle.SelectionPoint
+import ai.saarthi.circle.SelectionShape
 import ai.saarthi.net.BackendClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.TargetSpecDto
@@ -75,6 +79,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private lateinit var overlayManager: OverlayManager
     private lateinit var ttsSpeaker: TtsSpeaker
     private val coordinator = SessionCoordinator()
+    private val circleSession = CircleSession()
     private val debouncer by lazy {
         EventDebouncer(
             windowDebounceMs = DEBOUNCE_REANCHOR_MS,
@@ -231,6 +236,75 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 }
             },
             state = MicBubbleView.BubbleState.IDLE,
+            onLongPress = { enterCircleSelectionMode() },
+        )
+    }
+
+    /** Explicitly user-initiated Circle-to-Understand (accessibility-text-only, zero screenshots). */
+    fun enterCircleSelectionMode() {
+        if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
+        overlayManager.showCircleSelection(
+            hintText = GuidedStrings.circleHint(language),
+            onSelectionComplete = { pts, shape -> handleCircleSelection(pts, shape) },
+            onCancel = { showBubbleOnly() },
+        )
+    }
+
+    private fun handleCircleSelection(points: List<SelectionPoint>, shape: SelectionShape) {
+        val roots = activeAppRoots()
+        val primaryRoot = roots.firstOrNull() ?: return
+        val pkg = primaryRoot.packageName?.toString().orEmpty()
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+        val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+        val rawNodes = mutableListOf<ai.saarthi.screen.ScreenNormalizer.RawNode>()
+        val pxBounds = mutableListOf<RectF>()
+        val offNodes = mutableListOf<ai.saarthi.screen.ScreenNormalizer.RawNode>()
+        val offRects = mutableListOf<RectF>()
+        collectNodes(primaryRoot, screenW, screenH, 0f, screenH, null, rawNodes, pxBounds, offNodes, offRects)
+        val snap = ScreenNormalizer.normalizeAndRedact(
+            snapshotId = "circle_${System.currentTimeMillis()}",
+            packageName = pkg,
+            windowClass = primaryRoot.className?.toString(),
+            rawNodes = rawNodes,
+        ) ?: return
+        val placed = snap.elements.map { el ->
+            val left = ((el.boundsNorm.getOrNull(0) ?: 0f) * screenW).toInt()
+            val top = ((el.boundsNorm.getOrNull(1) ?: 0f) * screenH).toInt()
+            val right = ((el.boundsNorm.getOrNull(2) ?: 0f) * screenW).toInt()
+            val bottom = ((el.boundsNorm.getOrNull(3) ?: 0f) * screenH).toInt()
+            val matchingRaw = rawNodes.firstOrNull { raw ->
+                raw.boundsNorm.size >= 4 &&
+                    kotlin.math.abs(raw.boundsNorm[0].toFloat() - (el.boundsNorm.getOrNull(0) ?: 0f)) < 0.002f &&
+                    kotlin.math.abs(raw.boundsNorm[1].toFloat() - (el.boundsNorm.getOrNull(1) ?: 0f)) < 0.002f
+            }
+            CircleSession.PlacedNode(
+                element = el,
+                box = SelectionBox(left, top, right, bottom),
+                rawTextForScamSignalsOnly = listOfNotNull(matchingRaw?.text, matchingRaw?.desc)
+                    .joinToString(" ")
+                    .ifBlank { null },
+                isPassword = matchingRaw?.isPassword == true,
+            )
+        }
+        val result = circleSession.analyzeSelection(points, shape, snap, placed, language)
+        val message = result.blockedMessage
+            ?: result.assessment?.guidanceText
+            ?: GuidedStrings.circleNothingFound(language)
+        speakInLanguage(message)
+        overlayManager.showStep(
+            stepIndex = 1,
+            stepTotal = 1,
+            captionText = message,
+            targetBoundsPx = null,
+            language = language,
+            isCompletion = true,
+            onRepeat = { speakInLanguage(message) },
+            onBack = {},
+            onStop = {
+                circleSession.clear()
+                overlayManager.stopGuidanceAndRestoreBubble { showBubbleOnly() }
+            },
         )
     }
 
