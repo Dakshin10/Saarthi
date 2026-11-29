@@ -155,8 +155,29 @@ class StepCardView(
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    private var onFlipPosition: (() -> Unit)? = null
+
+    private val moveCardButton = TextView(context).apply {
+        text = "⇅"
+        contentDescription = "Move card"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        setTextColor(Color.parseColor("#6B3813"))
+        gravity = Gravity.CENTER
+        val w = (34 * density).toInt()
+        val h = (28 * density).toInt()
+        layoutParams = LayoutParams(w, h).apply {
+            marginStart = (6 * density).toInt()
+        }
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#F3E4D5"))
+            cornerRadius = 10f * density
+        }
+        setOnClickListener { onFlipPosition?.invoke() }
+    }
+
     private val captionLabel = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         setTextColor(Color.parseColor("#2B1B10"))
         maxLines = 2
@@ -195,8 +216,8 @@ class StepCardView(
 
     init {
         orientation = VERTICAL
-        val hPad = (14 * density).toInt()
-        val vPad = (12 * density).toInt()
+        val hPad = (12 * density).toInt()
+        val vPad = (8 * density).toInt()
         setPadding(hPad, vPad, hPad, vPad)
         elevation = 10f * density
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -214,13 +235,14 @@ class StepCardView(
         headerRow.addView(badgeView)
         headerRow.addView(stepLabel)
         headerRow.addView(dotsRow)
+        headerRow.addView(moveCardButton)
         addView(headerRow)
 
-        captionLabel.setPadding(0, (6 * density).toInt(), 0, (8 * density).toInt())
+        captionLabel.setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
         addView(captionLabel)
 
         val noticeParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = (8 * density).toInt()
+            bottomMargin = (6 * density).toInt()
         }
         addView(noticeLabel, noticeParams)
         addView(optionsRow)
@@ -278,11 +300,14 @@ class StepCardView(
         onBack: () -> Unit,
         onStop: () -> Unit,
         onCardTap: (() -> Unit)? = null,
+        onFlipCard: (() -> Unit)? = null,
     ) {
         this.onRepeat = onRepeat
         this.onBack = onBack
         this.onStop = onStop
         this.cardTapListener = onCardTap
+        this.onFlipPosition = onFlipCard
+        moveCardButton.visibility = if (onFlipCard != null) View.VISIBLE else View.GONE
         isClickable = onCardTap != null
     }
 

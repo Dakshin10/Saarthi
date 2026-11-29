@@ -65,6 +65,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         private const val MISSING_TARGET_RECOVERY_MS = 3000L
         private const val IDLE_ESCALATION_MS = 15_000L
         private const val COMPLETION_DISMISS_MS = 4000L
+        private const val MAX_SCAN_NODES = 120
     }
 
     data class GuidedStepSpec(
@@ -685,6 +686,23 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     offscreenRects = offscreenRects,
                 )
 
+                // Keep top-bar & interactive controls within ScreenNormalizer's 60-element cap
+                // while preserving exact index alignment between rawNodes and pxBoundsList.
+                if (rawNodes.size > ScreenNormalizer.MAX_ELEMENTS) {
+                    val indexed = rawNodes.indices.sortedByDescending { i ->
+                        val n = rawNodes[i]
+                        val topBar = (n.boundsNorm.getOrNull(1) ?: 1.0) < 0.22
+                        val interactive = n.clickable || n.clickableAncestorId != null
+                        (if (topBar && interactive) 3 else if (interactive) 2 else if (topBar) 1 else 0)
+                    }.take(ScreenNormalizer.MAX_ELEMENTS).sorted()
+                    val keptNodes = indexed.map { rawNodes[it] }
+                    val keptRects = indexed.map { pxBoundsList[it] }
+                    rawNodes.clear()
+                    rawNodes.addAll(keptNodes)
+                    pxBoundsList.clear()
+                    pxBoundsList.addAll(keptRects)
+                }
+
                 val localEval = SensitiveScreenDetector.evaluate(pkg, rawNodes + offscreenRawNodes)
                 if (localEval.isSensitive) {
                     sensitiveHold = true
@@ -865,6 +883,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 onRepeat = { speakInLanguage(currentStepSpec.speechText) },
                 onBack = { goBackOneStep() },
                 onStop = { stopGuidance() },
+                targetRegionHint = currentStepSpec.regionHint,
             )
         } else {
             if (matchedBounds == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE) {
@@ -961,12 +980,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
     ): Pair<RectF, String?>? {
         if (step.regionHint != "top_right") return null
         val candidate = snap.elements.withIndex().firstOrNull { (_, el) ->
+            val tappable = el.clickable || el.clickableAncestorId != null
+            val cx = if (el.boundsNorm.size >= 4) (el.boundsNorm[0] + el.boundsNorm[2]) / 2f else 0f
+            val cy = if (el.boundsNorm.size >= 4) (el.boundsNorm[1] + el.boundsNorm[3]) / 2f else 1f
+            val inTopRight = el.region == "top_right" || (cx >= 0.65f && cy <= 0.22f)
             el.visible &&
-                el.clickable &&
-                el.region == "top_right" &&
+                tappable &&
+                inTopRight &&
                 (
                     el.viewId?.contains("overflow", ignoreCase = true) == true ||
                         el.viewId?.contains("menu", ignoreCase = true) == true ||
+                        el.contentDesc?.contains("more", ignoreCase = true) == true ||
                         el.role in setOf("image_button", "button", "image")
                     )
         } ?: return null
@@ -987,7 +1011,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         offscreenNodes: MutableList<ScreenNormalizer.RawNode>,
         offscreenRects: MutableList<RectF>,
     ) {
-        if (outNodes.size >= ScreenNormalizer.MAX_ELEMENTS) return
+        if (outNodes.size >= MAX_SCAN_NODES) return
         val visible = node.isVisibleToUser
         val rect = Rect()
         node.getBoundsInScreen(rect)
@@ -1037,7 +1061,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
         for (i in 0 until node.childCount) {
-            if (outNodes.size >= ScreenNormalizer.MAX_ELEMENTS) break
+            if (outNodes.size >= MAX_SCAN_NODES) break
             val child = node.getChild(i) ?: continue
             collectNodes(
                 node = child,

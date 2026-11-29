@@ -80,7 +80,7 @@ object StepResolver {
         if (spec.regionHint != null && el.region == spec.regionHint) {
             score += 0.10f
         }
-        if (el.clickable) {
+        if (el.clickable || el.clickableAncestorId != null) {
             score += 0.10f
         }
         return score

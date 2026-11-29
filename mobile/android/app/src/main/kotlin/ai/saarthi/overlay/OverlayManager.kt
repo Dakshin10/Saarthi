@@ -58,6 +58,8 @@ class OverlayManager(private val context: Context) {
     private var micBubbleParams: WindowManager.LayoutParams? = null
     private var bannerAnimator: ValueAnimator? = null
     private var lastBannerPosition: CardPlacement.Position? = null
+    private var userManualFlip: CardPlacement.Position? = null
+    private var lastFlipStepIndex: Int = -1
 
     private fun overlayWindowType(): Int {
         return if (context is AccessibilityService) {
@@ -147,6 +149,7 @@ class OverlayManager(private val context: Context) {
         onCardTap: (() -> Unit)? = null,
         options: List<String> = emptyList(),
         onOptionSelected: ((String) -> Unit)? = null,
+        targetRegionHint: String? = null,
     ) {
         if (!canDrawOverlays()) return
         mainHandler.post {
@@ -186,7 +189,47 @@ class OverlayManager(private val context: Context) {
                     stepCardParams = params
                 }
             }
-            card.updateCallbacks(onRepeat, onBack, onStop, onCardTap)
+            if (lastFlipStepIndex != stepIndex) {
+                lastFlipStepIndex = stepIndex
+                userManualFlip = null
+            }
+            card.updateCallbacks(
+                onRepeat = onRepeat,
+                onBack = onBack,
+                onStop = onStop,
+                onCardTap = onCardTap,
+                onFlipCard = {
+                    val curPos = lastBannerPosition ?: CardPlacement.Position.TOP
+                    userManualFlip = if (curPos == CardPlacement.Position.TOP) {
+                        CardPlacement.Position.BOTTOM
+                    } else {
+                        CardPlacement.Position.TOP
+                    }
+                    showStep(
+                        stepIndex = stepIndex,
+                        stepTotal = stepTotal,
+                        captionText = captionText,
+                        targetBoundsPx = targetBoundsPx,
+                        targetCalloutText = targetCalloutText,
+                        language = language,
+                        noticeText = noticeText,
+                        isHold = isHold,
+                        isCompletion = isCompletion,
+                        offScreenDirection = offScreenDirection,
+                        strongPulse = strongPulse,
+                        showTick = showTick,
+                        keyboardVisible = keyboardVisible,
+                        keyboardTopPx = keyboardTopPx,
+                        onRepeat = onRepeat,
+                        onBack = onBack,
+                        onStop = onStop,
+                        onCardTap = onCardTap,
+                        options = options,
+                        onOptionSelected = onOptionSelected,
+                        targetRegionHint = targetRegionHint,
+                    )
+                },
+            )
             card.bind(
                 stepIndex = stepIndex,
                 stepTotal = stepTotal,
@@ -202,7 +245,13 @@ class OverlayManager(private val context: Context) {
                 View.MeasureSpec.makeMeasureSpec(bannerWidthPx, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
-            val measuredBannerH = card.measuredHeight.toFloat().coerceAtLeast(120f * density)
+            val measuredBannerH = card.measuredHeight.toFloat().coerceAtLeast(108f * density)
+            val isTopHint = CardPlacement.inferTopRegionTarget(targetRegionHint, captionText)
+            val preferBottom = if (userManualFlip != null) {
+                userManualFlip == CardPlacement.Position.BOTTOM
+            } else {
+                isTopHint
+            }
             val effectiveTarget = if (targetBoundsPx != null && !isHold && !isCompletion) {
                 CardPlacement.RectF(
                     targetBoundsPx.left,
@@ -210,8 +259,10 @@ class OverlayManager(private val context: Context) {
                     targetBoundsPx.right,
                     targetBoundsPx.bottom,
                 )
+            } else if (isTopHint && !isHold && !isCompletion) {
+                // Keep top app-bar targets uncovered even before target bounds resolve or during recovery.
+                CardPlacement.RectF(0f, insets.statusBarTop, screenW.toFloat(), insets.statusBarTop + 120f * density)
             } else {
-                // Non-colliding sentinel below banner so completion / missing-target keeps banner at top.
                 CardPlacement.RectF(screenW / 2f, screenH * 0.7f, screenW / 2f + 1f, screenH * 0.7f + 1f)
             }
 
@@ -224,9 +275,10 @@ class OverlayManager(private val context: Context) {
                 horizontalMarginPx = margin12,
                 topGapPx = 8f * density,
                 bottomGapPx = 12f * density,
-                collisionPaddingPx = 16f * density,
+                collisionPaddingPx = 52f * density,
                 keyboardVisible = keyboardVisible,
                 keyboardTopScreenY = keyboardTopPx ?: screenH,
+                preferBottom = preferBottom,
             )
 
             val animEnabled = !areAnimationsRemoved()
@@ -352,6 +404,8 @@ class OverlayManager(private val context: Context) {
         bannerAnimator?.cancel()
         bannerAnimator = null
         lastBannerPosition = null
+        userManualFlip = null
+        lastFlipStepIndex = -1
         stepCardView?.let { v ->
             runCatching { windowManager.removeView(v) }
             stepCardView = null

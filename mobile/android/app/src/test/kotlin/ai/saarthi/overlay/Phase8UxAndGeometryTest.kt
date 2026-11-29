@@ -1,6 +1,10 @@
 package ai.saarthi.overlay
 
+import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.resolve.AppLaunchHelper
+import ai.saarthi.resolve.StepResolver
+import ai.saarthi.screen.RedactedElement
+import ai.saarthi.screen.RedactedSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -74,5 +78,68 @@ class Phase8UxAndGeometryTest {
             bounceHeadroomPx = 21f,
         )
         assertTrue(arrow.bounds.top >= topTarget.bottom || arrow.bounds.left >= topTarget.right)
+    }
+
+    @Test
+    fun topHintMovesCardToBottomBeforeTargetResolves_and_wrappedOverflowResolves() {
+        assertTrue(CardPlacement.inferTopRegionTarget("top_right", "Tap Settings"))
+        assertTrue(CardPlacement.inferTopRegionTarget(null, "Tap the three dots at the top right"))
+        assertFalse(CardPlacement.inferTopRegionTarget("bottom_right", "Tap Next"))
+
+        val placement = CardPlacement.computeBannerPlacement(
+            screenWidth = 1080f,
+            screenHeight = 2400f,
+            targetInScreen = CardPlacement.RectF(0f, 80f, 1080f, 440f),
+            bannerHeight = 300f,
+            insets = CardPlacement.Insets(statusBarTop = 80f, gestureBottom = 120f),
+            collisionPaddingPx = 52f * 3f,
+            preferBottom = true,
+        )
+        assertEquals(CardPlacement.Position.BOTTOM, placement.position)
+
+        // Wrapped Material-3 overflow icon (clickable=false, clickableAncestorId="e0") resolves cleanly
+        val snap = RedactedSnapshot(
+            snapshotId = "s_wa",
+            packageName = "com.whatsapp",
+            windowClass = "HomeActivity",
+            elements = listOf(
+                RedactedElement(
+                    id = "e0",
+                    text = null,
+                    contentDesc = null,
+                    viewId = null,
+                    role = "button",
+                    boundsNorm = listOf(0.88f, 0.05f, 0.98f, 0.11f),
+                    region = "top_right",
+                    clickable = true,
+                    visible = true,
+                ),
+                RedactedElement(
+                    id = "e1",
+                    text = null,
+                    contentDesc = "More options",
+                    viewId = null,
+                    role = "image",
+                    boundsNorm = listOf(0.88f, 0.05f, 0.98f, 0.11f),
+                    region = "top_right",
+                    clickable = false,
+                    visible = true,
+                    clickableAncestorId = "e0",
+                ),
+            ),
+            truncated = false,
+            imeVisible = false,
+            uiLocaleGuess = "en",
+            signature = "sig_wa",
+            isSensitive = false,
+        )
+        val spec = TargetSpecDto(
+            labels = listOf("More options", "Menu"),
+            roles = listOf("image_button", "button", "image"),
+            regionHint = "top_right",
+        )
+        val res = StepResolver.resolve(spec, snap)
+        assertEquals(StepResolver.Status.RESOLVED, res.status)
+        assertEquals("e1", res.elementId)
     }
 }

@@ -66,6 +66,20 @@ object CardPlacement {
         )
     }
 
+    fun inferTopRegionTarget(targetRegionHint: String?, captionText: String): Boolean {
+        val hint = targetRegionHint?.trim()?.lowercase().orEmpty()
+        if (hint.startsWith("top")) return true
+        if (hint.isNotEmpty()) return false
+        val low = captionText.lowercase()
+        return low.contains("top right") ||
+            low.contains("top left") ||
+            low.contains("top-right") ||
+            low.contains("three dots") ||
+            low.contains("more options") ||
+            low.contains("மேல்") ||
+            low.contains("ऊपर")
+    }
+
     fun computeBannerPlacement(
         screenWidth: Float,
         screenHeight: Float,
@@ -78,6 +92,7 @@ object CardPlacement {
         collisionPaddingPx: Float = 16f,
         keyboardVisible: Boolean = false,
         keyboardTopScreenY: Float = screenHeight,
+        preferBottom: Boolean = false,
     ): Placement {
         val left = maxOf(0f, insets.cutoutLeft) + horizontalMarginPx
         val right = maxOf(left + 120f, screenWidth - maxOf(0f, insets.cutoutRight) - horizontalMarginPx)
@@ -98,11 +113,20 @@ object CardPlacement {
             targetInScreen.bottom + collisionPaddingPx,
         )
 
-        if (!intersects(topCandidate, paddedTarget)) {
-            return Placement(Position.TOP, topCandidate)
-        }
-        if (!intersects(bottomCandidate, paddedTarget)) {
-            return Placement(Position.BOTTOM, bottomCandidate)
+        if (preferBottom) {
+            if (!intersects(bottomCandidate, paddedTarget)) {
+                return Placement(Position.BOTTOM, bottomCandidate)
+            }
+            if (!intersects(topCandidate, paddedTarget)) {
+                return Placement(Position.TOP, topCandidate)
+            }
+        } else {
+            if (!intersects(topCandidate, paddedTarget)) {
+                return Placement(Position.TOP, topCandidate)
+            }
+            if (!intersects(bottomCandidate, paddedTarget)) {
+                return Placement(Position.BOTTOM, bottomCandidate)
+            }
         }
         val targetCenterY = (targetInScreen.top + targetInScreen.bottom) / 2f
         return if (targetCenterY < usableBottom / 2f) {
