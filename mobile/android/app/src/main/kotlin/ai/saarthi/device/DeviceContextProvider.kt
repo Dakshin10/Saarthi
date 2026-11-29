@@ -43,7 +43,7 @@ object DeviceContextProvider {
         listOf("security", "fingerprint", "face lock", "screen lock", "pin lock") to Settings.ACTION_SECURITY_SETTINGS,
         listOf("date", "time zone", "timezone") to Settings.ACTION_DATE_SETTINGS,
         listOf("language", "keyboard", "input method") to Settings.ACTION_LOCALE_SETTINGS,
-        listOf("default apps", "manage apps", "uninstall") to Settings.ACTION_APPLICATION_SETTINGS,
+        listOf("default apps", "manage apps", "uninstall", "app info", "clear cache", "app permissions", "force stop") to Settings.ACTION_APPLICATION_SETTINGS,
         listOf("notification") to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS
         } else {

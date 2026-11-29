@@ -13,16 +13,25 @@ from app.agent.nodes.grounded_plan import (
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import (
     AskDirective,
+    AssistSpec,
     ConfirmIntentDirective,
     GuideStepDirective,
     Plan,
+    PostconditionPackage,
     ProposeActionDirective,
     SpeakDirective,
+    StepSpec,
+    TargetSpec,
 )
 from app.agent.state import SessionState
 from app.core.config import get_settings
 from app.db.database import get_session_factory
 from app.integrations.groq_client import call_groq_structured
+from app.nav.memory import (
+    plan_from_subtask_graph,
+    search_task_memory,
+    task_memory_to_plan,
+)
 from app.nav.planner import plan_from_nav_kb
 from app.recipes.loader import find_recipe
 
@@ -140,9 +149,62 @@ def _app_to_package(app: str | None) -> str | None:
     return None
 
 
+_DEVICE_SHORTCUT_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("app info", "clear cache", "app permissions", "force stop"), "Apps & App info"),
+    (("bluetooth",), "Bluetooth settings"),
+    (("wi-fi", "wifi"), "Wi-Fi settings"),
+    (("hotspot", "tether"), "Hotspot & tethering"),
+    (("airplane", "flight mode"), "Airplane mode settings"),
+    (("battery saver", "battery usage"), "Battery settings"),
+    (("storage",), "Storage settings"),
+    (("location", "gps"), "Location settings"),
+    (("accessibility", "talkback"), "Accessibility settings"),
+    (("date", "time zone"), "Date & time settings"),
+)
+
+
+def _resolve_device_shortcut(
+    queries: list[str],
+    app_pkg: str | None,
+    goal_text: str,
+) -> Plan | None:
+    """Layer 1: Direct OS Settings / App Info shortcut (zero LLM calls)."""
+    if app_pkg not in (None, "com.android.settings"):
+        return None
+    joined = " ".join(queries).lower()
+    if not joined:
+        return None
+    for kws, label in _DEVICE_SHORTCUT_RULES:
+        if any(
+            re.search(rf"(^|[^a-z0-9]){re.escape(kw)}([^a-z0-9]|$)", joined)
+            for kw in kws
+        ):
+            step = StepSpec(
+                step_id="l1_settings",
+                instruction_key="open_settings_shortcut",
+                target_spec=TargetSpec(labels=["Settings"], package="com.android.settings"),
+                speech_text=f"Opening {label}.",
+                caption_text=f"Open {label}",
+                expected_after=PostconditionPackage(package="com.android.settings"),
+                assist=AssistSpec(type="OPEN_APP", package="com.android.settings"),
+            )
+            return Plan(
+                plan_id=f"plan_{uuid.uuid4().hex[:12]}",
+                recipe_id="device_shortcut.settings",
+                plan_version=1,
+                goal=goal_text or label,
+                app_package="com.android.settings",
+                steps=[step],
+                completion_check=PostconditionPackage(package="com.android.settings"),
+            )
+    return None
+
+
 async def plan_node(state: SessionState) -> dict[str, Any]:
     """
-    Generate a validated Plan using Navigation KB fast path, else recipe prior + Groq.
+    Generate a validated Plan via 5-layer cascade:
+    1. Device shortcuts -> 2. Task Memory + Nav KB -> 3. Sub-task Graph ->
+    4. Live Agent / Grounded Plan -> 5. Opt-in Vision Fallback.
     """
     if state.directive is not None:
         return {}
@@ -154,9 +216,25 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     raw_transcript = (state.transcript or "").strip()
     raw_goal = state.goal.replace("_", " ").strip() if state.goal else ""
     query_candidates = [q for q in dict.fromkeys([raw_transcript, raw_goal]) if q]
+    goal_text = (raw_goal or raw_transcript or "Task").strip()
 
+    # Layer 1: Device shortcuts (zero LLM calls)
+    shortcut_plan = _resolve_device_shortcut(query_candidates, app_pkg, goal_text)
+    if shortcut_plan is not None:
+        return {
+            "plan": shortcut_plan.model_dump(),
+            "plan_version": shortcut_plan.plan_version,
+            "plan_ahead": True,
+            "plan_confidence": 1.0,
+            "plan_layer": "device_shortcut",
+            "current_step": 0,
+            "gemini_calls": state.gemini_calls,
+        }
+
+    # Layer 2: Task Memory + Nav KB (calibrated thresholds)
     kb_result = None
     kb_score = 0.0
+    mem_hit = None
     settings = get_settings()
     if query_candidates:
         try:
@@ -164,6 +242,23 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
 
             async with get_session_factory()() as db:
                 for q_text in query_candidates:
+                    mem_hits = await search_task_memory(
+                        db,
+                        query=q_text,
+                        app_package=app_pkg,
+                        language=state.prefs.language,
+                        oem=state.oem,
+                        app_version=state.app_version,
+                        top_k=1,
+                        fallback_on_rate_limit=True,
+                    )
+                    if (
+                        mem_hits
+                        and mem_hits[0].score >= settings.confirm_threshold
+                        and (mem_hit is None or mem_hits[0].score > mem_hit.score)
+                    ):
+                        mem_hit = mem_hits[0]
+
                     kb_result = await plan_from_nav_kb(
                         db,
                         query=q_text,
@@ -189,6 +284,20 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                         break
         except Exception:
             kb_result = None
+            mem_hit = None
+
+    if mem_hit is not None and (kb_result is None or mem_hit.score >= kb_score):
+        mem_plan = task_memory_to_plan(mem_hit, current_package=snap.get("package"))
+        return {
+            "plan": mem_plan.model_dump(),
+            "plan_version": mem_plan.plan_version,
+            "plan_ahead": True,
+            "plan_confidence": mem_hit.score,
+            "plan_layer": "task_memory",
+            "current_step": 0,
+            "nav_destination_id": mem_hit.task.task_id,
+            "gemini_calls": state.gemini_calls,
+        }
 
     if kb_result is not None:
         kb_plan, kb_dest = kb_result
@@ -205,23 +314,52 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "gemini_calls": state.gemini_calls,
         }
 
+    # Layer 3: Sub-task graph planner (FAST LLM over compact <=1.5k token summary)
+    subtask_hints: list[str] = []
+    if app_pkg is not None and goal_text:
+        try:
+            async with get_session_factory()() as db:
+                sg_outcome = await plan_from_subtask_graph(
+                    db,
+                    package=app_pkg,
+                    goal=goal_text,
+                    language=state.prefs.language,
+                    current_package=snap.get("package"),
+                )
+                if sg_outcome.plan is not None:
+                    return {
+                        "plan": sg_outcome.plan.model_dump(),
+                        "plan_version": sg_outcome.plan.plan_version,
+                        "plan_ahead": True,
+                        "plan_confidence": sg_outcome.confidence,
+                        "plan_layer": "subtask_graph",
+                        "current_step": 0,
+                        "nav_destination_id": sg_outcome.plan.recipe_id,
+                        "gemini_calls": state.gemini_calls + 1,
+                    }
+                if sg_outcome.high_level_hints:
+                    subtask_hints = sg_outcome.high_level_hints
+        except Exception:
+            subtask_hints = []
+
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)
     if recipe is None:
+        combined_hints = list(state.high_level_plan) or subtask_hints
         if state.snapshot is not None:
             return {
                 "live_agent_active": True,
                 "plan": None,
-                "high_level_plan": list(state.high_level_plan),
+                "plan_layer": "live_agent",
+                "high_level_plan": combined_hints,
                 "grounding_source_urls": list(state.grounding_source_urls),
                 "gemini_calls": state.gemini_calls,
             }
 
-        grounded_steps = list(state.high_level_plan)
+        grounded_steps = combined_hints
         grounded_urls = list(state.grounding_source_urls)
         gemini_calls = state.gemini_calls
         if not grounded_steps:
-            goal_text = (state.goal or state.transcript or "").strip()
             grounded_steps, grounded_urls = await fetch_grounded_high_level_plan(
                 goal_text,
                 state.app,
@@ -231,7 +369,6 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                 gemini_calls += 1
 
         if grounded_steps:
-            goal_text = (state.goal or state.transcript or "Task").strip()
             speech_txt, cap_txt = build_grounded_confirm_speech(
                 goal_text, len(grounded_steps), state.prefs.language
             )
@@ -239,6 +376,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                 "phase": "confirming",
                 "live_agent_active": True,
                 "plan": None,
+                "plan_layer": "live_agent",
                 "high_level_plan": grounded_steps,
                 "grounding_source_urls": grounded_urls,
                 "gemini_calls": gemini_calls,

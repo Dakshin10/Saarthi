@@ -1,0 +1,33 @@
+# Safe non-financial, non-remote Android packages for automated coverage indexing
+# Banking, UPI, wallet, password-manager, and remote-access apps are strictly excluded.
+com.whatsapp
+com.android.settings
+com.google.android.youtube
+com.android.chrome
+com.google.android.gm
+com.google.android.apps.maps
+com.google.android.apps.photos
+com.google.android.dialer
+com.google.android.apps.messaging
+com.google.android.deskclock
+com.google.android.calendar
+com.google.android.contacts
+com.google.android.apps.docs
+com.google.android.apps.nbu.files
+com.google.android.calculator
+com.google.android.apps.translate
+com.android.vending
+com.instagram.android
+com.facebook.katana
+org.telegram.messenger
+com.spotify.music
+in.startv.hotstar
+com.jio.media.ondemand
+in.gov.digilocker
+in.gov.umang.negd.g2c
+cris.org.in.prs.ima
+com.amazon.mShop.android.shopping
+com.flipkart.android
+com.ubercab
+in.swiggy.android
+com.application.zomato

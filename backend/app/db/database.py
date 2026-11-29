@@ -75,12 +75,31 @@ async def init_db(*, drop_first: bool = False) -> None:
                     await conn.run_sync(Base.metadata.drop_all)
                 await conn.run_sync(Base.metadata.create_all)
                 if engine.dialect.name == "postgresql":
-                    await conn.execute(
-                        text(
-                            "ALTER TABLE preferences ADD COLUMN IF NOT EXISTS "
-                            "consent_trace BOOLEAN NOT NULL DEFAULT FALSE"
-                        )
-                    )
+                    for ddl in (
+                        "ALTER TABLE preferences ADD COLUMN IF NOT EXISTS "
+                        "consent_trace BOOLEAN NOT NULL DEFAULT FALSE",
+                        "ALTER TABLE nav_screens ADD COLUMN IF NOT EXISTS page_key VARCHAR(128)",
+                        "ALTER TABLE nav_screens ADD COLUMN IF NOT EXISTS page_description TEXT",
+                        "ALTER TABLE nav_screens ADD COLUMN IF NOT EXISTS page_summary_json TEXT",
+                        "ALTER TABLE nav_screens ADD COLUMN IF NOT EXISTS app_version VARCHAR(64)",
+                        "ALTER TABLE nav_screens ADD COLUMN IF NOT EXISTS "
+                        "explored_at TIMESTAMPTZ",
+                    ):
+                        await conn.execute(text(ddl))
+                elif engine.dialect.name == "sqlite":
+                    cols_res = await conn.execute(text("PRAGMA table_info(nav_screens)"))
+                    existing_cols = {row[1] for row in cols_res.fetchall()}
+                    for col_name, col_type in (
+                        ("page_key", "VARCHAR(128)"),
+                        ("page_description", "TEXT"),
+                        ("page_summary_json", "TEXT"),
+                        ("app_version", "VARCHAR(64)"),
+                        ("explored_at", "DATETIME"),
+                    ):
+                        if col_name not in existing_cols:
+                            await conn.execute(
+                                text(f"ALTER TABLE nav_screens ADD COLUMN {col_name} {col_type}")
+                            )
             return
         except Exception as exc:
             last_exc = exc

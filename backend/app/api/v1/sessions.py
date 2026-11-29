@@ -58,8 +58,12 @@ from app.db.database import get_db
 from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
 from app.db.models import Session as DbSession
 from app.integrations.groq_client import GroqRateLimitedError, call_groq_structured
+from app.nav.memory import (
+    enqueue_explore_page,
+    record_completed_task,
+    record_task_outcome,
+)
 from app.nav.planner import infer_oem_from_device_model
-from app.nav.promote import record_successful_trace
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = get_logger(__name__)
@@ -218,6 +222,18 @@ async def _run_agent(
     if event.screen:
         state.last_snapshot = state.snapshot
         state.snapshot = event.screen.model_dump()
+        if (
+            not event.screen.sensitive
+            and event.screen.elements
+            and get_settings().app_env != "test"
+        ):
+            with contextlib.suppress(Exception):
+                enqueue_explore_page(
+                    package=event.screen.package,
+                    elements=list(event.screen.elements),
+                    screen_signature=event.screen.screen_signature,
+                    app_version=state.app_version,
+                )
     if event.sensitive:
         state.is_sensitive = event.sensitive.entered
         state.sensitive_reason = event.sensitive.reason
@@ -261,16 +277,30 @@ async def _run_agent(
             for i, s in enumerate(new_state.steps_done)
         ]
         with contextlib.suppress(ValueError):
-            await record_successful_trace(
+            await record_completed_task(
                 db,
                 install_id=install_id,
                 consent_trace=new_state.prefs.consent_trace,
                 package=(new_state.snapshot or {}).get("package", new_state.app or "unknown"),
-                version_range=new_state.app_version,
+                app_version=new_state.app_version,
+                version_range=new_state.app_version or "*",
                 oem=new_state.oem or "generic",
                 goal=new_state.goal or new_state.transcript or "task",
                 steps=trace_steps,
             )
+
+    if new_state.nav_destination_id and new_state.nav_destination_id.startswith("mem."):
+        target_pkg = (new_state.snapshot or {}).get("package") or new_state.app or ""
+        if target_pkg and (new_state.phase == "done" or new_state.failures_this_step >= 2):
+            with contextlib.suppress(Exception):
+                await record_task_outcome(
+                    db,
+                    package=target_pkg,
+                    task_id=new_state.nav_destination_id,
+                    succeeded=new_state.phase == "done",
+                    observed_app_version=new_state.app_version,
+                    oem=new_state.oem or "generic",
+                )
 
     if new_state.directive is None:
         return _canned_response(event)

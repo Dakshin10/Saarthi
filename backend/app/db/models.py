@@ -309,6 +309,13 @@ class NavScreenRow(Base):
     window_class: Mapped[str | None] = mapped_column(String(256), nullable=True)
     is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(16), default="crawl")
+    page_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    page_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_summary_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    app_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    explored_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     first_seen: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -454,5 +461,94 @@ class TraceLogRow(Base):
     status: Mapped[str] = mapped_column(String(32), default="success")
     promoted: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class NavSubtaskRow(Base):
+    __tablename__ = "nav_subtasks"
+    __table_args__ = (
+        UniqueConstraint("app_id", "page_key", "title", name="uq_nav_subtask_app_page_title"),
+        Index("idx_nav_subtasks_pkg_page", "package", "page_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("nav_apps.id", ondelete="CASCADE"))
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    page_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    goal: Mapped[str] = mapped_column(Text, nullable=False)
+    steps_json: Mapped[str] = mapped_column(Text, nullable=False)
+    verified_count: Mapped[int] = mapped_column(Integer, default=1)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class NavElementKnowledgeRow(Base):
+    __tablename__ = "nav_element_knowledge"
+    __table_args__ = (
+        UniqueConstraint("app_id", "page_key", "selector_key", name="uq_nav_elem_know_unique"),
+        Index("idx_nav_elem_know_pkg_page", "package", "page_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("nav_apps.id", ondelete="CASCADE"))
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    page_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    selector_key: Mapped[str] = mapped_column(String(256), nullable=False)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    role_hint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lead_to_page_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lead_to_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified_count: Mapped[int] = mapped_column(Integer, default=1)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class NavTaskMemoryRow(Base):
+    __tablename__ = "nav_task_memory"
+    __table_args__ = (
+        UniqueConstraint(
+            "package", "version_range", "oem", "task_id", name="uq_nav_task_memory_key"
+        ),
+        Index("idx_nav_task_memory_pkg_status", "package", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    version_range: Mapped[str] = mapped_column(String(64), default="*")
+    app_version: Mapped[str] = mapped_column(String(64), default="*")
+    oem: Mapped[str] = mapped_column(String(64), default="generic")
+    task_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    goal: Mapped[str] = mapped_column(Text, nullable=False)
+    descriptions_json: Mapped[str] = mapped_column(Text, nullable=False)
+    steps_json: Mapped[str] = mapped_column(Text, nullable=False)
+    path_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    embedding_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="learned")
+    status: Mapped[str] = mapped_column(String(16), default="candidate")
+    success_count: Mapped[int] = mapped_column(Integer, default=1)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    distinct_installs: Mapped[int] = mapped_column(Integer, default=1)
+    install_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    needs_reverify: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    last_verified: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
