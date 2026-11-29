@@ -105,6 +105,15 @@ class SaarthiBridge {
     } catch (_) {}
   }
 
+  static Future<void> speak(String text, String languageCode) async {
+    try {
+      await _channel.invokeMethod<void>(
+        'speak',
+        {'text': text, 'language': languageCode},
+      );
+    } catch (_) {}
+  }
+
   static Future<void> stopVoiceInput() async {
     try {
       await _channel.invokeMethod<bool>('stopVoiceInput');

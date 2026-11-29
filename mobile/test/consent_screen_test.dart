@@ -1,0 +1,56 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:saarthi/core/app_language.dart';
+import 'package:saarthi/features/onboarding/consent_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const hostChannel = MethodChannel('ai.saarthi/host');
+  MethodCall? capturedCall;
+
+  setUp(() {
+    appLanguage.value = AppLanguage.en;
+    capturedCall = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      capturedCall = call;
+      return null;
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, null);
+  });
+
+  testWidgets('ConsentScreen defaults optional toggles OFF, reads aloud, and returns choices',
+      (tester) async {
+    bool? gotTrace;
+    bool? gotVision;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConsentScreen(
+          onAccepted: ({required consentTrace, required visualFallback}) {
+            gotTrace = consentTrace;
+            gotVision = visualFallback;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Your Privacy & Safety'), findsOneWidget);
+    expect(find.textContaining('hidden on your phone'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('consent_read_aloud_btn')));
+    await tester.pumpAndSettle();
+    expect(capturedCall?.method, 'speak');
+
+    await tester.tap(find.byKey(const Key('consent_agree_btn')));
+    await tester.pumpAndSettle();
+    expect(gotTrace, isFalse);
+    expect(gotVision, isFalse);
+  });
+}

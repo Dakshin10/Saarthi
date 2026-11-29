@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_install_id, mint_device_jwt
 from app.core.logging import get_logger
 from app.db.database import get_db
-from app.db.models import Install, Preference
+from app.db.models import Install, Preference, TraceLogRow
 from app.integrations.wispr import revoke_client_token
 
 router = APIRouter(prefix="/devices", tags=["devices"])
@@ -67,10 +67,12 @@ async def register(
 
 
 @router.delete("/me", response_model=DeleteResponse)
+@router.delete("/me/data", response_model=DeleteResponse)
 async def delete_device(
     install_id: Annotated[str, Depends(get_current_install_id)],
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> DeleteResponse:
+    await db.execute(delete(TraceLogRow).where(TraceLogRow.install_id == install_id))
     await db.execute(delete(Install).where(Install.install_id == install_id))
     await db.commit()
     await revoke_client_token(install_id)

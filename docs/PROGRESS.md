@@ -298,6 +298,29 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 13 completes consent flow, `docs/PRIVACY.md`, `docs/PLAY_POLICY.md`, per-device deletion, and final E2E verification.
 
+---
+
+## Phase 13 — Consent flow, privacy docs, Play policy readiness & final E2E
+- **Date:** 2026-11-29
+- **Summary:**
+  - Reviewed `saarthi_accessibility.xml` and documented Google Play `isAccessibilityTool` policy analysis plus Android 13+ sideloading "Restricted settings" onboarding steps in [docs/PLAY_POLICY.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/PLAY_POLICY.md).
+  - Documented the on-device vs. Mumbai `asia-south1` cloud data-flow map, retention, per-device deletion, and DPDP Act 2023 legal-review flags in [docs/PRIVACY.md](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/PRIVACY.md).
+  - Implemented EN/TA/HI plain-language large-text read-aloud `ConsentScreen` ([mobile/lib/features/onboarding/consent_screen.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/features/onboarding/consent_screen.dart)) with optional trace logging and vision fallback switches defaulting to OFF, plus `SaarthiBridge.speak` ([mobile/lib/core/saarthi_bridge.dart](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/lib/core/saarthi_bridge.dart)).
+  - Extended per-device deletion (`DELETE /v1/devices/me` and `DELETE /v1/devices/me/data`) in [backend/app/api/v1/devices.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/api/v1/devices.py) to also purge `TraceLogRow` entries.
+  - Added final fake-phone E2E test ([backend/tests/agent/test_final_e2e.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/tests/agent/test_final_e2e.py)) covering Layer 1, Layer 2, Layer 3, sensitive-screen halt, high-risk/scam veto, and per-device data deletion.
+- **Files touched:**
+  - `docs/{PLAY_POLICY.md,PRIVACY.md,PROGRESS.md}`
+  - `backend/app/api/v1/devices.py`, `backend/tests/agent/test_final_e2e.py`
+  - `mobile/lib/core/saarthi_bridge.dart`, `mobile/lib/features/onboarding/consent_screen.dart`, `mobile/test/consent_screen_test.dart`
+- **Tests / Verification:**
+  - Backend: `python scripts/check_secrets.py` (OK), `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 65 files), `python -m pytest --tb=short -q` (113 passed, including `test_final_e2e.py`)
+  - Eval: `python -m eval.report` -> `agent=100.0%, utt=100.0% (150/150), live=100.0% (50/50)` in `eval/REPORT.md`
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (15 passed, including `consent_screen_test.dart`)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL)
+- **Open issues:**
+  - Legal counsel sign-off on DPDP Act 2023 items flagged in `docs/PRIVACY.md` and Play Console `isAccessibilityTool` declaration in `docs/PLAY_POLICY.md` prior to public store release.
+
+
 
 
 
