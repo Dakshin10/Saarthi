@@ -9,5 +9,14 @@
                 <action android:name="ai.saarthi.debug.ACTION_STOP_CRAWL" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="ai.saarthi.teach.TeachBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ai.saarthi.teach.START" />
+                <action android:name="ai.saarthi.teach.STOP" />
+                <action android:name="ai.saarthi.teach.UPLOAD" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -1,17 +1,19 @@
 """Admin endpoints for reviewing and approving trace-promoted KB candidates (Phase 10)."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import require_admin_jwt
 from app.db.database import get_db
 from app.db.models import NavDestinationRow
 from app.nav.packs import build_app_memory_pack, list_pack_manifests
 from app.nav.promote import approve_candidate_destination
+from app.nav.teach_merge import TeachRecordingIn, merge_teach_recording
 
 router = APIRouter(prefix="/nav", tags=["nav-admin"])
 
@@ -67,6 +69,35 @@ async def approve_candidate(
         screen_signature=dest.screen_signature,
         breadcrumb=dest.breadcrumb,
         needs_review=dest.needs_review,
+    )
+
+
+class TeachUploadOut(BaseModel):
+    recording_id: int
+    destination_id: str
+    steps_merged: int
+    teach_recordings_count: int
+
+
+@router.post("/teach", response_model=TeachUploadOut, status_code=status.HTTP_201_CREATED)
+async def upload_teach_recording(
+    body: TeachRecordingIn,
+    admin_id: Annotated[str, Depends(require_admin_jwt)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> TeachUploadOut:
+    try:
+        res = await merge_teach_recording(db, body, teacher_id=admin_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    await db.commit()
+    return TeachUploadOut(
+        recording_id=res.recording_id,
+        destination_id=res.destination_id,
+        steps_merged=res.steps_merged,
+        teach_recordings_count=res.teach_recordings_count,
     )
 
 

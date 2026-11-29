@@ -80,3 +80,37 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+tasks.register("verifyNoTeachModeInRelease") {
+    group = "verification"
+    description = "Fails the build if debug-only Teach Mode code or manifest entries appear in src/main or src/release."
+    doLast {
+        val forbiddenTokens = listOf(
+            "ai.saarthi.teach",
+            "TeachRecorder",
+            "TeachBroadcastReceiver",
+        )
+        val roots = listOf(
+            file("src/main"),
+            file("src/release"),
+        ).filter { it.exists() }
+        val violations = mutableListOf<String>()
+        roots.forEach { root ->
+            fileTree(root).matching {
+                include("**/*.kt", "**/*.java", "**/*.xml")
+            }.forEach { srcFile ->
+                val content = srcFile.readText()
+                forbiddenTokens.forEach { token ->
+                    if (content.contains(token)) {
+                        violations.add("${srcFile.path} contains forbidden Teach token '$token'")
+                    }
+                }
+            }
+        }
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                "Teach Mode must live strictly in src/debug! Violations:\n" + violations.joinToString("\n")
+            )
+        }
+    }
+}
