@@ -103,15 +103,26 @@ class GuidancePlan {
   final BackendStatus backendStatus;
 }
 
+typedef OfflinePackMatcher = Future<Map<String, dynamic>?> Function(
+  String query, {
+  String? appPackage,
+  String language,
+});
+
 /// Connects chat utterances to the local / LAN / cloud FastAPI backend,
-/// with dynamic PackageManager app resolution if the server is unreachable.
+/// with dynamic PackageManager app resolution + offline Memory Packs if unreachable.
 class SaarthiBackendApi {
-  SaarthiBackendApi({http.Client? client, this.isEmulatorOverride})
-      : _client = client ?? http.Client(),
+  SaarthiBackendApi({
+    http.Client? client,
+    this.isEmulatorOverride,
+    this.offlinePackMatcher,
+  })  : _client = client ?? http.Client(),
         _prefsLoaded = client != null;
 
   /// Shared instance so Home/Chat share prewarmed session, custom URL, and unreachable cache.
   static final SaarthiBackendApi shared = SaarthiBackendApi();
+
+  final OfflinePackMatcher? offlinePackMatcher;
 
   static const String _prefBackendUrlKey = 'saarthi_backend_url';
   static const String _envBaseUrl = String.fromEnvironment('SAARTHI_BASE_URL');
@@ -405,7 +416,7 @@ class SaarthiBackendApi {
         if (resp.statusCode == 429) {
           _markConnected(BackendStatus.rateLimited);
           final matched = await SaarthiBridge.resolveInstalledApp(message);
-          return _dynamicOfflineFallback(
+          return await _offlinePlanWithPacks(
             message,
             lang,
             matchedDeviceApp: matched,
@@ -417,7 +428,13 @@ class SaarthiBackendApi {
           clearCooldown();
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final parsed = parseEventResponse(data, message, lang);
-          if (parsed != null) return parsed;
+          if (parsed != null) {
+            final pkg = parsed.appPackage;
+            if (pkg != null && pkg.isNotEmpty) {
+              unawaited(SaarthiBridge.syncMemoryPack(pkg));
+            }
+            return parsed;
+          }
         } else if (resp.statusCode >= 500) {
           _invalidateActiveHost();
         }
@@ -427,11 +444,68 @@ class SaarthiBackendApi {
       _invalidateActiveHost();
     }
     final matched = await SaarthiBridge.resolveInstalledApp(message);
-    return _dynamicOfflineFallback(
+    return await _offlinePlanWithPacks(
       message,
       lang,
       matchedDeviceApp: matched,
       status: _status,
+    );
+  }
+
+  Future<GuidancePlan> _offlinePlanWithPacks(
+    String message,
+    AppLanguage lang, {
+    Map<String, String>? matchedDeviceApp,
+    BackendStatus status = BackendStatus.unreachable,
+  }) async {
+    final pkgHint = matchedDeviceApp?['packageName'] ??
+        inferAppPackage(message, installedApps: _installedApps);
+    final matcher = offlinePackMatcher ?? SaarthiBridge.matchOfflineTask;
+    final packMatch = await matcher(
+      message,
+      appPackage: pkgHint,
+      language: lang.code,
+    );
+    if (packMatch != null) {
+      final packPkg = (packMatch['packageName'] ?? pkgHint ?? '').toString();
+      final goal = (packMatch['goal'] ?? message).toString();
+      final rawSteps = (packMatch['steps'] as List<dynamic>? ?? const []);
+      final steps = rawSteps
+          .whereType<Map<dynamic, dynamic>>()
+          .map((s) {
+            final cap = (s['caption'] ?? 'Next step').toString();
+            final sp = (s['speech'] ?? cap).toString();
+            final lbl = (s['targetLabel'] ?? '').toString();
+            return GuidanceStepItem(
+              caption: cap,
+              speechText: sp,
+              labels: lbl.isNotEmpty ? [lbl] : [cap],
+              expectedPackage: packPkg.isNotEmpty ? packPkg : null,
+            );
+          })
+          .toList();
+      if (steps.isNotEmpty && packPkg.isNotEmpty) {
+        return GuidancePlan(
+          replyText: goal,
+          appPackage: packPkg,
+          launchTargetOnStart: true,
+          isLiveAgent: false,
+          backendStatus: status,
+          completionText: pickLang(
+            lang,
+            en: 'Done: $goal.',
+            ta: 'முடிந்தது: $goal.',
+            hi: 'पूरा हुआ: $goal।',
+          ),
+          steps: steps,
+        );
+      }
+    }
+    return _dynamicOfflineFallback(
+      message,
+      lang,
+      matchedDeviceApp: matchedDeviceApp,
+      status: status,
     );
   }
 

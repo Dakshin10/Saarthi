@@ -1,5 +1,6 @@
 package ai.saarthi.net
 
+import ai.saarthi.memory.MemoryPackStore
 import ai.saarthi.net.model.DirectiveDto
 import ai.saarthi.resolve.StepResolver
 import ai.saarthi.screen.RedactedSnapshot
@@ -11,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -242,5 +244,42 @@ class BackendClient(
             )
         }
         put("elements", arr)
+    }
+
+    /**
+     * Sync an offline Memory Pack for [packageName] via GET /v1/nav/packs with ETag/304.
+     */
+    suspend fun syncMemoryPack(
+        packsDir: File,
+        packageName: String,
+        isWifi: Boolean = true,
+    ): Boolean = withContext(Dispatchers.IO) {
+        syncMemoryPackBlocking(packsDir, packageName, isWifi)
+    }
+
+    fun syncMemoryPackBlocking(
+        packsDir: File,
+        packageName: String,
+        isWifi: Boolean = true,
+    ): Boolean {
+        val store = MemoryPackStore(packsDir)
+        if (!store.shouldSyncToday(packageName, isWifi = isWifi)) {
+            return true
+        }
+        val encodedPkg = java.net.URLEncoder.encode(packageName, "UTF-8")
+        val reqBuilder = authBuilder("$baseUrl/v1/nav/packs?package=$encodedPkg")
+        store.getEtag(packageName)?.let { reqBuilder.addHeader("If-None-Match", it) }
+        val resp = runCatching { client.newCall(reqBuilder.get().build()).execute() }.getOrNull()
+            ?: return false
+        resp.use {
+            if (it.code == 304) {
+                store.markSynced(packageName)
+                return true
+            }
+            if (!it.isSuccessful) return false
+            val raw = it.body?.string() ?: return false
+            val etag = it.header("ETag")
+            return store.savePack(packageName, raw, etag)
+        }
     }
 }

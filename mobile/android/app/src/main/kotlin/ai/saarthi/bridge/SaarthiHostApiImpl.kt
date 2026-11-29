@@ -2,6 +2,9 @@ package ai.saarthi.bridge
 
 import ai.saarthi.accessibility.SaarthiAccessibilityService
 import ai.saarthi.device.DeviceContextProvider
+import ai.saarthi.memory.LocalTaskMatcher
+import ai.saarthi.memory.MemoryPackStore
+import ai.saarthi.net.BackendClient
 import ai.saarthi.net.BackendConfig
 import ai.saarthi.overlay.AssistantUiState
 import ai.saarthi.overlay.FloatingOverlayService
@@ -227,6 +230,53 @@ class SaarthiHostApiImpl(
                 }
                 "isEmulator" -> {
                     result.success(isEmulatorDevice())
+                }
+                "syncMemoryPack" -> {
+                    val pkg = call.argument<String>("packageName")
+                    if (pkg.isNullOrBlank()) {
+                        result.success(false)
+                    } else {
+                        val packsDir = java.io.File(context.filesDir, "memory_packs")
+                        Thread {
+                            val ok = runCatching {
+                                BackendClient().syncMemoryPackBlocking(packsDir, pkg)
+                            }.getOrDefault(false)
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                result.success(ok)
+                            }
+                        }.start()
+                    }
+                }
+                "matchOfflineTask" -> {
+                    val query = call.argument<String>("query") ?: ""
+                    val appPkg = call.argument<String>("appPackage")
+                    val lang = call.argument<String>("language") ?: "en"
+                    val store = MemoryPackStore(java.io.File(context.filesDir, "memory_packs"))
+                    val match = LocalTaskMatcher.match(
+                        query = query,
+                        packs = store.loadAllPacks(),
+                        targetPackage = appPkg,
+                        language = lang,
+                    )
+                    if (match == null) {
+                        result.success(null)
+                    } else {
+                        result.success(
+                            mapOf(
+                                "packageName" to match.packageName,
+                                "taskId" to match.taskId,
+                                "goal" to match.goal,
+                                "score" to match.score.toDouble(),
+                                "steps" to match.steps.map { st ->
+                                    mapOf(
+                                        "caption" to st.caption,
+                                        "speech" to st.speech,
+                                        "targetLabel" to st.targetLabel,
+                                    )
+                                },
+                            )
+                        )
+                    }
                 }
                 "playOfflineVoicePrompt" -> {
                     val lang = call.argument<String>("language") ?: "en"

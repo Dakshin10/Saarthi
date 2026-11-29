@@ -176,6 +176,28 @@ void main() {
       ],
     );
     expect(matchedPkg, equals('in.swiggy.android'));
+
+    final packApi = SaarthiBackendApi(
+      client: mockClient,
+      isEmulatorOverride: false,
+      offlinePackMatcher: (q, {String? appPackage, String language = 'en'}) async {
+        if (!q.toLowerCase().contains('mute')) return null;
+        return {
+          'packageName': 'com.whatsapp',
+          'taskId': 'mem.com_whatsapp.mute',
+          'goal': 'Mute notifications in WhatsApp',
+          'score': 0.92,
+          'steps': [
+            {'caption': 'Tap More options', 'speech': 'Tap three dots.', 'targetLabel': 'More options'},
+            {'caption': 'Tap Settings', 'speech': 'Tap Settings.', 'targetLabel': 'Settings'},
+          ],
+        };
+      },
+    );
+    final packPlan = await packApi.sendUtterance('mute notifications in whatsapp', AppLanguage.en);
+    expect(packPlan.appPackage, equals('com.whatsapp'));
+    expect(packPlan.steps.length, equals(2));
+    expect(packPlan.isLiveAgent, isFalse);
   });
 
   testWidgets('ChatScreen pops up preparing bar when slow backend exceeds 120ms and starts guidance once',

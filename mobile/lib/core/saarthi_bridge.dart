@@ -127,6 +127,39 @@ class SaarthiBridge {
     }
   }
 
+  static Future<bool> syncMemoryPack(String packageName) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'syncMemoryPack',
+        {'packageName': packageName},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> matchOfflineTask(
+    String query, {
+    String? appPackage,
+    String language = 'en',
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>(
+        'matchOfflineTask',
+        {
+          'query': query,
+          if (appPackage != null) 'appPackage': appPackage,
+          'language': language,
+        },
+      );
+      if (raw == null) return null;
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> playOfflineVoicePrompt(AppLanguage language) async {
     try {
       await _channel.invokeMethod<bool>(
