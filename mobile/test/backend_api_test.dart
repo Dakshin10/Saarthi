@@ -1,0 +1,90 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:saarthi/core/app_language.dart';
+import 'package:saarthi/core/backend_api.dart';
+
+void main() {
+  test('SaarthiBackendApi caches unreachable state so repeat utterances fall back fast',
+      () async {
+    var requestCount = 0;
+    final mockClient = MockClient((request) async {
+      requestCount++;
+      return http.Response('unavailable', 503);
+    });
+
+    final api = SaarthiBackendApi(client: mockClient);
+
+    final firstPlan = await api.sendUtterance('mute whatsapp group', AppLanguage.en);
+    expect(firstPlan.steps, isNotEmpty);
+    expect(api.isInUnreachableCooldown, isTrue);
+    final initialRequests = requestCount;
+    expect(initialRequests, equals(2)); // Both base candidates probed once in parallel.
+
+    final sw = Stopwatch()..start();
+    final secondPlan = await api.sendUtterance('mute whatsapp group', AppLanguage.en);
+    sw.stop();
+
+    expect(secondPlan.steps, isNotEmpty);
+    expect(sw.elapsedMilliseconds, lessThan(200));
+    expect(requestCount, equals(initialRequests));
+
+    api.resetConnectionCache();
+    expect(api.isInUnreachableCooldown, isFalse);
+  });
+
+  test('SaarthiBackendApi concurrent probe picks fast healthy host immediately',
+      () async {
+    final mockClient = MockClient((request) async {
+      if (request.url.host == '10.0.2.2') {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        return http.Response('timeout', 504);
+      }
+      if (request.url.path == '/v1/devices/register') {
+        return http.Response(jsonEncode({'device_token': 'tok_fast'}), 201);
+      }
+      if (request.url.path == '/v1/sessions') {
+        return http.Response(jsonEncode({'session_id': 'sess_fast'}), 201);
+      }
+      if (request.url.path == '/v1/sessions/sess_fast/events') {
+        return http.Response(
+          jsonEncode({
+            'directive': {
+              'caption_text': 'Ready to guide',
+              'speech_text': 'Ready to guide',
+            },
+            'plan': {
+              'app_package': 'com.whatsapp',
+              'steps': [
+                {
+                  'step_id': 's1',
+                  'caption_text': 'Tap More options',
+                  'speech_text': 'Tap More options',
+                  'target_spec': {
+                    'labels': ['More options'],
+                  },
+                }
+              ],
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response('not found', 404);
+    });
+
+    final api = SaarthiBackendApi(client: mockClient);
+    final sw = Stopwatch()..start();
+    final plan = await api.sendUtterance('mute group', AppLanguage.en);
+    sw.stop();
+
+    expect(api.activeBase, equals('http://localhost:8000'));
+    expect(api.sessionId, equals('sess_fast'));
+    expect(api.isInUnreachableCooldown, isFalse);
+    expect(plan.replyText, equals('Ready to guide'));
+    expect(plan.steps.first.caption, equals('Tap More options'));
+    expect(sw.elapsedMilliseconds, lessThan(200));
+  });
+}

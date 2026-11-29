@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
@@ -60,11 +61,17 @@ class GuidancePlan {
 /// Connects chat utterances to the local Docker / cloud FastAPI backend,
 /// with an offline curated fallback if the server is unreachable.
 class SaarthiBackendApi {
+  SaarthiBackendApi({http.Client? client}) : _client = client ?? http.Client();
+
   static const List<String> _baseCandidates = [
     'http://10.0.2.2:8000',
     'http://localhost:8000',
   ];
+  static const Duration _probeTimeout = Duration(milliseconds: 700);
+  static const Duration _utteranceTimeout = Duration(milliseconds: 2500);
+  static const Duration _unreachableCooldown = Duration(seconds: 15);
 
+  final http.Client _client;
   String? _activeBase;
   String? _deviceJwt;
   String? _sessionId;
@@ -72,6 +79,18 @@ class SaarthiBackendApi {
   int _eventSeq = 0;
   bool _consentTrace = false;
   bool _visualFallback = false;
+  DateTime? _unreachableUntil;
+
+  bool get isInUnreachableCooldown =>
+      _unreachableUntil != null && DateTime.now().isBefore(_unreachableUntil!);
+
+  void resetConnectionCache() {
+    _unreachableUntil = null;
+    _activeBase = null;
+    _deviceJwt = null;
+    _sessionId = null;
+    _sessionLang = null;
+  }
 
   Future<bool> updateConsentPreferences({
     required AppLanguage lang,
@@ -88,7 +107,7 @@ class SaarthiBackendApi {
         AppLanguage.ta => 'tamil',
         AppLanguage.hi => 'latin',
       };
-      final resp = await http
+      final resp = await _client
           .put(
             Uri.parse('$_activeBase/v1/preferences'),
             headers: {
@@ -106,7 +125,7 @@ class SaarthiBackendApi {
               'consent_trace': _consentTrace,
             }),
           )
-          .timeout(const Duration(seconds: 2));
+          .timeout(_probeTimeout);
       return resp.statusCode == 200;
     } catch (_) {
       return false;
@@ -126,7 +145,7 @@ class SaarthiBackendApi {
       await _ensureSession(lang);
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
         _eventSeq++;
-        final resp = await http
+        final resp = await _client
             .post(
               Uri.parse('$_activeBase/v1/sessions/$_sessionId/events'),
               headers: {
@@ -139,7 +158,7 @@ class SaarthiBackendApi {
                 'utterance': {'text': message},
               }),
             )
-            .timeout(const Duration(seconds: 5));
+            .timeout(_utteranceTimeout);
 
         if (resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -148,7 +167,9 @@ class SaarthiBackendApi {
         }
       }
     } catch (_) {
-      // Fall back to curated offline plan
+      // Fall back to curated offline plan and avoid stalling follow-up messages
+      _sessionId = null;
+      _unreachableUntil = DateTime.now().add(_unreachableCooldown);
     }
     return _fallbackPlan(message, lang);
   }
@@ -380,7 +401,7 @@ class SaarthiBackendApi {
             AppLanguage.ta => 'tamil',
             AppLanguage.hi => 'latin',
           };
-          await http
+          await _client
               .put(
                 Uri.parse('$_activeBase/v1/preferences'),
                 headers: {
@@ -398,51 +419,91 @@ class SaarthiBackendApi {
                   'consent_trace': _consentTrace,
                 }),
               )
-              .timeout(const Duration(seconds: 2));
+              .timeout(_probeTimeout);
           _sessionLang = lang;
         } catch (_) {}
       }
       return;
     }
+
+    if (isInUnreachableCooldown) {
+      return;
+    }
+
+    final winner = await _probeFirstReachableBase(lang);
+    if (winner == null) {
+      _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+      return;
+    }
+
+    _unreachableUntil = null;
+    _activeBase = winner.base;
+    _deviceJwt = winner.deviceToken;
+    try {
+      final sess = await _client
+          .post(
+            Uri.parse('${winner.base}/v1/sessions'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $_deviceJwt',
+            },
+            body: jsonEncode({
+              'entry_point': 'chat_msg',
+              'ui_locale': lang.code,
+            }),
+          )
+          .timeout(_probeTimeout);
+      if (sess.statusCode == 201) {
+        _sessionId = (jsonDecode(sess.body)
+            as Map<String, dynamic>)['session_id'] as String?;
+        _sessionLang = lang;
+      } else {
+        _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+      }
+    } catch (_) {
+      _unreachableUntil = DateTime.now().add(_unreachableCooldown);
+    }
+  }
+
+  Future<({String base, String deviceToken})?> _probeFirstReachableBase(
+    AppLanguage lang,
+  ) {
+    final completer = Completer<({String base, String deviceToken})?>();
+    var remaining = _baseCandidates.length;
+
     for (final base in _baseCandidates) {
-      try {
-        final reg = await http
-            .post(
-              Uri.parse('$base/v1/devices/register'),
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'app_version': '0.1.0',
-                'platform': 'android',
-                'locale': lang.code,
-              }),
-            )
-            .timeout(const Duration(seconds: 2));
-        if (reg.statusCode == 201) {
-          _activeBase = base;
-          _deviceJwt = (jsonDecode(reg.body)
-              as Map<String, dynamic>)['device_token'] as String?;
-          final sess = await http
+      () async {
+        try {
+          final reg = await _client
               .post(
-                Uri.parse('$base/v1/sessions'),
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': 'Bearer $_deviceJwt',
-                },
+                Uri.parse('$base/v1/devices/register'),
+                headers: {'Content-Type': 'application/json'},
                 body: jsonEncode({
-                  'entry_point': 'chat_msg',
-                  'ui_locale': lang.code,
+                  'app_version': '0.1.0',
+                  'platform': 'android',
+                  'locale': lang.code,
                 }),
               )
-              .timeout(const Duration(seconds: 2));
-          if (sess.statusCode == 201) {
-            _sessionId = (jsonDecode(sess.body)
-                as Map<String, dynamic>)['session_id'] as String?;
-            _sessionLang = lang;
+              .timeout(_probeTimeout);
+          if (reg.statusCode == 201) {
+            final token = (jsonDecode(reg.body)
+                as Map<String, dynamic>)['device_token'] as String?;
+            if (token != null && !completer.isCompleted) {
+              completer.complete((base: base, deviceToken: token));
+            }
           }
-          return;
+        } catch (_) {
+          // Ignore individual candidate failure; fail only if all candidates fail.
+        } finally {
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
         }
-      } catch (_) {}
+      }();
     }
+
+    return completer.future;
   }
 
   GuidancePlan _fallbackPlan(String message, AppLanguage lang) {

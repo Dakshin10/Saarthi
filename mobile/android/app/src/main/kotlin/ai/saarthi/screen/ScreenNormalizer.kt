@@ -14,13 +14,6 @@ object ScreenNormalizer {
     const val MAX_ELEMENTS = 60
     const val MAX_TEXT_LEN = 80
 
-    private val DENY_PACKAGES = setOf(
-        "com.google.android.apps.nbu.paisa.user",
-        "com.phonepe.app",
-        "net.one97.paytm",
-        "in.org.npci.upiapp",
-    )
-
     data class RawNode(
         val text: String?,
         val desc: String?,
@@ -36,12 +29,52 @@ object ScreenNormalizer {
         val clickableAncestorId: String? = null,
     )
 
+    /**
+     * Full redacted snapshot for wire transmission / logging (Invariant G3).
+     * Runs Redactor regexes and computes ScreenSignature SHA-256 hash.
+     */
     fun normalizeAndRedact(
         snapshotId: String,
         packageName: String,
         windowClass: String?,
         rawNodes: List<RawNode>,
         imeVisible: Boolean = false,
+    ): RedactedSnapshot? = buildSnapshot(
+        snapshotId = snapshotId,
+        packageName = packageName,
+        windowClass = windowClass,
+        rawNodes = rawNodes,
+        imeVisible = imeVisible,
+        redactAndHash = true,
+    )
+
+    /**
+     * On-device fast snapshot used solely for local StepResolver & PostconditionEvaluator matching.
+     * Skips heavy PII regexes and SHA-256 hashing so highlight boxes draw in < 5 ms.
+     * Never pass this output over the network (Invariant G3).
+     */
+    fun buildLocalFastSnapshot(
+        snapshotId: String,
+        packageName: String,
+        windowClass: String?,
+        rawNodes: List<RawNode>,
+        imeVisible: Boolean = false,
+    ): RedactedSnapshot? = buildSnapshot(
+        snapshotId = snapshotId,
+        packageName = packageName,
+        windowClass = windowClass,
+        rawNodes = rawNodes,
+        imeVisible = imeVisible,
+        redactAndHash = false,
+    )
+
+    private fun buildSnapshot(
+        snapshotId: String,
+        packageName: String,
+        windowClass: String?,
+        rawNodes: List<RawNode>,
+        imeVisible: Boolean,
+        redactAndHash: Boolean,
     ): RedactedSnapshot? {
         return try {
             val localDetection = SensitiveScreenDetector.evaluate(packageName, rawNodes)
@@ -58,19 +91,19 @@ object ScreenNormalizer {
                 val rawText = if (isPwd) null else node.text?.take(MAX_TEXT_LEN)
                 val rawDesc = if (isPwd) null else node.desc?.take(MAX_TEXT_LEN)
 
-                val redactedText = rawText?.let {
+                val outText = rawText?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true
-                    Redactor.redactText(it)
+                    if (redactAndHash) Redactor.redactText(it) else it
                 }
-                val redactedDesc = rawDesc?.let {
+                val outDesc = rawDesc?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true
-                    Redactor.redactText(it)
+                    if (redactAndHash) Redactor.redactText(it) else it
                 }
 
                 RedactedElement(
                     id = "e$idx",
-                    text = redactedText,
-                    contentDesc = redactedDesc,
+                    text = outText,
+                    contentDesc = outDesc,
                     viewId = node.viewId,
                     role = if (node.isPassword) "password_field" else node.role,
                     boundsNorm = node.boundsNorm.map { it.toFloat() },
@@ -83,7 +116,11 @@ object ScreenNormalizer {
                 )
             }
 
-            val signature = ScreenSignature.compute(packageName, windowClass, elements)
+            val signature = if (redactAndHash) {
+                ScreenSignature.compute(packageName, windowClass, elements)
+            } else {
+                ""
+            }
             RedactedSnapshot(
                 snapshotId = snapshotId,
                 packageName = packageName,

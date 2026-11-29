@@ -1,7 +1,6 @@
 package ai.saarthi.overlay
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -130,11 +129,11 @@ object GuidedStrings {
 }
 
 /**
- * StepCardView — Sleek compact floating dark navigation bar:
- * - Floating dark pill (#1E1F22, 20dp radius, subtle border) positioned cleanly at the bottom
- * - Instruction header (15.5sp crisp white, max 2 lines)
- * - Control strip: Circular orb button (repeat voice), Back button, prominent "Next ▸", Stop "■"
- * - Footer: live emerald status dot ("Speaking…" / "Guiding you · n/m") + active language pill + flip "⇅"
+ * StepCardView — Compact floating Guided Mode bar styled identically to Saarthi's Flutter palette:
+ * - Warm Cream surface (SaarthiOverlayTheme.CARD_WARM_SURFACE) + PeachBorder stroke
+ * - Crisp Espresso InkDark caption + AmberGlow->Terracotta voice/repeat orb
+ * - Prominent Terracotta "Next ▸" pill button + compact PeachSoft Back + muted Stop square
+ * - Live status dot ("Speaking…" / "Guiding you · n/m") + language pill + flip "⇅"
  */
 class StepCardView(
     context: Context,
@@ -155,7 +154,7 @@ class StepCardView(
 
     private val statusDotBg = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#00E676"))
+        setColor(SaarthiOverlayTheme.STATUS_SUCCESS)
     }
 
     private val statusDotView = View(context).apply {
@@ -169,7 +168,7 @@ class StepCardView(
     private val statusLabel = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#E8EAEF"))
+        setTextColor(SaarthiOverlayTheme.INK_MUTED)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
@@ -178,12 +177,12 @@ class StepCardView(
     private val langBadge = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#B0B5C0"))
+        setTextColor(SaarthiOverlayTheme.TERRACOTTA)
         val hPad = (8 * density).toInt()
         val vPad = (3 * density).toInt()
         setPadding(hPad, vPad, hPad, vPad)
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#2B2D32"))
+            setColor(SaarthiOverlayTheme.PEACH_SOFT)
             cornerRadius = 8f * density
         }
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -198,7 +197,7 @@ class StepCardView(
         contentDescription = "Move card"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#C2C6D0"))
+        setTextColor(SaarthiOverlayTheme.TERRACOTTA)
         gravity = Gravity.CENTER
         val w = (28 * density).toInt()
         val h = (24 * density).toInt()
@@ -206,16 +205,16 @@ class StepCardView(
             marginStart = (6 * density).toInt()
         }
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#2B2D32"))
+            setColor(SaarthiOverlayTheme.PEACH_SOFT)
             cornerRadius = 8f * density
         }
         setOnClickListener { onFlipPosition?.invoke() }
     }
 
     private val captionLabel = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#F5F6F8"))
+        setTextColor(SaarthiOverlayTheme.INK_DARK)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         setLineSpacing(2f * density, 1.05f)
@@ -224,7 +223,7 @@ class StepCardView(
     private val noticeLabel = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#FFD54F"))
+        setTextColor(SaarthiOverlayTheme.NOTICE_INK)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         visibility = View.GONE
@@ -232,9 +231,9 @@ class StepCardView(
         val vPad = (5 * density).toInt()
         setPadding(hPad, vPad, hPad, vPad)
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#332917"))
+            setColor(SaarthiOverlayTheme.NOTICE_BG)
             cornerRadius = 10f * density
-            setStroke((1f * density).toInt(), Color.parseColor("#5C431C"))
+            setStroke((1f * density).toInt(), SaarthiOverlayTheme.PEACH_BORDER)
         }
     }
 
@@ -268,9 +267,9 @@ class StepCardView(
         elevation = 14f * density
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#F01D1E22"))
+            setColor(SaarthiOverlayTheme.CARD_WARM_SURFACE)
             cornerRadius = 20f * density
-            setStroke((1.2f * density).toInt(), Color.parseColor("#3A3D45"))
+            setStroke((1.5f * density).toInt(), SaarthiOverlayTheme.PEACH_BORDER)
         }
 
         captionLabel.setPadding(0, 0, 0, (10 * density).toInt())
@@ -291,34 +290,55 @@ class StepCardView(
 
         val orbSize = (44 * density).toInt()
         orbRepeatButton = TextView(context).apply {
-            text = "🔊"
+            text = "✦"
             contentDescription = "Repeat instruction"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextColor(SaarthiOverlayTheme.WHITE)
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(orbSize, orbSize).apply {
                 marginEnd = (8 * density).toInt()
             }
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#4DA3FF"), Color.parseColor("#2962FF")),
+                intArrayOf(SaarthiOverlayTheme.AMBER_GLOW, SaarthiOverlayTheme.TERRACOTTA),
             ).apply {
                 shape = GradientDrawable.OVAL
+                setStroke((1.5f * density).toInt(), SaarthiOverlayTheme.HIGHLIGHT_GOLD)
             }
             setOnClickListener { onRepeat() }
         }
 
-        backButton = makeActionButton("↩", "#2D2F35", "#D7DBE2", 0, weight = 0f, fixedWidthPx = (40 * density).toInt()) {
+        backButton = makeActionButton(
+            "↩",
+            SaarthiOverlayTheme.PEACH_SOFT,
+            SaarthiOverlayTheme.TERRACOTTA,
+            0,
+            weight = 0f,
+            fixedWidthPx = (40 * density).toInt(),
+        ) {
             onBack()
         }.apply {
             (layoutParams as LayoutParams).marginEnd = (8 * density).toInt()
         }
 
-        nextButton = makeActionButton("Next ▸", "#373A42", "#FFFFFF", 0, weight = 1f) {
+        nextButton = makeActionButton(
+            "Next ▸",
+            SaarthiOverlayTheme.TERRACOTTA,
+            SaarthiOverlayTheme.WHITE,
+            0,
+            weight = 1f,
+        ) {
             onNext?.invoke() ?: onRepeat()
         }
 
-        stopButton = makeActionButton("■", "#3D2224", "#FFFFFF", (8 * density).toInt(), weight = 0f, fixedWidthPx = orbSize) {
+        stopButton = makeActionButton(
+            "■",
+            SaarthiOverlayTheme.STOP_SURFACE,
+            SaarthiOverlayTheme.STOP_INK,
+            (8 * density).toInt(),
+            weight = 0f,
+            fixedWidthPx = orbSize,
+        ) {
             onStop()
         }
 
@@ -346,8 +366,8 @@ class StepCardView(
 
     private fun makeActionButton(
         label: String,
-        bgHex: String,
-        fgHex: String,
+        bgColor: Int,
+        fgColor: Int,
         startMarginPx: Int,
         weight: Float,
         fixedWidthPx: Int = 0,
@@ -356,7 +376,7 @@ class StepCardView(
         text = label
         contentDescription = label
         isAllCaps = false
-        setTextColor(Color.parseColor(fgHex))
+        setTextColor(fgColor)
         setSingleLine(true)
         ellipsize = TextUtils.TruncateAt.END
         setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_SP)
@@ -376,8 +396,8 @@ class StepCardView(
             marginStart = startMarginPx
         }
         background = GradientDrawable().apply {
-            setColor(Color.parseColor(bgHex))
-            cornerRadius = 12f * density
+            setColor(bgColor)
+            cornerRadius = 14f * density
         }
         setOnClickListener { onClick() }
     }
@@ -429,7 +449,13 @@ class StepCardView(
         optionsRow.visibility = View.VISIBLE
         trimmed.forEachIndexed { idx, label ->
             val margin = if (idx == 0) 0 else (8 * density).toInt()
-            val btn = makeActionButton(label, "#00E676", "#101814", margin, weight = 1f) {
+            val btn = makeActionButton(
+                label,
+                SaarthiOverlayTheme.HIGHLIGHT_GOLD,
+                SaarthiOverlayTheme.INK_DARK,
+                margin,
+                weight = 1f,
+            ) {
                 onSelect(label)
             }
             optionsRow.addView(btn)
@@ -461,8 +487,9 @@ class StepCardView(
             nextButton.visibility = View.GONE
             stopButton.visibility = View.VISIBLE
             stopButton.text = "✓"
+            stopButton.setTextColor(SaarthiOverlayTheme.WHITE)
             stopButton.contentDescription = GuidedStrings.doneButton(activeLanguage)
-            (stopButton.background as? GradientDrawable)?.setColor(Color.parseColor("#1E6F3D"))
+            (stopButton.background as? GradientDrawable)?.setColor(SaarthiOverlayTheme.STATUS_SUCCESS)
             refreshFooterStatus()
             announceIfTalkBackChanged(captionText)
             return
@@ -486,7 +513,7 @@ class StepCardView(
         val hasNextHandler = onNext != null && !isHold
         nextButton.visibility = View.VISIBLE
         nextButton.isEnabled = hasNextHandler
-        nextButton.alpha = if (hasNextHandler) 1f else 0.5f
+        nextButton.alpha = if (hasNextHandler) 1f else 0.55f
         nextButton.text = if (stepIndex >= stepTotal) {
             GuidedStrings.doneButton(activeLanguage)
         } else {
@@ -496,8 +523,9 @@ class StepCardView(
 
         stopButton.visibility = View.VISIBLE
         stopButton.text = "■"
+        stopButton.setTextColor(SaarthiOverlayTheme.STOP_INK)
         stopButton.contentDescription = GuidedStrings.stopButton(activeLanguage)
-        (stopButton.background as? GradientDrawable)?.setColor(Color.parseColor("#3D2224"))
+        (stopButton.background as? GradientDrawable)?.setColor(SaarthiOverlayTheme.STOP_SURFACE)
 
         refreshFooterStatus()
 
@@ -509,19 +537,19 @@ class StepCardView(
     private fun refreshFooterStatus() {
         when {
             isCompletionState -> {
-                statusDotBg.setColor(Color.parseColor("#00E676"))
+                statusDotBg.setColor(SaarthiOverlayTheme.STATUS_SUCCESS)
                 statusLabel.text = GuidedStrings.doneButton(activeLanguage)
             }
             isHoldState -> {
-                statusDotBg.setColor(Color.parseColor("#FFB300"))
+                statusDotBg.setColor(SaarthiOverlayTheme.STATUS_HOLD)
                 statusLabel.text = GuidedStrings.stepOf(activeLanguage, currentStepIdx, currentStepTotal)
             }
             currentVoiceState == AssistantUiState.SPEAKING -> {
-                statusDotBg.setColor(Color.parseColor("#00E676"))
+                statusDotBg.setColor(SaarthiOverlayTheme.STATUS_SPEAKING)
                 statusLabel.text = "${GuidedStrings.speakingStatus(activeLanguage)} · $currentStepIdx/$currentStepTotal"
             }
             else -> {
-                statusDotBg.setColor(Color.parseColor("#00E676"))
+                statusDotBg.setColor(SaarthiOverlayTheme.STATUS_SUCCESS)
                 statusLabel.text = GuidedStrings.guidingStatus(activeLanguage, currentStepIdx, currentStepTotal)
             }
         }

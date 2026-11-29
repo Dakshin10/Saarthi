@@ -2,7 +2,6 @@ package ai.saarthi.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -35,13 +34,13 @@ class MicBubbleView(
 
     private val ringDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#8C4A1A"))
-        setStroke((3 * density).toInt(), Color.parseColor("#FFB300"))
+        setColor(SaarthiOverlayTheme.TERRACOTTA)
+        setStroke((3 * density).toInt(), SaarthiOverlayTheme.HIGHLIGHT_GOLD)
     }
 
     private val iconText = TextView(context).apply {
         text = "✦"
-        setTextColor(Color.WHITE)
+        setTextColor(SaarthiOverlayTheme.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
         gravity = Gravity.CENTER
     }
@@ -119,10 +118,10 @@ class MicBubbleView(
     fun setState(state: BubbleState) {
         currentState = state
         val strokeColor = when (state) {
-            BubbleState.IDLE -> Color.parseColor("#FFB300")
-            BubbleState.LISTENING -> Color.parseColor("#FF7043")
-            BubbleState.THINKING -> Color.parseColor("#29B6F6")
-            BubbleState.SPEAKING -> Color.parseColor("#66BB6A")
+            BubbleState.IDLE -> SaarthiOverlayTheme.HIGHLIGHT_GOLD
+            BubbleState.LISTENING -> SaarthiOverlayTheme.BUBBLE_LISTENING
+            BubbleState.THINKING -> SaarthiOverlayTheme.BUBBLE_THINKING
+            BubbleState.SPEAKING -> SaarthiOverlayTheme.STATUS_SUCCESS
         }
         iconText.text = when (state) {
             BubbleState.LISTENING -> "🎤"

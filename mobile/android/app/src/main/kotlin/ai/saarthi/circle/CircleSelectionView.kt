@@ -1,9 +1,9 @@
 package ai.saarthi.circle
 
+import ai.saarthi.overlay.SaarthiOverlayTheme
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -40,27 +40,27 @@ class CircleSelectionView(
     private var entryAnimator: ValueAnimator? = null
 
     private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#B3000000")
+        color = SaarthiOverlayTheme.CIRCLE_SCRIM
     }
     private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.parseColor("#FFFFB300")
+        color = SaarthiOverlayTheme.HIGHLIGHT_GOLD
         strokeWidth = 4f * density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.parseColor("#55FFB300")
+        color = SaarthiOverlayTheme.GLOW_AMBER_MID
         strokeWidth = 12f * density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E6FFFFFF")
+        color = SaarthiOverlayTheme.CIRCLE_HINT_INK
         textSize = 16f * density
         textAlign = Paint.Align.CENTER
     }

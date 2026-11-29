@@ -2,7 +2,6 @@ package ai.saarthi.overlay
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
@@ -142,8 +141,8 @@ class VoiceWaveformView(context: Context, attrs: AttributeSet? = null) : View(co
         private const val ATTACK = 0.55f
         private const val RELEASE = 0.12f
         private const val MIN_BAR = 0.06f
-        private val ACCENT_CORE = Color.parseColor("#FFFFB300")
-        private val ACCENT_EDGE = Color.parseColor("#66D97736")
+        private val ACCENT_CORE = SaarthiOverlayTheme.WAVEFORM_CORE
+        private val ACCENT_EDGE = SaarthiOverlayTheme.WAVEFORM_EDGE
 
         /**
          * Perceptual log-scale dBFS RMS (-60 dBFS floor -> 0f, full scale -> 1f).

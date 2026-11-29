@@ -1,0 +1,112 @@
+package ai.saarthi.overlay
+
+import ai.saarthi.accessibility.EventDebouncer
+import ai.saarthi.screen.ScreenNormalizer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FastThemeAndPerceptionTest {
+
+    @Test
+    fun themeTokensMatchFlutterSaarthiColors() {
+        assertEquals(0xFFFBF6F0.toInt(), SaarthiOverlayTheme.CREAM_BG)
+        assertEquals(0xFFFDF7F0.toInt(), SaarthiOverlayTheme.CARD_WARM)
+        assertEquals(0xFFF5E2D0.toInt(), SaarthiOverlayTheme.PEACH_SOFT)
+        assertEquals(0xFFEBD2BC.toInt(), SaarthiOverlayTheme.PEACH_BORDER)
+        assertEquals(0xFF8C4A1A.toInt(), SaarthiOverlayTheme.TERRACOTTA)
+        assertEquals(0xFFD97736.toInt(), SaarthiOverlayTheme.AMBER_GLOW)
+        assertEquals(0xFFFFB300.toInt(), SaarthiOverlayTheme.HIGHLIGHT_GOLD)
+        assertEquals(0xFF2B1B10.toInt(), SaarthiOverlayTheme.INK_DARK)
+        assertEquals(0xFF705847.toInt(), SaarthiOverlayTheme.INK_MUTED)
+    }
+
+    @Test
+    fun eventDebouncerShouldProcessFastBypassesWindowTransitionsAtZeroMs() {
+        val debouncer = EventDebouncer(windowDebounceMs = 35L, contentDebounceMs = 35L)
+
+        // Own overlay events are always suppressed.
+        assertFalse(debouncer.shouldProcessFast("ai.saarthi", "MainActivity", true, 1000L))
+
+        // Initial foreground window processes immediately.
+        assertTrue(debouncer.shouldProcessFast("com.whatsapp", "HomeActivity", true, 1000L))
+
+        // First content update on the window sets the content baseline,
+        // and rapid burst content within 35ms on the same window is debounced.
+        assertTrue(debouncer.shouldProcessFast("com.whatsapp", "HomeActivity", false, 1005L))
+        assertFalse(debouncer.shouldProcessFast("com.whatsapp", "HomeActivity", false, 1015L))
+
+        // Window class change bypasses debounce at 0ms (within 1ms of suppressed content).
+        assertTrue(debouncer.shouldProcessFast("com.whatsapp", "SettingsActivity", true, 1016L))
+
+        // Package change also bypasses debounce at 0ms.
+        assertTrue(debouncer.shouldProcessFast("com.android.settings", "SubSettings", true, 1017L))
+
+        // Same window content update after 35ms passes cleanly.
+        assertTrue(debouncer.shouldProcessFast("com.android.settings", "SubSettings", false, 1050L))
+    }
+
+    @Test
+    fun localFastSnapshotPreservesResolutionAndSensitiveGuardWithoutSignature() {
+        val normalNodes = listOf(
+            ScreenNormalizer.RawNode(
+                text = "More options",
+                desc = null,
+                viewId = "com.whatsapp:id/menuitem_overflow",
+                role = "button",
+                boundsNorm = listOf(0.85, 0.05, 0.98, 0.12),
+                clickable = true,
+                checked = null,
+                visible = true,
+            ),
+            ScreenNormalizer.RawNode(
+                text = "Call 9876543210",
+                desc = null,
+                viewId = null,
+                role = "text",
+                boundsNorm = listOf(0.1, 0.2, 0.8, 0.3),
+                clickable = false,
+                checked = null,
+                visible = true,
+            ),
+        )
+
+        val fastSnap = ScreenNormalizer.buildLocalFastSnapshot(
+            "s_fast_1",
+            "com.whatsapp",
+            "HomeActivity",
+            normalNodes,
+        )
+        assertNotNull(fastSnap)
+        assertFalse(fastSnap!!.isSensitive)
+        assertEquals(2, fastSnap.elements.size)
+        // Local fast path skips SHA-256 signature calculation.
+        assertEquals("", fastSnap.signature)
+        assertEquals("More options", fastSnap.elements[0].text)
+
+        // Sensitive screens (OTP / password) must still be flagged cleanly on fast path.
+        val otpNodes = listOf(
+            ScreenNormalizer.RawNode(
+                text = "Enter your 6-digit OTP to verify",
+                desc = null,
+                viewId = null,
+                role = "text",
+                boundsNorm = listOf(0.1, 0.2, 0.9, 0.3),
+                clickable = false,
+                checked = null,
+                visible = true,
+            ),
+        )
+        val suppressedSnap = ScreenNormalizer.buildLocalFastSnapshot(
+            "s_fast_otp",
+            "com.example.bank",
+            "OtpActivity",
+            otpNodes,
+        )
+        assertNotNull(suppressedSnap)
+        assertTrue(suppressedSnap!!.isSensitive)
+        assertEquals("", suppressedSnap.signature)
+    }
+}

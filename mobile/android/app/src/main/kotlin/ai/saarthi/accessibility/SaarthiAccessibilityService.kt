@@ -52,6 +52,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 typealias GuidedStepSpec = GuidanceStepNavigator.StepSpec
@@ -73,8 +74,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         var instance: SaarthiAccessibilityService? = null
             private set
 
-        private const val DEBOUNCE_REANCHOR_MS = 150L
-        private const val SUCCESS_TICK_MS = 400L
+        private const val DEBOUNCE_REANCHOR_MS = 35L
+        private const val TRAILING_REANCHOR_MS = 50L
+        private const val SUCCESS_TICK_MS = 130L
+        private const val AUTO_LAUNCH_GRACE_MS = 650L
         private const val MISSING_TARGET_RECOVERY_MS = 3000L
         private const val IDLE_ESCALATION_MS = 15_000L
         private const val COMPLETION_DISMISS_MS = 4000L
@@ -94,7 +97,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private lateinit var overlayManager: OverlayManager
     private lateinit var ttsSpeaker: TtsSpeaker
     private val coordinator = SessionCoordinator()
-    private val debouncer = EventDebouncer(windowDebounceMs = DEBOUNCE_REANCHOR_MS, contentDebounceMs = DEBOUNCE_REANCHOR_MS)
+    private val debouncer = EventDebouncer(windowDebounceMs = 0L, contentDebounceMs = DEBOUNCE_REANCHOR_MS)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -128,6 +131,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var missingTargetStepIndex: Int = -1
     private var recoveryTriggeredForStep: Int = -1
     private var trailingToken: Long = 0L
+    private var cachedSafeTopPx: Float = -1f
+    private var cachedNavHeightPx: Float = -1f
 
     private var backendClient: BackendClient? = null
     private var streamClient: SessionStreamClient? = null
@@ -135,6 +140,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var backendSessionId: String? = null
     private var backendEventSeq: Int = 0
     private var recoveryJob: Job? = null
+    private var redactionJob: Job? = null
     private val circleSession by lazy { CircleSession(cacheDirProvider = { cacheDir }) }
 
     @Volatile
@@ -182,9 +188,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val finishTransitionRunnable = Runnable {
+        if (sessionActive && isTransitioningStep) {
+            completeAdvanceAfterTick()
+        }
+    }
+
     override fun onServiceConnected() {
         instance = this
         overlayManager = OverlayManager(this)
+        SafetyConfigCache.loadFromPrefs(this)
+        refreshCachedInsets()
         ensureTtsInitialized()
         val info = serviceInfo ?: AccessibilityServiceInfo()
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
@@ -197,12 +211,23 @@ class SaarthiAccessibilityService : AccessibilityService() {
             AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
             AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
             AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY
-        info.notificationTimeout = 100
+        info.notificationTimeout = 16
         serviceInfo = info
+    }
+
+    private fun refreshCachedInsets() {
+        val dm = resources.displayMetrics
+        cachedSafeTopPx = resources.getIdentifier("status_bar_height", "dimen", "android").let { resId ->
+            if (resId > 0) resources.getDimensionPixelSize(resId).toFloat() else 24f * dm.density
+        }
+        cachedNavHeightPx = resources.getIdentifier("navigation_bar_height", "dimen", "android").let { resId ->
+            if (resId > 0) resources.getDimensionPixelSize(resId).toFloat() else 0f
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        refreshCachedInsets()
         if (!::overlayManager.isInitialized) return
         if (sessionActive && steps.isNotEmpty() && !isTransitioningStep) {
             mainHandler.post { updateOverlayFromLiveTree(allowSkipAhead = false) }
@@ -300,6 +325,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         launchTargetOnStart: Boolean = false,
     ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
+        SafetyConfigCache.loadFromPrefs(this)
         ensureTtsInitialized()
         cancelAllGuidedTimers()
 
@@ -331,7 +357,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
             firstExpPkg != null && PostconditionEvaluator.matchesPackage(targetPackage, firstExpPkg)
         ) {
             autoLaunchPackage = targetPackage
-            autoLaunchGraceUntilMs = System.currentTimeMillis() + 1200L
+            autoLaunchGraceUntilMs = System.currentTimeMillis() + AUTO_LAUNCH_GRACE_MS
         } else {
             autoLaunchPackage = null
             autoLaunchGraceUntilMs = 0L
@@ -397,7 +423,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         updateOverlayFromLiveTree(allowSkipAhead = true)
         scheduleFollowUpScans()
         if (autoLaunchPackage != null) {
-            mainHandler.postDelayed(autoLaunchGraceRunnable, 1250L)
+            mainHandler.postDelayed(autoLaunchGraceRunnable, AUTO_LAUNCH_GRACE_MS + 30L)
         }
     }
 
@@ -484,6 +510,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
         mainHandler.removeCallbacks(debouncedReanchorRunnable)
         mainHandler.removeCallbacks(completionDismissRunnable)
         mainHandler.removeCallbacks(autoLaunchGraceRunnable)
+        mainHandler.removeCallbacks(finishTransitionRunnable)
+        redactionJob?.cancel()
+        redactionJob = null
         cancelStepTimers()
     }
 
@@ -508,9 +537,22 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (!relevant) return
 
         val isWin = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val curWinClass = if (isWin) event.className?.toString() else null
+
+        if (isWin && isTransitioningStep) {
+            val prevPkg = lastObservedPackage ?: latestRedactedSnapshot?.packageName
+            val pkgChanged = prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg
+            val winChanged = curWinClass != null && lastWindowClass != null && curWinClass != lastWindowClass
+            if (pkgChanged || winChanged) {
+                if (curWinClass != null) lastWindowClass = curWinClass
+                mainHandler.removeCallbacks(finishTransitionRunnable)
+                completeAdvanceAfterTick()
+                return
+            }
+        }
+
         if (isWin && lastMatchedBounds != null && !isTransitioningStep) {
-            val prevPkg = latestRedactedSnapshot?.packageName
-            val curWinClass = event.className?.toString()
+            val prevPkg = lastObservedPackage ?: latestRedactedSnapshot?.packageName
             val pkgChanged = prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg
             val winChanged = curWinClass != null && lastWindowClass != null && curWinClass != lastWindowClass
             if (pkgChanged || winChanged) {
@@ -522,12 +564,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
             if (curWinClass != null) lastWindowClass = curWinClass
         }
-        if (debouncer.shouldProcess(pkg, isWin)) {
+        if (debouncer.shouldProcessFast(pkg, curWinClass, isWin)) {
             if (!isTransitioningStep) {
                 updateOverlayFromLiveTree(allowSkipAhead = true)
             }
         }
-        debouncer.scheduleTrailing(pkg, DEBOUNCE_REANCHOR_MS)?.let { (token, delayMs) ->
+        debouncer.scheduleTrailing(pkg, TRAILING_REANCHOR_MS)?.let { (token, delayMs) ->
             trailingToken = token
             mainHandler.removeCallbacks(debouncedReanchorRunnable)
             mainHandler.postDelayed(debouncedReanchorRunnable, delayMs)
@@ -547,7 +589,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (isTransitioningStep || steps.isEmpty()) return
         if (coordinator.currentState == SessionCoordinator.State.SENSITIVE_HOLD) return
-        if (now - lastUserClickAdvanceMs < 450L) return
+        if (now - lastUserClickAdvanceMs < 180L) return
 
         val pkg = event.packageName?.toString().orEmpty()
         val clickedSource = event.source
@@ -629,14 +671,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         cancelStepTimers()
 
         if (lastMatchedBounds != null) {
-            overlayManager.showSuccessTick {
-                if (sessionActive) completeAdvanceAfterTick()
-            }
-        } else {
-            mainHandler.postDelayed({
-                if (sessionActive) completeAdvanceAfterTick()
-            }, SUCCESS_TICK_MS)
+            overlayManager.showSuccessTick()
         }
+        mainHandler.removeCallbacks(finishTransitionRunnable)
+        mainHandler.postDelayed(finishTransitionRunnable, SUCCESS_TICK_MS)
     }
 
     private fun completeAdvanceAfterTick() {
@@ -714,12 +752,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun scheduleFollowUpScans() {
         mainHandler.removeCallbacks(delayedRefreshRunnable)
-        mainHandler.postDelayed(delayedRefreshRunnable, 350L)
+        mainHandler.postDelayed(delayedRefreshRunnable, 110L)
         mainHandler.postDelayed({
             if (sessionActive && !isTransitioningStep) {
                 updateOverlayFromLiveTree(allowSkipAhead = true)
             }
-        }, 850L)
+        }, 280L)
     }
 
     private fun activeAppRoots(): List<AccessibilityNodeInfo> {
@@ -817,9 +855,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
         var offScreenDirection = OverlayManager.OffScreenDirection.NONE
         var sensitiveHold = false
         var sensitiveReason: String? = null
-        var latestSnap: RedactedSnapshot? = null
+        var latestFastSnap: RedactedSnapshot? = null
+        var primaryRawNodesForRedact: List<ScreenNormalizer.RawNode>? = null
+        var primaryRootPkg: String? = null
+        var primaryRootWinClass: String? = null
 
-        SafetyConfigCache.loadFromPrefs(this)
         val scamAlert = ScamGuard.evaluate(
             packageName = pkg,
             callActive = ScamGuard.isCallActive(this),
@@ -859,13 +899,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
         val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
-        val safeTopApprox = resources.getIdentifier("status_bar_height", "dimen", "android").let { resId ->
-            if (resId > 0) resources.getDimensionPixelSize(resId).toFloat() else 24f * dm.density
+        if (cachedSafeTopPx < 0f || cachedNavHeightPx < 0f) {
+            refreshCachedInsets()
         }
-        val navHeightApprox = resources.getIdentifier("navigation_bar_height", "dimen", "android").let { resId ->
-            if (resId > 0) resources.getDimensionPixelSize(resId).toFloat() else 0f
-        }
-        val safeBottomApprox = screenH - navHeightApprox
+        val safeTopApprox = cachedSafeTopPx.coerceAtLeast(0f)
+        val safeBottomApprox = screenH - cachedNavHeightPx.coerceAtLeast(0f)
 
         if (!sensitiveHold && roots.isNotEmpty()) {
             for ((rootIdx, root) in roots.withIndex()) {
@@ -921,26 +959,33 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 }
 
                 val rootPkg = root.packageName?.toString() ?: pkg
-                val snap = ScreenNormalizer.normalizeAndRedact(
+                val rootWinClass = root.className?.toString()
+                val snap = ScreenNormalizer.buildLocalFastSnapshot(
                     snapshotId = "live_${System.currentTimeMillis()}",
                     packageName = rootPkg,
-                    windowClass = root.className?.toString(),
+                    windowClass = rootWinClass,
                     rawNodes = rawNodes,
                 )
-                val offSnap = if (offscreenRawNodes.isNotEmpty()) {
-                    ScreenNormalizer.normalizeAndRedact(
-                        snapshotId = "off_${System.currentTimeMillis()}",
-                        packageName = rootPkg,
-                        windowClass = root.className?.toString(),
-                        rawNodes = offscreenRawNodes,
-                    )
-                } else {
-                    null
-                }
-                if (snap != null && latestSnap == null) {
-                    latestSnap = snap
+                if (snap != null && latestFastSnap == null) {
+                    latestFastSnap = snap
                     if (snap.windowClass != null) lastWindowClass = snap.windowClass
+                    primaryRawNodesForRedact = rawNodes.toList()
+                    primaryRootPkg = rootPkg
+                    primaryRootWinClass = rootWinClass
                 }
+                var offSnapCache: RedactedSnapshot? = null
+                fun ensureOffSnap(): RedactedSnapshot? {
+                    if (offSnapCache == null && offscreenRawNodes.isNotEmpty()) {
+                        offSnapCache = ScreenNormalizer.buildLocalFastSnapshot(
+                            snapshotId = "off_${System.currentTimeMillis()}",
+                            packageName = rootPkg,
+                            windowClass = rootWinClass,
+                            rawNodes = offscreenRawNodes,
+                        )
+                    }
+                    return offSnapCache
+                }
+
                 if (snap != null) {
                     var matchCurrent = findBoundsForStep(steps[idx], snap, pxBoundsList)
 
@@ -981,7 +1026,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                             steps = steps,
                             currentIndex = idx,
                             visibleSnap = snap,
-                            offscreenSnap = offSnap,
+                            offscreenSnap = ensureOffSnap(),
                         )
                         if (skipIdx != null) {
                             jumpToStep(skipIdx)
@@ -998,7 +1043,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     }
                 }
 
-                // Check if target exists off-screen in the scrollable hierarchy
+                // Check off-screen hierarchy only when visible target was not found
+                val offSnap = ensureOffSnap()
                 if (offSnap != null) {
                     val offMatch = findBoundsForStep(steps[idx], offSnap, offscreenRects)
                     if (offMatch != null) {
@@ -1022,13 +1068,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (latestSnap != null) {
-            lastObservedPackage = latestSnap.packageName
+        if (latestFastSnap != null) {
+            lastObservedPackage = latestFastSnap.packageName
         } else if (pkg.isNotEmpty()) {
             lastObservedPackage = pkg
         }
-
-        latestRedactedSnapshot = latestSnap
 
         // Classify partially clipped on-screen target near top/bottom edges as off-screen
         if (!sensitiveHold && matchedBounds != null) {
@@ -1069,15 +1113,33 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         val currentStepSpec = steps[idx]
-        latestRedactedSnapshot?.let { snap ->
-            planAheadExecutor?.onScreenUpdated(snap, language)
-                ?: streamClient?.sendScreenUpdate(snap, currentStepSpec.stepId)
-            if (visualFallbackEnabled &&
-                matchedBounds == null &&
-                VisionFallbackHelper.isTreeSparse(snap.elements) &&
-                visionCaptureAttemptedForSig != snap.signature
-            ) {
-                captureVisionFallbackIfSparse(snap)
+        val nodesToRedact = primaryRawNodesForRedact
+        val rPkg = primaryRootPkg
+        val rWin = primaryRootWinClass
+        val resolvedNull = matchedBounds == null
+        if (nodesToRedact != null && rPkg != null &&
+            (planAheadExecutor != null || streamClient != null || backendClient != null || (visualFallbackEnabled && resolvedNull))
+        ) {
+            redactionJob?.cancel()
+            redactionJob = serviceScope.launch {
+                val redacted = withContext(Dispatchers.Default) {
+                    ScreenNormalizer.normalizeAndRedact(
+                        snapshotId = "live_${System.currentTimeMillis()}",
+                        packageName = rPkg,
+                        windowClass = rWin,
+                        rawNodes = nodesToRedact,
+                    )
+                } ?: return@launch
+                latestRedactedSnapshot = redacted
+                planAheadExecutor?.onScreenUpdated(redacted, language)
+                    ?: streamClient?.sendScreenUpdate(redacted, currentStepSpec.stepId)
+                if (visualFallbackEnabled &&
+                    resolvedNull &&
+                    VisionFallbackHelper.isTreeSparse(redacted.elements) &&
+                    visionCaptureAttemptedForSig != redacted.signature
+                ) {
+                    captureVisionFallbackIfSparse(redacted)
+                }
             }
         }
 

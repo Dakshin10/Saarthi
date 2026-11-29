@@ -68,6 +68,47 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    private data class BannerLayoutKey(
+        val stepIndex: Int,
+        val stepTotal: Int,
+        val captionText: String,
+        val language: String,
+        val noticeText: String?,
+        val isHold: Boolean,
+        val isCompletion: Boolean,
+        val options: List<String>,
+        val keyboardVisible: Boolean,
+        val keyboardTopPx: Float?,
+        val userManualFlip: CardPlacement.Position?,
+        val targetRegionHint: String?,
+        val screenWidth: Float,
+        val screenHeight: Float,
+        val targetRect: CardPlacement.RectF?,
+    ) {
+        fun matches(other: BannerLayoutKey): Boolean {
+            if (stepIndex != other.stepIndex ||
+                stepTotal != other.stepTotal ||
+                captionText != other.captionText ||
+                language != other.language ||
+                noticeText != other.noticeText ||
+                isHold != other.isHold ||
+                isCompletion != other.isCompletion ||
+                options != other.options ||
+                keyboardVisible != other.keyboardVisible ||
+                keyboardTopPx != other.keyboardTopPx ||
+                userManualFlip != other.userManualFlip ||
+                targetRegionHint != other.targetRegionHint ||
+                screenWidth != other.screenWidth ||
+                screenHeight != other.screenHeight
+            ) {
+                return false
+            }
+            val a = targetRect
+            val b = other.targetRect
+            return (a == null && b == null) || isSameTargetRect(a, b, tolerancePx = 2.5f)
+        }
+    }
+
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -79,6 +120,8 @@ class OverlayManager(private val context: Context) {
     private var circleSelectionView: CircleSelectionView? = null
     private var bannerAnimator: ValueAnimator? = null
     private var lastBannerPosition: CardPlacement.Position? = null
+    private var lastBannerKey: BannerLayoutKey? = null
+    private var lastBannerRect: CardPlacement.RectF? = null
     private var userManualFlip: CardPlacement.Position? = null
     private var lastFlipStepIndex: Int = -1
     private var currentUiState: AssistantUiState = AssistantUiState.COLLAPSED
@@ -271,6 +314,7 @@ class OverlayManager(private val context: Context) {
             val bannerWidthPx = minOf(usableW, 340f * density).toInt()
             val centeredMarginPx = ((screenW - bannerWidthPx) / 2f).coerceAtLeast(insets.cutoutLeft + margin16)
 
+            val createdNewCard = stepCardView == null
             val card = stepCardView ?: StepCardView(context, onRepeat, onBack, onStop, onNext).also { v ->
                 val params = WindowManager.LayoutParams(
                     bannerWidthPx,
@@ -337,7 +381,10 @@ class OverlayManager(private val context: Context) {
                     )
                 },
             )
-            card.bind(
+            card.setVoiceUiState(currentUiState, currentRmsLevel)
+
+            val animEnabled = !areAnimationsRemoved()
+            val candidateKey = BannerLayoutKey(
                 stepIndex = stepIndex,
                 stepTotal = stepTotal,
                 captionText = captionText,
@@ -345,88 +392,122 @@ class OverlayManager(private val context: Context) {
                 noticeText = noticeText,
                 isHold = isHold,
                 isCompletion = isCompletion,
-            )
-            card.bindOptions(options, onOptionSelected)
-            card.setVoiceUiState(currentUiState, currentRmsLevel)
-
-            card.measure(
-                View.MeasureSpec.makeMeasureSpec(bannerWidthPx, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            val measuredBannerH = card.measuredHeight.toFloat().coerceAtLeast(108f * density)
-            val isTopHint = CardPlacement.inferTopRegionTarget(targetRegionHint, captionText)
-            val preferBottom = if (userManualFlip != null) {
-                userManualFlip == CardPlacement.Position.BOTTOM
-            } else {
-                true
-            }
-            val effectiveTarget = if (targetBoundsPx != null && !isHold && !isCompletion) {
-                CardPlacement.RectF(
-                    targetBoundsPx.left,
-                    targetBoundsPx.top,
-                    targetBoundsPx.right,
-                    targetBoundsPx.bottom,
-                )
-            } else if (isTopHint && !isHold && !isCompletion) {
-                // Keep top app-bar targets uncovered even before target bounds resolve or during recovery.
-                CardPlacement.RectF(0f, insets.statusBarTop, screenW.toFloat(), insets.statusBarTop + 120f * density)
-            } else {
-                CardPlacement.RectF(screenW / 2f, screenH * 0.25f, screenW / 2f + 1f, screenH * 0.25f + 1f)
-            }
-
-            val placement = CardPlacement.computeBannerPlacement(
+                options = options,
+                keyboardVisible = keyboardVisible,
+                keyboardTopPx = keyboardTopPx,
+                userManualFlip = userManualFlip,
+                targetRegionHint = targetRegionHint,
                 screenWidth = screenW,
                 screenHeight = screenH,
-                targetInScreen = effectiveTarget,
-                bannerHeight = measuredBannerH,
-                insets = insets,
-                horizontalMarginPx = centeredMarginPx,
-                topGapPx = 10f * density,
-                bottomGapPx = 18f * density,
-                collisionPaddingPx = 44f * density,
-                keyboardVisible = keyboardVisible,
-                keyboardTopScreenY = keyboardTopPx ?: screenH,
-                preferBottom = preferBottom,
+                targetRect = targetBoundsPx?.let {
+                    CardPlacement.RectF(it.left, it.top, it.right, it.bottom)
+                },
             )
+            val cachedBannerRect = lastBannerRect
+            val cachedPosition = lastBannerPosition
+            val canReuseBannerLayout = !createdNewCard &&
+                cachedBannerRect != null &&
+                cachedPosition != null &&
+                lastBannerKey?.matches(candidateKey) == true
 
-            val animEnabled = !areAnimationsRemoved()
-            val targetBannerX = placement.cardRect.left.toInt()
-            val targetBannerY = placement.cardRect.top.toInt()
-            stepCardParams?.let { params ->
-                params.width = bannerWidthPx
-                params.x = targetBannerX
-                val shouldAnimateMove = animEnabled &&
-                    lastBannerPosition != null &&
-                    lastBannerPosition != placement.position &&
-                    params.y != targetBannerY
-                lastBannerPosition = placement.position
+            val finalBannerRect: CardPlacement.RectF
+            val activePosition: CardPlacement.Position
+            if (canReuseBannerLayout) {
+                finalBannerRect = cachedBannerRect!!
+                activePosition = cachedPosition!!
+            } else {
+                card.bind(
+                    stepIndex = stepIndex,
+                    stepTotal = stepTotal,
+                    captionText = captionText,
+                    language = language,
+                    noticeText = noticeText,
+                    isHold = isHold,
+                    isCompletion = isCompletion,
+                )
+                card.bindOptions(options, onOptionSelected)
 
-                if (shouldAnimateMove) {
-                    bannerAnimator?.cancel()
-                    bannerAnimator = ValueAnimator.ofInt(params.y, targetBannerY).apply {
-                        duration = 250L
-                        interpolator = DecelerateInterpolator()
-                        addUpdateListener { anim ->
-                            val curParams = stepCardParams ?: return@addUpdateListener
-                            val curCard = stepCardView ?: return@addUpdateListener
-                            curParams.y = anim.animatedValue as Int
-                            runCatching { windowManager.updateViewLayout(curCard, curParams) }
-                        }
-                        start()
-                    }
+                card.measure(
+                    View.MeasureSpec.makeMeasureSpec(bannerWidthPx, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                )
+                val measuredBannerH = card.measuredHeight.toFloat().coerceAtLeast(108f * density)
+                val isTopHint = CardPlacement.inferTopRegionTarget(targetRegionHint, captionText)
+                val preferBottom = if (userManualFlip != null) {
+                    userManualFlip == CardPlacement.Position.BOTTOM
                 } else {
-                    bannerAnimator?.cancel()
-                    params.y = targetBannerY
-                    runCatching { windowManager.updateViewLayout(card, params) }
+                    true
                 }
-            }
+                val effectiveTarget = if (targetBoundsPx != null && !isHold && !isCompletion) {
+                    CardPlacement.RectF(
+                        targetBoundsPx.left,
+                        targetBoundsPx.top,
+                        targetBoundsPx.right,
+                        targetBoundsPx.bottom,
+                    )
+                } else if (isTopHint && !isHold && !isCompletion) {
+                    // Keep top app-bar targets uncovered even before target bounds resolve or during recovery.
+                    CardPlacement.RectF(0f, insets.statusBarTop, screenW.toFloat(), insets.statusBarTop + 120f * density)
+                } else {
+                    CardPlacement.RectF(screenW / 2f, screenH * 0.25f, screenW / 2f + 1f, screenH * 0.25f + 1f)
+                }
 
-            val finalBannerRect = CardPlacement.RectF(
-                placement.cardRect.left,
-                placement.cardRect.top,
-                placement.cardRect.right,
-                placement.cardRect.top + measuredBannerH,
-            )
+                val placement = CardPlacement.computeBannerPlacement(
+                    screenWidth = screenW,
+                    screenHeight = screenH,
+                    targetInScreen = effectiveTarget,
+                    bannerHeight = measuredBannerH,
+                    insets = insets,
+                    horizontalMarginPx = centeredMarginPx,
+                    topGapPx = 10f * density,
+                    bottomGapPx = 18f * density,
+                    collisionPaddingPx = 44f * density,
+                    keyboardVisible = keyboardVisible,
+                    keyboardTopScreenY = keyboardTopPx ?: screenH,
+                    preferBottom = preferBottom,
+                )
+
+                val targetBannerX = placement.cardRect.left.toInt()
+                val targetBannerY = placement.cardRect.top.toInt()
+                stepCardParams?.let { params ->
+                    params.width = bannerWidthPx
+                    params.x = targetBannerX
+                    val shouldAnimateMove = animEnabled &&
+                        lastBannerPosition != null &&
+                        lastBannerPosition != placement.position &&
+                        params.y != targetBannerY
+                    lastBannerPosition = placement.position
+
+                    if (shouldAnimateMove) {
+                        bannerAnimator?.cancel()
+                        bannerAnimator = ValueAnimator.ofInt(params.y, targetBannerY).apply {
+                            duration = 150L
+                            interpolator = DecelerateInterpolator()
+                            addUpdateListener { anim ->
+                                val curParams = stepCardParams ?: return@addUpdateListener
+                                val curCard = stepCardView ?: return@addUpdateListener
+                                curParams.y = anim.animatedValue as Int
+                                runCatching { windowManager.updateViewLayout(curCard, curParams) }
+                            }
+                            start()
+                        }
+                    } else {
+                        bannerAnimator?.cancel()
+                        params.y = targetBannerY
+                        runCatching { windowManager.updateViewLayout(card, params) }
+                    }
+                }
+
+                finalBannerRect = CardPlacement.RectF(
+                    placement.cardRect.left,
+                    placement.cardRect.top,
+                    placement.cardRect.right,
+                    placement.cardRect.top + measuredBannerH,
+                )
+                activePosition = placement.position
+                lastBannerKey = candidateKey
+                lastBannerRect = finalBannerRect
+            }
 
             // 2. Highlight layer (full-screen pass-through)
             val shouldShowHighlightWindow = !isHold && !isCompletion &&
@@ -462,7 +543,7 @@ class OverlayManager(private val context: Context) {
                     }
                 }
                 val homeX = (finalBannerRect.left + finalBannerRect.right) / 2f
-                val homeY = if (placement.position == CardPlacement.Position.BOTTOM) {
+                val homeY = if (activePosition == CardPlacement.Position.BOTTOM) {
                     finalBannerRect.top
                 } else {
                     finalBannerRect.bottom
@@ -488,14 +569,16 @@ class OverlayManager(private val context: Context) {
         }
     }
 
-    fun showSuccessTick(onComplete: () -> Unit) {
+    fun showSuccessTick(onComplete: (() -> Unit)? = null) {
         if (!canDrawOverlays()) {
-            onComplete()
+            onComplete?.invoke()
             return
         }
         mainHandler.post {
             highlightView?.showTickMode()
-            mainHandler.postDelayed(onComplete, 400L)
+            if (onComplete != null) {
+                mainHandler.postDelayed(onComplete, 130L)
+            }
         }
     }
 
@@ -528,6 +611,8 @@ class OverlayManager(private val context: Context) {
         bannerAnimator?.cancel()
         bannerAnimator = null
         lastBannerPosition = null
+        lastBannerKey = null
+        lastBannerRect = null
         userManualFlip = null
         lastFlipStepIndex = -1
         stepCardView?.let { v ->
@@ -688,6 +773,7 @@ class OverlayManager(private val context: Context) {
         private var flightAnimator: ValueAnimator? = null
         private var activeStrongPulse: Boolean = false
         private var lastTargetForFlight: CardPlacement.RectF? = null
+        private var pendingLayoutRecheck: Boolean = false
 
         private val cursor = PointF()
         private val flightStart = PointF()
@@ -705,47 +791,53 @@ class OverlayManager(private val context: Context) {
         }
         private val cursorHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#B800E676")
+            color = SaarthiOverlayTheme.CURSOR_HALO
         }
         private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#8000E676")
+            color = SaarthiOverlayTheme.CURSOR_TRAIL
         }
         private val tetherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#4D00E676")
-            strokeWidth = 1.4f * density
+            color = SaarthiOverlayTheme.TETHER_LINE
+            strokeWidth = 1.6f * density
         }
 
         private val scrimPaint = Paint().apply {
             style = Paint.Style.FILL
-            color = Color.argb(28, 0, 0, 0)
+            color = Color.argb(24, 43, 27, 16)
         }
         private val glowOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#3300E676")
+            color = SaarthiOverlayTheme.GLOW_AMBER_OUTER
             strokeWidth = 12f * density
             strokeJoin = Paint.Join.ROUND
         }
         private val glowMidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#6600E676")
+            color = SaarthiOverlayTheme.GLOW_AMBER_MID
             strokeWidth = 6.5f * density
             strokeJoin = Paint.Join.ROUND
         }
         private val boxFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#1200E676")
+            color = SaarthiOverlayTheme.HIGHLIGHT_FILL
         }
-        private val mintStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val contrastStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#00E676")
+            color = SaarthiOverlayTheme.HIGHLIGHT_CONTRAST_OUTLINE
+            strokeWidth = 5.4f * density
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val goldStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = SaarthiOverlayTheme.HIGHLIGHT_GOLD
             strokeWidth = 3.2f * density
             strokeJoin = Paint.Join.ROUND
         }
         private val tickCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#00C853")
+            color = SaarthiOverlayTheme.STATUS_SUCCESS
         }
         private val tickMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -756,14 +848,14 @@ class OverlayManager(private val context: Context) {
         }
         private val arrowOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#0B2A18")
+            color = SaarthiOverlayTheme.INK_DARK
             strokeWidth = 4.5f * density
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
         private val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#00E676")
+            color = SaarthiOverlayTheme.HIGHLIGHT_GOLD
         }
 
         fun setHome(screenX: Float, screenY: Float) {
@@ -816,7 +908,20 @@ class OverlayManager(private val context: Context) {
             invalidate()
         }
 
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            if (pendingLayoutRecheck && width > 0 && height > 0) {
+                pendingLayoutRecheck = false
+                lastTargetForFlight?.let { target ->
+                    startCursorFlight(target, animationsEnabled)
+                }
+            }
+        }
+
         private fun startCursorFlight(targetInScreen: CardPlacement.RectF, animationsEnabled: Boolean) {
+            if (width == 0 || height == 0) {
+                pendingLayoutRecheck = true
+            }
             getLocationOnScreen(locationBuf)
             val ox = locationBuf[0].toFloat()
             val oy = locationBuf[1].toFloat()
@@ -849,7 +954,7 @@ class OverlayManager(private val context: Context) {
             }
             ringReveal = 0f
             flightAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 460L
+                duration = 210L
                 interpolator = flightInterpolator
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float
@@ -860,7 +965,7 @@ class OverlayManager(private val context: Context) {
                     )
                     trail.addLast(PointF(cursor.x, cursor.y))
                     while (trail.size > 10) trail.removeFirst()
-                    ringReveal = ((f - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    ringReveal = f.coerceIn(0f, 1f)
                     invalidate()
                 }
                 start()
@@ -989,20 +1094,23 @@ class OverlayManager(private val context: Context) {
             )
             val radius = 14f * density
 
-            // 1. Subtle mint highlight fill + multi-layer glowing mint border (clear transparent screen)
-            val alphaScale = (0.35f + 0.65f * ringReveal).coerceIn(0f, 1f)
-            boxFillPaint.alpha = (18 * alphaScale).toInt()
+            // 1. Warm gold highlight fill + dual-contrast espresso/amber glowing border
+            val alphaScale = (0.72f + 0.28f * ringReveal).coerceIn(0f, 1f)
+            boxFillPaint.alpha = (24 * alphaScale).toInt()
             canvas.drawRoundRect(pulsedBox, radius, radius, boxFillPaint)
 
-            glowOuterPaint.alpha = (55 * alphaScale).toInt()
+            glowOuterPaint.alpha = (68 * alphaScale).toInt()
             canvas.drawRoundRect(pulsedBox, radius, radius, glowOuterPaint)
 
-            glowMidPaint.alpha = (115 * alphaScale).toInt()
+            glowMidPaint.alpha = (120 * alphaScale).toInt()
             canvas.drawRoundRect(pulsedBox, radius, radius, glowMidPaint)
 
-            mintStrokePaint.color = Color.parseColor(if (showTick) "#69F0AE" else "#00E676")
-            mintStrokePaint.alpha = (255 * alphaScale).toInt()
-            canvas.drawRoundRect(pulsedBox, radius, radius, mintStrokePaint)
+            contrastStrokePaint.alpha = (204 * alphaScale).toInt()
+            canvas.drawRoundRect(pulsedBox, radius, radius, contrastStrokePaint)
+
+            goldStrokePaint.color = if (showTick) SaarthiOverlayTheme.STATUS_SUCCESS else SaarthiOverlayTheme.HIGHLIGHT_GOLD
+            goldStrokePaint.alpha = (255 * alphaScale).toInt()
+            canvas.drawRoundRect(pulsedBox, radius, radius, goldStrokePaint)
 
             if (showTick) {
                 drawCenterTick(canvas, cx, cy)
