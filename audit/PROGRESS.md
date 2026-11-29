@@ -77,6 +77,13 @@
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5.
 
+## S5 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/screen/PerceptionStrategy.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
+- Tests added: `perceptionStrategy_prefers_accessibility_and_blocks_sensitive` (`ScreenPerceptionTest.kt`).
+- Commands run: full suites (`./gradlew testDebugUnitTest --offline --parallel`, `flutter test`, `cd backend && pytest`) running after S5.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` and `flutter test` on a machine with Android/Flutter SDKs.
+
 ## SENSITIVE-EVENT — DONE-UNVERIFIED
 
 - Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
@@ -104,3 +111,10 @@
 - Tests added: expanded `guidedStrings_stay_single_language_and_concise` in `GuidanceAndOverlayTest.kt` to cover `listening`, `thinking`, `didntCatch`, `micOff`, `stopped`, `resumed`, `circleHint`, `circleNeedsVision`, `circleNothingFound`, `circleAsk` across `en`, `ta`, `hi`.
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5.
+
+## S5 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/screen/PerceptionStrategy.kt` (new), `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
+- Tests added: `perceptionStrategy_prefers_accessibility_and_blocks_sensitive` (`ScreenPerceptionTest.kt`).
+- Commands run: full suites (`./gradlew testDebugUnitTest --offline --parallel`, `flutter test`, `cd backend && pytest`) running after S5.
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` and `flutter test` on a machine with Android/Flutter SDKs.

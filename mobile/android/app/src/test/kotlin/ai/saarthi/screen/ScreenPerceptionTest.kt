@@ -215,4 +215,31 @@ class ScreenPerceptionTest {
         assertTrue(screenJson.getBoolean("sensitive"))
         assertEquals(0, screenJson.getJSONArray("elements").length())
     }
+
+    @Test
+    fun perceptionStrategy_prefers_accessibility_and_blocks_sensitive() {
+        val btn = RedactedElement("e0", "Settings", null, "settings", "text", listOf(0.1f, 0.2f, 0.9f, 0.3f), "top_center", true, true)
+        val normalSnap = RedactedSnapshot("p1", "com.whatsapp", "HomeActivity", listOf(btn), false, false, "en", "sig1", isSensitive = false)
+        val sensSnap = normalSnap.copy(isSensitive = true)
+
+        val dSens = PerceptionStrategy.decide(sensSnap, btn, confidence = 100, ambiguous = false)
+        assertEquals(PerceptionStrategy.Mode.SENSITIVE_BLOCKED, dSens.mode)
+        assertFalse(dSens.needsPixels)
+        assertFalse(PerceptionStrategy.isSatisfiable(dSens, visionAvailable = true))
+
+        val dA11y = PerceptionStrategy.decide(normalSnap, btn, confidence = 80, ambiguous = false)
+        assertEquals(PerceptionStrategy.Mode.ACCESSIBILITY_ONLY, dA11y.mode)
+        assertFalse(dA11y.needsPixels)
+
+        val dHybrid = PerceptionStrategy.decide(normalSnap, btn, confidence = 40, ambiguous = true)
+        assertEquals(PerceptionStrategy.Mode.HYBRID, dHybrid.mode)
+        assertTrue(dHybrid.needsPixels)
+        assertTrue(PerceptionStrategy.isSatisfiable(dHybrid, visionAvailable = false))
+
+        val dVision = PerceptionStrategy.decide(normalSnap, null, confidence = 0, ambiguous = false, selectedText = "")
+        assertEquals(PerceptionStrategy.Mode.VISION_ONLY, dVision.mode)
+        assertTrue(dVision.needsPixels)
+        assertFalse(PerceptionStrategy.isSatisfiable(dVision, visionAvailable = false))
+        assertTrue(PerceptionStrategy.isSatisfiable(dVision, visionAvailable = true))
+    }
 }
