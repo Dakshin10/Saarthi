@@ -120,8 +120,37 @@ class SaarthiHostApiImpl(
                     val deviceCtx = DeviceContextProvider.snapshot(context)
                     val list = deviceCtx.apps
                         .filter { it.launchable && it.enabled }
-                        .map { mapOf("label" to it.label, "packageName" to it.packageName) }
+                        .map {
+                            mapOf(
+                                "label" to it.label,
+                                "packageName" to it.packageName,
+                                "versionCode" to it.versionCode,
+                            )
+                        }
                     result.success(list)
+                }
+                "getDeviceProfile" -> {
+                    val oem = DeviceContextProvider.detectOemFamily()
+                    val osBuild = android.os.Build.DISPLAY ?: ""
+                    result.success(
+                        mapOf(
+                            "oemFamily" to oem,
+                            "osSkin" to DeviceContextProvider.detectOsSkin(oem, osBuild),
+                            "uiLocale" to DeviceContextProvider.currentUiLocale(),
+                            "osBuild" to osBuild,
+                            "deviceModel" to (android.os.Build.MODEL ?: ""),
+                            "androidSdk" to android.os.Build.VERSION.SDK_INT,
+                        )
+                    )
+                }
+                "getAppVersionCode" -> {
+                    val pkg = call.argument<String>("package").orEmpty()
+                    val verCode = if (pkg.isBlank()) {
+                        0L
+                    } else {
+                        DeviceContextProvider.getAppVersionCode(context.packageManager, pkg)
+                    }
+                    result.success(verCode)
                 }
                 "resolveInstalledApp" -> {
                     val query = call.argument<String>("query").orEmpty()

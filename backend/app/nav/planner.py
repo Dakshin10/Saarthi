@@ -31,7 +31,11 @@ from app.nav.graph import (
     dijkstra_path,
     load_app_graph,
 )
-from app.nav.search import search_destinations
+from app.nav.search import (
+    canonical_oem_candidates,
+    normalize_ui_locale,
+    search_destinations,
+)
 from app.safety.policy import compute_risk_tier
 
 _VALID_TARGET_ROLES: frozenset[str] = frozenset({
@@ -74,6 +78,10 @@ def infer_oem_from_device_model(device_model: str | None) -> str | None:
         return "samsung"
     if any(tok in low for tok in ("xiaomi", "redmi", "poco")):
         return "xiaomi"
+    if any(tok in low for tok in ("oppo", "realme", "oneplus")):
+        return "oppo_realme"
+    if any(tok in low for tok in ("vivo", "iqoo")):
+        return "vivo"
     if any(tok in low for tok in ("pixel", "sdk", "emulator", "gphone", "aosp")):
         return "aosp"
     return None
@@ -399,54 +407,34 @@ def nav_path_to_plan(
     )
 
 
-async def plan_from_nav_kb(
+async def _solve_kb_candidate(
     db: AsyncSession,
     *,
-    query: str,
-    app_package: str | None = None,
-    from_signature: str | None = None,
-    current_package: str | None = None,
-    language: str = "en",
-    oem: str | None = None,
-    min_score: float = 0.45,
+    clean_query: str,
+    app_package: str | None,
+    from_signature: str | None,
+    current_package: str | None,
+    language: str,
+    search_lang: str,
+    oem: str | None,
+    system_lang: str | None,
+    min_score: float,
+    require_locale_independent: bool = False,
 ) -> tuple[Plan, NavDestination] | None:
-    """
-    Search NavDestinations and solve shortest path from current screen signature
-    (or app entry screen) using Dijkstra. Returns (Plan, NavDestination) or None.
-    """
-    clean_query = query.strip()
-    if not clean_query:
-        return None
-
-    search_lang = (
-        "ta" if language.startswith("ta") else ("hi" if language.startswith("hi") else "en")
-    )
-
     matches = await search_destinations(
         db,
         clean_query,
         app_package=app_package,
         language=search_lang,
         oem=oem,
+        system_lang=system_lang,
         top_k=5,
         fallback_on_rate_limit=True,
     )
-    if (not matches or matches[0].score < min_score) and oem is not None:
-        matches = await search_destinations(
-            db,
-            clean_query,
-            app_package=app_package,
-            language=search_lang,
-            oem=None,
-            top_k=5,
-            fallback_on_rate_limit=True,
-        )
-
     if not matches or matches[0].score < min_score:
         return None
 
-    top = matches[0]
-    dest = top.destination
+    dest = matches[0].destination
     graph = await load_app_graph(
         db,
         dest.app.package,
@@ -458,7 +446,6 @@ async def plan_from_nav_kb(
     if graph is None:
         return None
 
-    # Prefer planning from the user's current live screen when known in the graph
     path: NavPathResult | None = None
     if from_signature and from_signature in graph.screens and current_package == dest.app.package:
         cand_path = dijkstra_path(graph, from_signature, dest.id)
@@ -474,6 +461,11 @@ async def plan_from_nav_kb(
     if path is None or not path.steps:
         return None
 
+    if require_locale_independent and (
+        not path.edges or any(not edge.locale_independent for edge in path.edges)
+    ):
+        return None
+
     labels_by_sig = await _load_screen_labels(db, graph.app_id)
     plan = nav_path_to_plan(
         path,
@@ -483,3 +475,72 @@ async def plan_from_nav_kb(
         goal=dest.breadcrumb,
     )
     return plan, dest
+
+
+async def plan_from_nav_kb(
+    db: AsyncSession,
+    *,
+    query: str,
+    app_package: str | None = None,
+    from_signature: str | None = None,
+    current_package: str | None = None,
+    language: str = "en",
+    oem: str | None = None,
+    system_lang: str | None = None,
+    min_score: float = 0.45,
+) -> tuple[Plan, NavDestination] | None:
+    """
+    Search NavDestinations and solve shortest path from current screen signature
+    (or app entry screen) using Dijkstra. Filters by `(package, oem, system_lang)` and
+    only falls back across locales on the same OEM when every edge is locale-independent.
+    """
+    clean_query = query.strip()
+    if not clean_query:
+        return None
+
+    search_lang = (
+        "ta" if language.startswith("ta") else ("hi" if language.startswith("hi") else "en")
+    )
+    oem_candidates: list[str | None] = (
+        [*canonical_oem_candidates(oem), None] if oem else [None]
+    )
+    target_sys_lang = normalize_ui_locale(system_lang) if system_lang else None
+
+    # 1. Exact OEM/alias + system_lang match (or all locales when system_lang omitted)
+    for cand_oem in oem_candidates:
+        result = await _solve_kb_candidate(
+            db,
+            clean_query=clean_query,
+            app_package=app_package,
+            from_signature=from_signature,
+            current_package=current_package,
+            language=language,
+            search_lang=search_lang,
+            oem=cand_oem,
+            system_lang=target_sys_lang,
+            min_score=min_score,
+            require_locale_independent=False,
+        )
+        if result is not None:
+            return result
+
+    # 2. Cross-locale fallback on matching OEM ONLY when every edge is locale-independent
+    if target_sys_lang is not None:
+        for cand_oem in oem_candidates:
+            result = await _solve_kb_candidate(
+                db,
+                clean_query=clean_query,
+                app_package=app_package,
+                from_signature=from_signature,
+                current_package=current_package,
+                language=language,
+                search_lang=search_lang,
+                oem=cand_oem,
+                system_lang=None,
+                min_score=min_score,
+                require_locale_independent=True,
+            )
+            if result is not None:
+                return result
+
+    return None

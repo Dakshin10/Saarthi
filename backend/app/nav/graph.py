@@ -242,6 +242,7 @@ async def load_app_graph(
             status=NavEdgeStatus(er.status),
             step_caption=er.step_caption,
             speech_text=er.speech_text,
+            locale_independent=bool(getattr(er, "locale_independent", False)),
         )
         edges_by_from.setdefault(edge.from_signature, []).append(edge)
 

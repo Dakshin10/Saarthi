@@ -25,6 +25,7 @@ data class DeviceApp(
     val packageName: String,
     val launchable: Boolean,
     val enabled: Boolean = true,
+    val versionCode: Long = 0L,
 )
 
 data class AppResolution(
@@ -55,6 +56,10 @@ data class DeviceContext(
     val discoveryFailed: Boolean = false,
     val knownLabelToPackage: Map<String, String> = emptyMap(),
     val inventoryIsComplete: Boolean = false,
+    val oemFamily: String = "aosp",
+    val osSkin: String = "stock",
+    val uiLocale: String = "en",
+    val osBuild: String = "",
 ) {
     fun resolveApp(
         query: String,

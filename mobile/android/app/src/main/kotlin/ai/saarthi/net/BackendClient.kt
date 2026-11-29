@@ -41,12 +41,24 @@ class BackendClient(
         deviceJwt = jwt
     }
 
-    suspend fun registerDevice(appVersion: String, androidSdk: Int, deviceModel: String): String =
+    suspend fun registerDevice(
+        appVersion: String,
+        androidSdk: Int,
+        deviceModel: String,
+        oemFamily: String? = null,
+        osSkin: String? = null,
+        osBuild: String? = null,
+        locale: String? = null,
+    ): String =
         withContext(Dispatchers.IO) {
             val payload = JSONObject().apply {
                 put("app_version", appVersion)
                 put("android_sdk", androidSdk)
                 put("device_model", deviceModel)
+                if (!oemFamily.isNullOrBlank()) put("oem_family", oemFamily)
+                if (!osSkin.isNullOrBlank()) put("os_skin", osSkin)
+                if (!osBuild.isNullOrBlank()) put("os_build", osBuild)
+                if (!locale.isNullOrBlank()) put("locale", locale)
             }
             val req = Request.Builder()
                 .url("$baseUrl/v1/devices/register")
@@ -60,9 +72,21 @@ class BackendClient(
             }
         }
 
-    suspend fun createSession(entryPoint: String = "bubble_mic"): String =
+    suspend fun createSession(
+        entryPoint: String = "bubble_mic",
+        uiLocale: String? = null,
+        oemFamily: String? = null,
+        osSkin: String? = null,
+        osBuild: String? = null,
+    ): String =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject().put("entry_point", entryPoint)
+            val payload = JSONObject().apply {
+                put("entry_point", entryPoint)
+                if (!uiLocale.isNullOrBlank()) put("ui_locale", uiLocale)
+                if (!oemFamily.isNullOrBlank()) put("oem_family", oemFamily)
+                if (!osSkin.isNullOrBlank()) put("os_skin", osSkin)
+                if (!osBuild.isNullOrBlank()) put("os_build", osBuild)
+            }
             val req = authBuilder("$baseUrl/v1/sessions")
                 .post(payload.toString().toRequestBody(jsonMedia))
                 .build()

@@ -24,6 +24,9 @@ class RegisterRequest(BaseModel):
     app_version: str
     android_sdk: int | None = None
     device_model: str | None = None
+    oem_family: str | None = None
+    os_skin: str | None = None
+    os_build: str | None = None
     locale: str | None = None
 
 
@@ -49,7 +52,7 @@ async def register(
         install_id=install_id,
         app_version=body.app_version,
         android_sdk=body.android_sdk,
-        device_model=body.device_model,
+        device_model=body.device_model or body.oem_family,
         status="active",
     )
     db.add(install)

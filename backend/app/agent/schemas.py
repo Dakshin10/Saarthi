@@ -198,6 +198,7 @@ class UtterancePayload(BaseModel):
     stt_latency_ms: int | None = None
     audio_seconds: float = 0.0
     device_apps: list[DeviceAppItem] = Field(default_factory=list)
+    target_app_version_code: int | None = None
 
 
 class ScreenChangedPayload(BaseModel):
@@ -579,6 +580,7 @@ class NavEdge(BaseModel):
     status: NavEdgeStatus = NavEdgeStatus.active
     step_caption: str | None = None
     speech_text: str | None = None
+    locale_independent: bool = False
 
 
 class NavDescriptions(BaseModel):

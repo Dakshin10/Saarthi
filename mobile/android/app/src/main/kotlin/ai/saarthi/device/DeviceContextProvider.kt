@@ -6,12 +6,55 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.core.content.pm.PackageInfoCompat
+import java.util.Locale
 
 /**
  * Builds a [DeviceContext] from PackageManager without requiring QUERY_ALL_PACKAGES.
  * Distinguishes discovery failure from genuine absence.
  */
 object DeviceContextProvider {
+
+    fun detectOemFamily(
+        manufacturer: String = Build.MANUFACTURER ?: "",
+        brand: String = Build.BRAND ?: "",
+    ): String {
+        val combined = "$manufacturer $brand".lowercase(Locale.ROOT)
+        return when {
+            "samsung" in combined -> "samsung"
+            listOf("xiaomi", "redmi", "poco").any { it in combined } -> "xiaomi"
+            listOf("oppo", "realme", "oneplus").any { it in combined } -> "oppo_realme"
+            listOf("vivo", "iqoo").any { it in combined } -> "vivo"
+            "google" in combined || "pixel" in combined -> "pixel"
+            else -> "aosp"
+        }
+    }
+
+    fun detectOsSkin(
+        oemFamily: String,
+        display: String = Build.DISPLAY ?: "",
+    ): String {
+        val low = display.lowercase(Locale.ROOT)
+        return when (oemFamily) {
+            "samsung" -> "one_ui"
+            "xiaomi" -> if ("os" in low || "hyper" in low) "hyperos" else "miui"
+            "oppo_realme" -> "coloros_realmeui"
+            "vivo" -> if ("origin" in low) "originos" else "funtouch"
+            else -> "stock"
+        }
+    }
+
+    fun currentUiLocale(locale: Locale = Locale.getDefault()): String {
+        val tag = runCatching { locale.toLanguageTag() }.getOrDefault("").trim()
+        if (tag.isNotBlank() && tag != "und") return tag
+        return locale.language.ifBlank { "en" }
+    }
+
+    fun getAppVersionCode(packageManager: PackageManager, packageName: String): Long =
+        runCatching {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            PackageInfoCompat.getLongVersionCode(info)
+        }.getOrDefault(0L)
 
     private const val CACHE_TTL_MS = 15_000L
 
@@ -156,6 +199,11 @@ object DeviceContextProvider {
         val pm = context.packageManager
         var discoveryFailed = false
 
+        val oemFamily = detectOemFamily()
+        val osBuild = Build.DISPLAY ?: ""
+        val osSkin = detectOsSkin(oemFamily, osBuild)
+        val uiLocale = currentUiLocale()
+
         val discovered = try {
             val main = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
             pm.queryIntentActivities(main, 0).mapNotNull { info ->
@@ -166,6 +214,7 @@ object DeviceContextProvider {
                     packageName = pkg,
                     launchable = runCatching { pm.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false),
                     enabled = true,
+                    versionCode = getAppVersionCode(pm, pkg),
                 )
             }.distinctBy { it.packageName }
         } catch (_: Exception) {
@@ -194,6 +243,10 @@ object DeviceContextProvider {
             discoveryFailed = discoveryFailed,
             knownLabelToPackage = KNOWN_APP_PACKAGES,
             inventoryIsComplete = false,
+            oemFamily = oemFamily,
+            osSkin = osSkin,
+            uiLocale = uiLocale,
+            osBuild = osBuild,
         ).also { ctx ->
             if (!ctx.discoveryFailed) {
                 cachedContext = ctx

@@ -74,6 +74,9 @@ _GRAPH = create_graph()
 class CreateSessionRequest(BaseModel):
     entry_point: str = "home_mic"
     ui_locale: str | None = None
+    oem_family: str | None = None
+    os_skin: str | None = None
+    os_build: str | None = None
 
 
 def _locale_to_language(locale: str | None) -> str | None:
@@ -201,7 +204,9 @@ async def _run_agent(
     inst_row = inst_res.scalar_one_or_none()
     if inst_row is not None:
         state.device_model = inst_row.device_model
-        state.oem = infer_oem_from_device_model(inst_row.device_model)
+        inferred_oem = infer_oem_from_device_model(inst_row.device_model)
+        if state.oem is None and inferred_oem is not None:
+            state.oem = inferred_oem
 
     pref_res = await db.execute(
         select(Preference).where(Preference.install_id == install_id)
@@ -219,6 +224,8 @@ async def _run_agent(
                 {"label": app.label, "package_name": app.package_name}
                 for app in event.utterance.device_apps
             ]
+        if event.utterance.target_app_version_code is not None:
+            state.target_app_version_code = event.utterance.target_app_version_code
     if event.screen:
         state.last_snapshot = state.snapshot
         state.snapshot = event.screen.model_dump()
@@ -369,13 +376,27 @@ async def create_session(
     prefs = _prefs_from_row(pref_row)
 
     await db.commit()
+    init_oem = (
+        body.oem_family.strip().lower()
+        if (body and body.oem_family)
+        else None
+    )
+    init_locale = body.ui_locale if (body and body.ui_locale) else None
     with session_span(
         "session.create",
         **{"session.id": session_id, "install.id": install_id, "transport": "http"},
     ):
         await get_session_store().save(
             session_id,
-            SessionState(session_id=session_id, install_id=install_id, prefs=prefs),
+            SessionState(
+                session_id=session_id,
+                install_id=install_id,
+                prefs=prefs,
+                oem=init_oem,
+                os_skin=body.os_skin if body else None,
+                os_build=body.os_build if body else None,
+                ui_locale=init_locale,
+            ),
         )
     log.info("session_created", session_id=session_id, install_id=install_id)
     return CreateSessionResponse(session_id=session_id, prefs=prefs)

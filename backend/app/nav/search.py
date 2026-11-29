@@ -49,6 +49,41 @@ def normalize_search_lang(language: str | None, query: str = "") -> str:
     return "en"
 
 
+def normalize_ui_locale(locale: str | None) -> str:
+    """Map BCP-47 locale tags (e.g. ta-IN, hi-IN, en-US) to KB system_lang keys."""
+    if not locale:
+        return "en"
+    low = locale.strip().lower().replace("_", "-")
+    if low.startswith("ta"):
+        return "ta"
+    if low.startswith("hi"):
+        return "hi"
+    return "en"
+
+
+def canonical_oem_candidates(oem: str | None) -> list[str]:
+    """Ordered KB OEM keys to check for a detected OEM family."""
+    if not oem:
+        return []
+    low = oem.strip().lower()
+    mapping: dict[str, list[str]] = {
+        "pixel": ["pixel", "aosp", "generic"],
+        "aosp": ["aosp", "pixel", "generic"],
+        "samsung": ["samsung", "generic"],
+        "xiaomi": ["xiaomi", "generic"],
+        "redmi": ["xiaomi", "generic"],
+        "poco": ["xiaomi", "generic"],
+        "oppo": ["oppo_realme", "generic"],
+        "realme": ["oppo_realme", "generic"],
+        "oneplus": ["oppo_realme", "generic"],
+        "oppo_realme": ["oppo_realme", "generic"],
+        "vivo": ["vivo", "generic"],
+        "iqoo": ["vivo", "generic"],
+        "generic": ["generic"],
+    }
+    return list(mapping.get(low, [low, "generic"]))
+
+
 def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.0

@@ -140,6 +140,7 @@ class SaarthiBackendApi {
   bool _prefsLoaded = false;
   bool? _isEmulatorCached;
   List<Map<String, String>> _installedApps = const [];
+  Map<String, dynamic>? _deviceProfile;
   String? _activeBase;
   String? _deviceJwt;
   String? _sessionId;
@@ -392,6 +393,11 @@ class SaarthiBackendApi {
       _installedApps = await SaarthiBridge.getInstalledApps();
     }
     try {
+      final matchedLocal = await SaarthiBridge.resolveInstalledApp(message);
+      final targetPkg = matchedLocal?['packageName'];
+      final targetVerCode = (targetPkg != null && targetPkg.isNotEmpty)
+          ? await SaarthiBridge.getAppVersionCode(targetPkg)
+          : null;
       await _ensureSession(lang);
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
         _eventSeq++;
@@ -408,6 +414,8 @@ class SaarthiBackendApi {
                 'utterance': {
                   'text': message,
                   if (_installedApps.isNotEmpty) 'device_apps': _installedApps,
+                  if (targetVerCode != null && targetVerCode > 0)
+                    'target_app_version_code': targetVerCode,
                 },
               }),
             )
@@ -923,6 +931,19 @@ class SaarthiBackendApi {
     Duration timeout,
   ) async {
     try {
+      _deviceProfile ??= await SaarthiBridge.getDeviceProfile();
+      final profile = _deviceProfile;
+      final deviceModel = profile?['deviceModel']?.toString();
+      final oemFamily = profile?['oemFamily']?.toString();
+      final osSkin = profile?['osSkin']?.toString();
+      final osBuild = profile?['osBuild']?.toString();
+      final uiLocale = (profile?['uiLocale']?.toString().isNotEmpty ?? false)
+          ? profile!['uiLocale'].toString()
+          : lang.code;
+      final androidSdk = profile?['androidSdk'] is int
+          ? profile!['androidSdk'] as int
+          : int.tryParse(profile?['androidSdk']?.toString() ?? '');
+
       final reg = await _client
           .post(
             Uri.parse('$base/v1/devices/register'),
@@ -931,6 +952,13 @@ class SaarthiBackendApi {
               'app_version': '0.1.0',
               'platform': 'android',
               'locale': lang.code,
+              if (androidSdk != null) 'android_sdk': androidSdk,
+              if (deviceModel != null && deviceModel.isNotEmpty)
+                'device_model': deviceModel,
+              if (oemFamily != null && oemFamily.isNotEmpty)
+                'oem_family': oemFamily,
+              if (osSkin != null && osSkin.isNotEmpty) 'os_skin': osSkin,
+              if (osBuild != null && osBuild.isNotEmpty) 'os_build': osBuild,
             }),
           )
           .timeout(timeout);
@@ -949,7 +977,11 @@ class SaarthiBackendApi {
             },
             body: jsonEncode({
               'entry_point': 'chat_msg',
-              'ui_locale': lang.code,
+              'ui_locale': uiLocale,
+              if (oemFamily != null && oemFamily.isNotEmpty)
+                'oem_family': oemFamily,
+              if (osSkin != null && osSkin.isNotEmpty) 'os_skin': osSkin,
+              if (osBuild != null && osBuild.isNotEmpty) 'os_build': osBuild,
             }),
           )
           .timeout(timeout);

@@ -272,6 +272,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                         current_package=snap.get("package"),
                         language=state.prefs.language,
                         oem=state.oem,
+                        system_lang=state.ui_locale,
                         min_score=settings.confirm_threshold,
                     )
                     if kb_result is not None:

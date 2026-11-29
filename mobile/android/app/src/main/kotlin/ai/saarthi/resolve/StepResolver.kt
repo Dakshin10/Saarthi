@@ -3,6 +3,8 @@ package ai.saarthi.resolve
 import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.screen.RedactedElement
 import ai.saarthi.screen.RedactedSnapshot
+import java.text.Normalizer
+import java.util.Locale
 
 /**
  * StepResolver — fast-path on-device matcher (P11, 01 §6, hardened with ScreenSaathi TargetResolver).
@@ -80,7 +82,11 @@ object StepResolver {
             candidates.any { c -> labelsNorm.any { l -> c == l } } -> 0.48f
             candidates.any { c -> labelsNorm.any { l -> stripped(c).isNotEmpty() && stripped(c) == stripped(l) } } -> 0.45f
             candidates.any { c ->
-                labelsNorm.any { l -> startsWithWord(c, l) || tokenRatio(c, l) >= 0.85f }
+                labelsNorm.any { l ->
+                    startsWithWord(c, l) ||
+                        tokenRatio(c, l) >= 0.85f ||
+                        (minOf(c.length, l.length) >= 4 && normalizedEditSimilarity(c, l) >= 0.85f)
+                }
             } -> 0.38f
             candidates.any { c -> labelsNorm.any { l -> containsWord(c, l) } } -> 0.35f
             else -> 0f
@@ -102,7 +108,46 @@ object StepResolver {
         return score
     }
 
-    private fun normalizeText(s: String): String = s.trim().lowercase()
+    /**
+     * Unicode NFKC + zero-width strip + Latin diacritic strip + whitespace collapse.
+     * Preserves Tamil and Devanagari dependent vowel signs/viramas so Indic words keep distinct shapes.
+     */
+    fun normalizeForLocaleMatch(s: String): String {
+        val zeroWidthStripped = s.replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+        val nfkc = Normalizer.normalize(zeroWidthStripped, Normalizer.Form.NFKC)
+        val nfd = Normalizer.normalize(nfkc, Normalizer.Form.NFD)
+        val latinDiacriticsStripped = nfd.replace(Regex("[\\u0300-\\u036F]"), "")
+        return Normalizer.normalize(latinDiacriticsStripped, Normalizer.Form.NFC)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .lowercase(Locale.ROOT)
+    }
+
+    /** Normalized Levenshtein similarity in [0f, 1f] for minor OEM phrasing/typo tolerance. */
+    fun normalizedEditSimilarity(a: String, b: String): Float {
+        if (a == b) return 1f
+        if (a.isEmpty() || b.isEmpty()) return 0f
+        val maxLen = maxOf(a.length, b.length)
+        if (maxLen > 96) return 0f
+        val prev = IntArray(b.length + 1) { it }
+        val curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            val ca = a[i - 1]
+            for (j in 1..b.length) {
+                val cost = if (ca == b[j - 1]) 0 else 1
+                curr[j] = minOf(
+                    curr[j - 1] + 1,
+                    prev[j] + 1,
+                    prev[j - 1] + cost,
+                )
+            }
+            System.arraycopy(curr, 0, prev, 0, prev.size)
+        }
+        return 1f - (prev[b.length].toFloat() / maxLen.toFloat())
+    }
+
+    private fun normalizeText(s: String): String = normalizeForLocaleMatch(s)
 
     /** Drops separators so "wi-fi", "wi fi", and "wifi" compare equal. */
     private fun stripped(s: String): String = s.replace(Regex("[^\\p{L}\\p{N}]"), "")

@@ -213,6 +213,30 @@ class SaarthiBridge {
     }
   }
 
+  static Future<Map<String, dynamic>?> getDeviceProfile() async {
+    try {
+      final raw =
+          await _channel.invokeMapMethod<String, dynamic>('getDeviceProfile');
+      return raw;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int?> getAppVersionCode(String packageName) async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>(
+        'getAppVersionCode',
+        {'package': packageName},
+      );
+      if (raw is int) return raw;
+      if (raw is num) return raw.toInt();
+      return int.tryParse(raw?.toString() ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<Map<String, String>?> resolveInstalledApp(String query) async {
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(

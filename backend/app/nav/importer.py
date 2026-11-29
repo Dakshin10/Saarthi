@@ -415,6 +415,7 @@ async def upsert_nav_edge(
             status=edge.status.value,
             step_caption=edge.step_caption,
             speech_text=edge.speech_text,
+            locale_independent=edge.locale_independent,
         )
         db.add(row)
         await db.flush()
@@ -426,6 +427,8 @@ async def upsert_nav_edge(
             row.step_caption = edge.step_caption
         if edge.speech_text:
             row.speech_text = edge.speech_text
+        if edge.locale_independent:
+            row.locale_independent = True
         row.last_verified = now
     return row
 
