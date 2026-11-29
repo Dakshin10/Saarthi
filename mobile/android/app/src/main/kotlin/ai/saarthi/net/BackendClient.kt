@@ -71,8 +71,35 @@ class BackendClient(
         snapshot: RedactedSnapshot? = null, // G3: RedactedSnapshot only
         stepId: String? = null,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val payload = JSONObject().apply {
-            put("event_seq", eventSeq)
+        val payload = buildEventPayload(eventSeq, eventType, transcript, snapshot, stepId)
+        val req = authBuilder("$baseUrl/v1/sessions/$sessionId/events")
+            .post(payload.toString().toRequestBody(jsonMedia))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            JSONObject(resp.body?.string() ?: "{}")
+        }
+    }
+
+    internal fun buildEventPayload(
+        eventSeq: Int,
+        eventType: String,
+        transcript: String? = null,
+        snapshot: RedactedSnapshot? = null,
+        stepId: String? = null,
+    ): JSONObject = JSONObject().apply {
+        put("event_seq", eventSeq)
+        if (snapshot != null && snapshot.isSensitive) {
+            put("type", "SENSITIVE")
+            put(
+                "sensitive",
+                JSONObject().apply {
+                    put("entered", true)
+                    put("reason", "on_device_redactor")
+                    put("package", snapshot.packageName)
+                },
+            )
+            put("screen", snapshotToJson(snapshot))
+        } else {
             put("type", eventType)
             if (transcript != null) {
                 put("utterance", JSONObject().put("text", transcript))
@@ -80,15 +107,9 @@ class BackendClient(
             if (snapshot != null) {
                 put("screen", snapshotToJson(snapshot))
             }
-            if (stepId != null) {
-                put("task_context", JSONObject().put("current_step_id", stepId))
-            }
         }
-        val req = authBuilder("$baseUrl/v1/sessions/$sessionId/events")
-            .post(payload.toString().toRequestBody(jsonMedia))
-            .build()
-        client.newCall(req).execute().use { resp ->
-            JSONObject(resp.body?.string() ?: "{}")
+        if (stepId != null) {
+            put("task_context", JSONObject().put("current_step_id", stepId))
         }
     }
 
@@ -100,6 +121,7 @@ class BackendClient(
         expectedPackage: String? = null,
         language: String = "en",
     ): DirectiveDto? = withContext(Dispatchers.IO) {
+        if (snapshot.isSensitive) return@withContext null
         val payload = JSONObject().apply {
             put("event_seq", eventSeq)
             put("screen", snapshotToJson(snapshot))
@@ -146,29 +168,31 @@ class BackendClient(
         return b
     }
 
-    private fun snapshotToJson(s: RedactedSnapshot): JSONObject = JSONObject().apply {
+    internal fun snapshotToJson(s: RedactedSnapshot): JSONObject = JSONObject().apply {
         put("snapshot_id", s.snapshotId)
         put("package", s.packageName)
         put("window_class", s.windowClass ?: JSONObject.NULL)
         put("screen_signature", s.signature)
         put("keyboard_visible", s.imeVisible)
-        put("sensitive", false)
+        put("sensitive", s.isSensitive)
         put("truncated", s.truncated)
         val arr = JSONArray()
-        for (el in s.elements) {
-            arr.put(
-                JSONObject().apply {
-                    put("id", el.id)
-                    put("role", el.role)
-                    put("text", el.text ?: JSONObject.NULL)
-                    put("desc", el.contentDesc ?: JSONObject.NULL)
-                    put("view_id", el.viewId ?: JSONObject.NULL)
-                    put("clickable", el.clickable)
-                    put("visible", el.visible)
-                    put("region", el.region)
-                    put("bounds_norm", JSONArray(el.boundsNorm.map { it.toDouble() }))
-                }
-            )
+        if (!s.isSensitive) {
+            for (el in s.elements) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", el.id)
+                        put("role", el.role)
+                        put("text", el.text ?: JSONObject.NULL)
+                        put("desc", el.contentDesc ?: JSONObject.NULL)
+                        put("view_id", el.viewId ?: JSONObject.NULL)
+                        put("clickable", el.clickable)
+                        put("visible", el.visible)
+                        put("region", el.region)
+                        put("bounds_norm", JSONArray(el.boundsNorm.map { it.toDouble() }))
+                    }
+                )
+            }
         }
         put("elements", arr)
     }

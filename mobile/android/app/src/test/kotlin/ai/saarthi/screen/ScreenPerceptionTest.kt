@@ -187,4 +187,32 @@ class ScreenPerceptionTest {
         assertEquals("Amma", allowed.elements[0].text)
         assertEquals("[message]", allowed.elements[1].text)
     }
+
+    @Test
+    fun backendClient_sends_sensitive_event_with_zero_elements() {
+        val sensitiveSnap = RedactedSnapshot(
+            snapshotId = "sens_1",
+            packageName = "com.phonepe.app",
+            windowClass = "PayActivity",
+            elements = listOf(
+                RedactedElement("e0", "Pay ₹500", null, "pay_btn", "button", listOf(0.1f, 0.8f, 0.9f, 0.9f), "bottom_center", true, true),
+            ),
+            truncated = false,
+            imeVisible = false,
+            uiLocaleGuess = "en",
+            signature = "sig_sens",
+            isSensitive = true,
+        )
+        val client = ai.saarthi.net.BackendClient("https://api.example.com", ai.saarthi.net.TokenStore())
+        val payload = client.buildEventPayload(
+            eventSeq = 3,
+            eventType = "SCREEN_CHANGED",
+            snapshot = sensitiveSnap,
+        )
+        assertEquals("SENSITIVE", payload.getString("type"))
+        assertTrue(payload.getJSONObject("sensitive").getBoolean("entered"))
+        val screenJson = payload.getJSONObject("screen")
+        assertTrue(screenJson.getBoolean("sensitive"))
+        assertEquals(0, screenJson.getJSONArray("elements").length())
+    }
 }

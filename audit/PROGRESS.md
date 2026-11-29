@@ -55,3 +55,10 @@
 - Tests added: `redactor_masks_whatsapp_chat_rows_unless_matching_target_label` (`ScreenPerceptionTest.kt`), `postconditionEvaluator_checks_element_checked_state` (`GuidanceAndOverlayTest.kt`).
 - Commands run: deferred in batch mode (full Gradle suite runs after S5).
 - Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
+
+## SENSITIVE-EVENT — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/net/BackendClient.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
+- Tests added: `backendClient_sends_sensitive_event_with_zero_elements` (`ScreenPerceptionTest.kt`).
+- Commands run: deferred in batch mode (full Gradle suite runs after S5).
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
