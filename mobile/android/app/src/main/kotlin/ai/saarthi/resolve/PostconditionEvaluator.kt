@@ -54,7 +54,8 @@ object PostconditionEvaluator {
                 snapshot.elements.any { el ->
                     val label = (el.text ?: el.contentDesc ?: "").trim().lowercase()
                     label in wanted &&
-                        (postcondition.role == null || el.role == postcondition.role)
+                        (postcondition.role == null || el.role == postcondition.role) &&
+                        (postcondition.checked == null || el.checked == postcondition.checked)
                 }
             }
 

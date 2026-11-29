@@ -43,6 +43,7 @@ object ScreenNormalizer {
         windowClass: String?,
         rawNodes: List<RawNode>,
         imeVisible: Boolean = false,
+        allowedTargetLabels: Set<String> = emptySet(),
     ): RedactedSnapshot? {
         return try {
             val isDenyPkg = packageName in DENY_PACKAGES
@@ -68,11 +69,11 @@ object ScreenNormalizer {
 
                 val redactedText = rawText?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true
-                    Redactor.redactText(it)
+                    Redactor.redactChatRowText(packageName, node.viewId, it, allowedTargetLabels)
                 }
                 val redactedDesc = rawDesc?.let {
                     if (Redactor.isSensitiveOtpContext(it)) sensitive = true
-                    Redactor.redactText(it)
+                    Redactor.redactChatRowText(packageName, node.viewId, it, allowedTargetLabels)
                 }
 
                 RedactedElement(
@@ -85,6 +86,7 @@ object ScreenNormalizer {
                     region = computeRegion(node.boundsNorm),
                     clickable = node.clickable,
                     visible = node.visible,
+                    checked = node.checked,
                 )
             }
 

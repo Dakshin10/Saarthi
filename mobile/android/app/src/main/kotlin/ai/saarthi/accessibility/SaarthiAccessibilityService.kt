@@ -657,11 +657,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     break
                 }
 
+                val allowedLabels = steps[idx].labels.toSet()
                 val snap = ScreenNormalizer.normalizeAndRedact(
                     snapshotId = "live_${System.currentTimeMillis()}",
                     packageName = root.packageName?.toString() ?: pkg,
                     windowClass = root.className?.toString(),
                     rawNodes = rawNodes,
+                    allowedTargetLabels = allowedLabels,
                 )
                 if (snap != null && latestSnap == null) {
                     latestSnap = snap

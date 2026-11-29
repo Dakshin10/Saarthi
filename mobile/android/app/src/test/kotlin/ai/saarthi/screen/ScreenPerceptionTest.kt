@@ -129,4 +129,62 @@ class ScreenPerceptionTest {
         )
         assertTrue(gateSettled.resolveNow)
     }
+
+    @Test
+    fun redactor_masks_whatsapp_chat_rows_unless_matching_target_label() {
+        val nodes = listOf(
+            ScreenNormalizer.RawNode(
+                text = "Amma",
+                desc = null,
+                viewId = "com.whatsapp:id/conversations_row_contact_name",
+                role = "text",
+                boundsNorm = listOf(0.1, 0.2, 0.6, 0.25),
+                clickable = true,
+                checked = null,
+                visible = true,
+            ),
+            ScreenNormalizer.RawNode(
+                text = "Reached home safely",
+                desc = null,
+                viewId = "com.whatsapp:id/conversations_row_message",
+                role = "text",
+                boundsNorm = listOf(0.1, 0.26, 0.8, 0.3),
+                clickable = false,
+                checked = null,
+                visible = true,
+            ),
+            ScreenNormalizer.RawNode(
+                text = "Settings",
+                desc = null,
+                viewId = "com.whatsapp:id/title",
+                role = "text",
+                boundsNorm = listOf(0.1, 0.4, 0.5, 0.45),
+                clickable = true,
+                checked = true,
+                visible = true,
+            ),
+        )
+        val masked = ScreenNormalizer.normalizeAndRedact(
+            snapshotId = "wa_1",
+            packageName = "com.whatsapp",
+            windowClass = "HomeActivity",
+            rawNodes = nodes,
+            allowedTargetLabels = setOf("Settings"),
+        )!!
+        assertEquals("[contact]", masked.elements[0].text)
+        assertEquals("[message]", masked.elements[1].text)
+        assertEquals("Settings", masked.elements[2].text)
+        assertEquals(true, masked.elements[2].checked)
+
+        // When target label explicitly matches contact, it is preserved for resolution
+        val allowed = ScreenNormalizer.normalizeAndRedact(
+            snapshotId = "wa_2",
+            packageName = "com.whatsapp",
+            windowClass = "HomeActivity",
+            rawNodes = nodes,
+            allowedTargetLabels = setOf("Amma"),
+        )!!
+        assertEquals("Amma", allowed.elements[0].text)
+        assertEquals("[message]", allowed.elements[1].text)
+    }
 }

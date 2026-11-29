@@ -27,6 +27,46 @@ object Redactor {
     private val UPI_REGEX = Regex("""[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}""")
     private val EMAIL_REGEX = Regex("""[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}""")
     private val OTP_CONTEXT_KEYWORDS = setOf("otp", "one time", "verify", "code", "passcode")
+    private val CHAT_PACKAGES = setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "org.telegram.messenger",
+        "com.google.android.apps.messaging",
+    )
+    private val CHAT_CONTACT_VIEW_IDS = setOf(
+        "conversations_row_contact_name",
+        "contact_name",
+        "conversation_name",
+    )
+    private val CHAT_ROW_VIEW_IDS = setOf(
+        "conversations_row_message",
+        "conversations_row_date",
+        "single_msg_tv",
+        "conversation_text",
+        "msg_from_tv",
+    )
+
+    /**
+     * Default-deny masking of chat-list row text unless it matches [allowedTargetLabels].
+     */
+    fun redactChatRowText(
+        packageName: String,
+        viewId: String?,
+        raw: String,
+        allowedTargetLabels: Set<String> = emptySet(),
+    ): String {
+        val redacted = redactText(raw)
+        if (packageName !in CHAT_PACKAGES) return redacted
+        val idSuffix = viewId?.substringAfterLast('/')?.lowercase().orEmpty()
+        val isContact = idSuffix in CHAT_CONTACT_VIEW_IDS || "contact_name" in idSuffix
+        val isChatRow = isContact || idSuffix in CHAT_ROW_VIEW_IDS || idSuffix.startsWith("conversations_row")
+        if (!isChatRow) return redacted
+
+        val norm = raw.trim().lowercase()
+        val allowed = allowedTargetLabels.any { it.trim().lowercase() == norm && norm.isNotEmpty() }
+        if (allowed) return redacted
+        return if (isContact) "[contact]" else "[message]"
+    }
 
     /**
      * Redact a text string. Returns the redacted string.

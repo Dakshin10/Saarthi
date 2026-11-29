@@ -412,4 +412,21 @@ class GuidanceAndOverlayTest {
         coord.onLocalYes()
         assertFalse(coord.acceptDirective(1, allowed))
     }
+
+    @Test
+    fun postconditionEvaluator_checks_element_checked_state() {
+        val elOff = RedactedElement("e0", "Wi-Fi", null, null, "switch", listOf(0f, 0f, 1f, 0.1f), "top_right", true, true, checked = false)
+        val elOn = elOff.copy(checked = true)
+        val snapOff = RedactedSnapshot("s1", "com.android.settings", null, listOf(elOff), false, false, "en", "sig1")
+        val snapOn = snapOff.copy(elements = listOf(elOn))
+
+        val wantChecked = PostconditionEvaluator.Postcondition.ElementState(
+            labelAny = listOf("Wi-Fi"),
+            role = "switch",
+            checked = true,
+            packageName = "com.android.settings",
+        )
+        assertFalse(PostconditionEvaluator.evaluate(wantChecked, snapOff))
+        assertTrue(PostconditionEvaluator.evaluate(wantChecked, snapOn))
+    }
 }

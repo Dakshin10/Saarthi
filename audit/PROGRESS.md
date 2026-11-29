@@ -48,3 +48,10 @@
 - Tests added: `test_canned_or_fail_blocks_production`, `test_canned_or_fail_increments_counter_in_non_prod`; `mobile/test/backend_api_test.dart`.
 - Commands run: `cd backend && ruff check .` — passed; `pytest tests/api/test_prod_config.py -q` — collection error `ModuleNotFoundError: No module named 'jose'`.
 - Leftovers: install `python-jose` in backend env and run `pytest tests/api/test_prod_config.py`; run `flutter test test/backend_api_test.dart`.
+
+## REDACTION — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/screen/RedactedSnapshot.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/screen/Redactor.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/resolve/PostconditionEvaluator.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/resolve/GuidanceAndOverlayTest.kt`.
+- Tests added: `redactor_masks_whatsapp_chat_rows_unless_matching_target_label` (`ScreenPerceptionTest.kt`), `postconditionEvaluator_checks_element_checked_state` (`GuidanceAndOverlayTest.kt`).
+- Commands run: deferred in batch mode (full Gradle suite runs after S5).
+- Leftovers: run `./gradlew testDebugUnitTest --offline --parallel` after S5 once `flutter.sdk` is configured in `local.properties`.
