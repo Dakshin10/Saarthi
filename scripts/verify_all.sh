@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+PYTHONPATH="$ROOT_DIR" python3 -m tools.kb_verify.cli --mock --out-matrix eval/kb_coverage.md "$@"

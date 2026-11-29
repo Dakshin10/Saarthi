@@ -1,16 +1,17 @@
 """Admin endpoints for reviewing and approving trace-promoted KB candidates (Phase 10)."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import require_admin_jwt
 from app.db.database import get_db
-from app.db.models import NavDestinationRow
+from app.db.models import NavDestinationRow, NavEdgeRow, NavVerifyRunRow
 from app.nav.packs import build_app_memory_pack, list_pack_manifests
 from app.nav.promote import approve_candidate_destination
 from app.nav.teach_merge import TeachRecordingIn, merge_teach_recording
@@ -98,6 +99,115 @@ async def upload_teach_recording(
         destination_id=res.destination_id,
         steps_merged=res.steps_merged,
         teach_recordings_count=res.teach_recordings_count,
+    )
+
+
+class VerifyStepResultIn(BaseModel):
+    step_index: int = Field(ge=1)
+    step_type: str = "tap"
+    passed: bool
+    matched_selector: str | None = None
+    error_reason: str | None = None
+
+
+class VerifyResultsIn(BaseModel):
+    destination_id: str = Field(min_length=1)
+    package: str = Field(min_length=1)
+    oem_family: str = "aosp"
+    ui_locale: str = "en"
+    app_version_code: int | None = None
+    os_build: str | None = None
+    passed: bool
+    total_duration_ms: int = Field(default=0, ge=0)
+    step_results: list[VerifyStepResultIn] = Field(default_factory=list)
+    error_reason: str | None = None
+
+
+class VerifyResultsOut(BaseModel):
+    run_id: int
+    destination_id: str
+    passed: bool
+    replay_pass_count: int
+    replay_fail_count: int
+
+
+@router.post(
+    "/verify-results",
+    response_model=VerifyResultsOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_verify_results(
+    body: VerifyResultsIn,
+    _admin_id: Annotated[str, Depends(require_admin_jwt)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> VerifyResultsOut:
+    import json as _json
+
+    now = datetime.now(tz=UTC)
+    run_row = NavVerifyRunRow(
+        destination_id=body.destination_id,
+        package=body.package,
+        oem_family=body.oem_family.strip().lower(),
+        ui_locale=body.ui_locale,
+        app_version_code=body.app_version_code,
+        os_build=body.os_build,
+        passed=body.passed,
+        total_duration_ms=body.total_duration_ms,
+        step_results_json=_json.dumps([s.model_dump() for s in body.step_results]),
+        error_reason=body.error_reason,
+    )
+    db.add(run_row)
+    await db.flush()
+
+    dest_row = (
+        await db.execute(
+            select(NavDestinationRow).where(
+                NavDestinationRow.id == body.destination_id,
+                NavDestinationRow.oem == body.oem_family.strip().lower(),
+            )
+        )
+    ).scalars().first()
+    if dest_row is None:
+        dest_row = (
+            await db.execute(
+                select(NavDestinationRow).where(NavDestinationRow.id == body.destination_id)
+            )
+        ).scalars().first()
+
+    pass_cnt = 0
+    fail_cnt = 0
+    if dest_row is not None:
+        if body.passed:
+            dest_row.replay_pass_count = (dest_row.replay_pass_count or 0) + 1
+            dest_row.last_replay_at = now
+            if body.app_version_code is not None:
+                dest_row.verified_app_version_code = body.app_version_code
+            if body.os_build:
+                dest_row.verified_os_build = body.os_build
+        else:
+            dest_row.replay_fail_count = (dest_row.replay_fail_count or 0) + 1
+        pass_cnt = dest_row.replay_pass_count
+        fail_cnt = dest_row.replay_fail_count
+
+        edge_rows = (
+            await db.execute(
+                select(NavEdgeRow).where(NavEdgeRow.app_id == dest_row.app_id)
+            )
+        ).scalars().all()
+        for edge in edge_rows:
+            if body.passed:
+                edge.verified_count = (edge.verified_count or 0) + 1
+                edge.last_verified = now
+            else:
+                edge.fail_count = (edge.fail_count or 0) + 1
+
+    await db.commit()
+    return VerifyResultsOut(
+        run_id=run_row.id,
+        destination_id=body.destination_id,
+        passed=body.passed,
+        replay_pass_count=pass_cnt,
+        replay_fail_count=fail_cnt,
     )
 
 
