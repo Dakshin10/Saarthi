@@ -77,8 +77,8 @@ object StepResolver {
             .filter { it.isNotEmpty() }
 
         val labelScore = when {
-            candidates.any { c -> labelsNorm.any { l -> c == l } } -> 0.45f
-            candidates.any { c -> labelsNorm.any { l -> stripped(c).isNotEmpty() && stripped(c) == stripped(l) } } -> 0.42f
+            candidates.any { c -> labelsNorm.any { l -> c == l } } -> 0.48f
+            candidates.any { c -> labelsNorm.any { l -> stripped(c).isNotEmpty() && stripped(c) == stripped(l) } } -> 0.45f
             candidates.any { c ->
                 labelsNorm.any { l -> startsWithWord(c, l) || tokenRatio(c, l) >= 0.85f }
             } -> 0.38f

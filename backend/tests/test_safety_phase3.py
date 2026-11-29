@@ -6,7 +6,10 @@ from app.safety.policy import blocks_irreversible_jump, compute_risk_tier, veto_
 def test_word_boundary_prevents_false_positive_veto_on_display_or_recall() -> None:
     assert veto_step_reason(labels=["Display size"], caption_text="Tap Display") is None
     assert veto_step_reason(labels=["Recall Settings"], caption_text="Tap Recall Settings") is None
-    assert veto_step_reason(labels=["Pay Now"], caption_text="Tap Pay Now") == "vetoed_high_risk_control"
+    assert (
+        veto_step_reason(labels=["Pay Now"], caption_text="Tap Pay Now")
+        == "vetoed_high_risk_control"
+    )
     assert compute_risk_tier("Display", None, "com.whatsapp", "none") == "none"
     assert compute_risk_tier("Pay", None, "com.whatsapp", "none") == "high"
 

@@ -1,0 +1,5 @@
+{"case_id":"gold_001","kind":"resolve","labels":["Where to?"],"elements":[{"id":"e0","text":"Where to?","role":"edit_text","clickable":true,"bounds":[0.05,0.2,0.95,0.28]}],"expected_status":"RESOLVED","expected_id":"e0"}
+{"case_id":"gold_002","kind":"resolve","labels":["wifi"],"elements":[{"id":"e0","text":"Wi-Fi","role":"text","clickable":true,"bounds":[0.05,0.3,0.95,0.38]}],"expected_status":"RESOLVED","expected_id":"e0"}
+{"case_id":"gold_003","kind":"resolve","labels":["Book now"],"elements":[{"id":"e0","text":"Book now","role":"button","clickable":true,"bounds":[0.1,0.7,0.9,0.8]},{"id":"e1","text":"Book now","role":"text","clickable":false,"bounds":[0.3,0.72,0.7,0.78]}],"expected_status":"RESOLVED","expected_id":"e0"}
+{"case_id":"gold_004","kind":"script","text":"amount यहाँ भरिए","claimed":"hi","expected_lang":"hi-IN"}
+{"case_id":"gold_005","kind":"script","text":"settings open pannunga","claimed":"ta-IN","expected_lang":"en-IN"}

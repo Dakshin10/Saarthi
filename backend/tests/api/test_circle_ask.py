@@ -18,12 +18,21 @@ async def client():  # type: ignore[no-untyped-def]
 async def test_circle_ask_endpoint_explains_accessibility_selection(client: AsyncClient) -> None:
     reg = await client.post(
         "/v1/devices/register",
-        json={"app_version": "0.1.0", "android_sdk": 34, "device_model": "Pixel 7", "locale": "en-IN"},
+        json={
+            "app_version": "0.1.0",
+            "android_sdk": 34,
+            "device_model": "Pixel 7",
+            "locale": "en-IN",
+        },
     )
     assert reg.status_code == 201
     headers = {"Authorization": f"Bearer {reg.json()['device_token']}"}
 
-    sess = await client.post("/v1/sessions", headers=headers, json={"entry_point": "overlay_bubble"})
+    sess = await client.post(
+        "/v1/sessions",
+        headers=headers,
+        json={"entry_point": "overlay_bubble"},
+    )
     assert sess.status_code == 201
     session_id = sess.json()["session_id"]
 
