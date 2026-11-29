@@ -196,6 +196,28 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 8 adds app launch, not-installed handling, scroll/in-app search/disambiguation UI, OEM/SDK context, and overlay collision/tap-target guarantees.
 
+---
+
+## Phase 8 — App launch, not-installed, scroll, in-app search & disambiguation UX
+- **Date:** 2026-11-29
+- **Summary:**
+  - Added `AppLaunchHelper` ([mobile/android/app/src/main/kotlin/ai/saarthi/resolve/AppLaunchHelper.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/resolve/AppLaunchHelper.kt)) with `PackageManager.getLaunchIntentForPackage` checks, localized `"Swipe up to see all apps, or tap Open it for me"` launcher guidance, and not-installed Play Store fallback (`market://details?id=<pkg>`).
+  - Extended `LiveAgentDecision` schema (`options`, max 3) in [docs/schemas/LiveAgentDecision.json](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/docs/schemas/LiveAgentDecision.json) and [scripts/gen_models.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/scripts/gen_models.py), and wired `StepCardView.bindOptions` + `OverlayManager.showStep` to render 2–3 large `≥48dp` option buttons for `ask_user` disambiguation.
+  - Added `android_sdk` to `SessionState` ([backend/app/agent/state.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/state.py)) and included `(package, app_version, oem, android_sdk, fingerprint, goal_bucket)` in `LiveAgentCache` and `_build_live_prompt` ([backend/app/agent/nodes/live_agent.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/live_agent.py)).
+  - Extracted `OverlayManager.computeSpotlightBoxSize` (`≥48×48dp` minimum) and verified collision-flip (`CardPlacement.computeBannerPlacement`) and arrow clearance (`CardPlacement.chooseArrowSide`).
+- **Files touched:**
+  - `docs/schemas/LiveAgentDecision.json`, `scripts/gen_models.py`, `backend/app/agent/schemas.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/net/model/Models.kt`
+  - `backend/app/agent/{state.py,nodes/live_agent.py}`
+  - `mobile/android/app/src/main/kotlin/ai/saarthi/{resolve/AppLaunchHelper.kt,overlay/StepCardView.kt,overlay/OverlayManager.kt}`
+  - `backend/tests/agent/test_phase8_ux.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/overlay/Phase8UxAndGeometryTest.kt`, `docs/PROGRESS.md`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 58 files), `python -m pytest --tb=short -q` (103 passed; 2 new tests in `test_phase8_ux.py`)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (14 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL, including `Phase8UxAndGeometryTest`)
+- **Open issues:**
+  - None blocking; Phase 9 adds fuzzy screen fingerprints keyed by app version and OEM.
+
+
 
 
 

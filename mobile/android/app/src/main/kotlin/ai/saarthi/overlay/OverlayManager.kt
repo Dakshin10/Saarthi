@@ -37,6 +37,17 @@ class OverlayManager(private val context: Context) {
 
     enum class OffScreenDirection { NONE, UP, DOWN }
 
+    companion object {
+        fun computeSpotlightBoxSize(
+            paddedWidthPx: Float,
+            paddedHeightPx: Float,
+            density: Float,
+        ): Pair<Float, Float> {
+            val minSize = 48f * density
+            return Pair(maxOf(paddedWidthPx, minSize), maxOf(paddedHeightPx, minSize))
+        }
+    }
+
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -134,6 +145,8 @@ class OverlayManager(private val context: Context) {
         onBack: () -> Unit,
         onStop: () -> Unit,
         onCardTap: (() -> Unit)? = null,
+        options: List<String> = emptyList(),
+        onOptionSelected: ((String) -> Unit)? = null,
     ) {
         if (!canDrawOverlays()) return
         mainHandler.post {
@@ -183,6 +196,7 @@ class OverlayManager(private val context: Context) {
                 isHold = isHold,
                 isCompletion = isCompletion,
             )
+            card.bindOptions(options, onOptionSelected)
 
             card.measure(
                 View.MeasureSpec.makeMeasureSpec(bannerWidthPx, View.MeasureSpec.EXACTLY),
@@ -607,11 +621,11 @@ class OverlayManager(private val context: Context) {
             )
 
             val pad = 8f * density
-            val minSize = 48f * density
-            val rawW = (mapped.right - mapped.left) + pad * 2f
-            val rawH = (mapped.bottom - mapped.top) + pad * 2f
-            val boxW = maxOf(rawW, minSize)
-            val boxH = maxOf(rawH, minSize)
+            val (boxW, boxH) = computeSpotlightBoxSize(
+                mapped.right - mapped.left + pad * 2f,
+                mapped.bottom - mapped.top + pad * 2f,
+                density,
+            )
             val cx = (mapped.left + mapped.right) / 2f
             val cy = (mapped.top + mapped.bottom) / 2f
 

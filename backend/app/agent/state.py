@@ -41,6 +41,7 @@ class SessionState(BaseModel):
     recipe_stale: bool = False
     oem: str | None = None
     device_model: str | None = None
+    android_sdk: int = 0
     app_version: str = "*"
     nav_destination_id: str | None = None
     live_agent_active: bool = False

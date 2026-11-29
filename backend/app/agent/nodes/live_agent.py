@@ -39,11 +39,13 @@ def goal_embedding_bucket(goal: str) -> str:
 
 
 class LiveAgentCache:
-    """TTL cache keyed by (package, app_version, screen_fingerprint, goal_embedding_bucket)."""
+    """TTL cache keyed by (package, app_version, oem, android_sdk, fingerprint, goal_bucket)."""
 
     def __init__(self, ttl_seconds: int = 3600) -> None:
         self._ttl = ttl_seconds
-        self._store: dict[tuple[str, str, str, str], tuple[LiveAgentDecision, float]] = {}
+        self._store: dict[
+            tuple[str, str, str, int, str, str], tuple[LiveAgentDecision, float]
+        ] = {}
 
     def get(
         self,
@@ -51,8 +53,11 @@ class LiveAgentCache:
         app_version: str,
         screen_fingerprint: str,
         goal_bucket: str,
+        *,
+        oem: str = "",
+        android_sdk: int = 0,
     ) -> LiveAgentDecision | None:
-        key = (package, app_version, screen_fingerprint, goal_bucket)
+        key = (package, app_version, oem, android_sdk, screen_fingerprint, goal_bucket)
         entry = self._store.get(key)
         if entry is None:
             return None
@@ -70,9 +75,11 @@ class LiveAgentCache:
         goal_bucket: str,
         decision: LiveAgentDecision,
         *,
+        oem: str = "",
+        android_sdk: int = 0,
         ttl_seconds: int | None = None,
     ) -> None:
-        key = (package, app_version, screen_fingerprint, goal_bucket)
+        key = (package, app_version, oem, android_sdk, screen_fingerprint, goal_bucket)
         ttl = ttl_seconds if ttl_seconds is not None else self._ttl
         self._store[key] = (decision, time.monotonic() + max(1, ttl))
 
@@ -179,6 +186,8 @@ def _build_live_prompt(
     snapshot: ScreenSnapshot,
     steps_done: list[str],
     high_level_plan: list[str] | None = None,
+    oem: str = "",
+    android_sdk: int = 0,
     retry_error: str | None = None,
 ) -> str:
     elements_payload = [
@@ -215,6 +224,7 @@ def _build_live_prompt(
         f"Goal: {goal}\n"
         f"Language: {language}\n"
         f"App package: {snapshot.package}\n"
+        f"Device OEM: {oem or 'generic'}, Android SDK: {android_sdk or 'unknown'}\n"
         f"Steps done so far: {steps_done}\n"
         f"{hint_block}"
         f"Elements: {json.dumps(elements_payload, ensure_ascii=False)}\n"
@@ -235,10 +245,11 @@ def _decision_to_directive(
         or decision.action == "ask_user"
     ):
         q = lint_speech_text(decision.instruction)
+        chips = [c.strip() for c in decision.options if c.strip()][:3] or ["Repeat", "Stop"]
         return AskDirective(
             speech_text=q,
             caption_text=q,
-            chips=["Repeat", "Stop"],
+            chips=chips,
         ).model_dump()
 
     if decision.action == "done":
@@ -309,8 +320,17 @@ async def live_agent_node(state: SessionState) -> dict[str, Any]:
     settings = get_settings()
     fingerprint = snap.screen_signature or snap.snapshot_id
     bucket = goal_embedding_bucket(goal)
+    oem = state.oem or ""
+    sdk = state.android_sdk
     cache = get_live_agent_cache()
-    cached = cache.get(snap.package, state.app_version, fingerprint, bucket)
+    cached = cache.get(
+        snap.package,
+        state.app_version,
+        fingerprint,
+        bucket,
+        oem=oem,
+        android_sdk=sdk,
+    )
     if cached is not None:
         decision, err = validate_live_decision(cached.model_dump(), snap)
         if decision is not None:
@@ -332,6 +352,8 @@ async def live_agent_node(state: SessionState) -> dict[str, Any]:
         snapshot=snap,
         steps_done=state.steps_done,
         high_level_plan=hint,
+        oem=oem,
+        android_sdk=sdk,
     )
     raw1 = await call_live_agent_model(prompt1)
     gemini_calls += 1
@@ -344,6 +366,8 @@ async def live_agent_node(state: SessionState) -> dict[str, Any]:
             snapshot=snap,
             steps_done=state.steps_done,
             high_level_plan=hint,
+            oem=oem,
+            android_sdk=sdk,
             retry_error=err,
         )
         raw2 = await call_live_agent_model(prompt2)
@@ -368,6 +392,8 @@ async def live_agent_node(state: SessionState) -> dict[str, Any]:
             fingerprint,
             bucket,
             decision,
+            oem=oem,
+            android_sdk=sdk,
             ttl_seconds=settings.live_agent_cache_ttl_seconds,
         )
 

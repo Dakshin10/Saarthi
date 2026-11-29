@@ -92,6 +92,7 @@ class LiveAgentDecision(BaseModel):
     expected_change: str = ""
     step_estimate: str = ""
     confidence: float = Field(ge=0.0, le=1.0)
+    options: list[str] = Field(default_factory=list, max_length=3)
 
 
 class ScreenSnapshot(BaseModel):

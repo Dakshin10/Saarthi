@@ -184,6 +184,14 @@ class StepCardView(
     private lateinit var backButton: Button
     private lateinit var stopButton: Button
     private var cardTapListener: (() -> Unit)? = null
+    private val optionsRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = (8 * density).toInt()
+        }
+    }
 
     init {
         orientation = VERTICAL
@@ -215,6 +223,7 @@ class StepCardView(
             bottomMargin = (8 * density).toInt()
         }
         addView(noticeLabel, noticeParams)
+        addView(optionsRow)
 
         val btnRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -275,6 +284,23 @@ class StepCardView(
         this.onStop = onStop
         this.cardTapListener = onCardTap
         isClickable = onCardTap != null
+    }
+
+    fun bindOptions(options: List<String>, onSelect: ((String) -> Unit)?) {
+        optionsRow.removeAllViews()
+        val trimmed = options.map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+        if (trimmed.isEmpty() || onSelect == null) {
+            optionsRow.visibility = View.GONE
+            return
+        }
+        optionsRow.visibility = View.VISIBLE
+        trimmed.forEachIndexed { idx, label ->
+            val margin = if (idx == 0) 0 else (8 * density).toInt()
+            val btn = makeActionButton(label, "#D49B28", "#2B1B10", margin) {
+                onSelect(label)
+            }
+            optionsRow.addView(btn)
+        }
     }
 
     fun bind(

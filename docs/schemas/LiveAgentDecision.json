@@ -14,6 +14,12 @@
     "instruction": { "type": "string" },
     "expected_change": { "type": "string", "default": "" },
     "step_estimate": { "type": "string", "default": "" },
-    "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+    "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "options": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 3,
+      "default": []
+    }
   }
 }
