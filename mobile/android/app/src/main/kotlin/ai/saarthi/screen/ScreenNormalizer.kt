@@ -19,6 +19,12 @@ object ScreenNormalizer {
         "in.org.npci.upiapp",
     )
 
+    fun isDenyListedPackage(packageName: String): Boolean = packageName in DENY_PACKAGES
+
+    /** Text extraction fallback for empty input fields: text -> hintText. */
+    fun resolveNodeText(rawText: String?, hintText: String?): String? =
+        rawText?.takeIf { it.isNotBlank() } ?: hintText?.takeIf { it.isNotBlank() }
+
     data class RawNode(
         val text: String?,
         val desc: String?,

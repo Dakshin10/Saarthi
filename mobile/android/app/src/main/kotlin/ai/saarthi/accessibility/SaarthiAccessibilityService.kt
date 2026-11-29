@@ -22,8 +22,10 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -73,7 +75,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private lateinit var overlayManager: OverlayManager
     private lateinit var ttsSpeaker: TtsSpeaker
     private val coordinator = SessionCoordinator()
-    private val debouncer = EventDebouncer(windowDebounceMs = DEBOUNCE_REANCHOR_MS, contentDebounceMs = DEBOUNCE_REANCHOR_MS)
+    private val debouncer by lazy {
+        EventDebouncer(
+            windowDebounceMs = DEBOUNCE_REANCHOR_MS,
+            contentDebounceMs = DEBOUNCE_REANCHOR_MS,
+            ownPackage = packageName,
+        )
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -92,6 +100,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var lastHoldSpoken = false
     private var recoveryNotice: String? = null
     private var latestRedactedSnapshot: RedactedSnapshot? = null
+    private var lastHighlightSignature: String? = null
+    private var lastEventUptimeMs: Long = 0L
+    private var awaitingResettle: Boolean = false
     private var missingTargetStepIndex: Int = -1
     private var recoveryTriggeredForStep: Int = -1
     private var trailingToken: Long = 0L
@@ -118,9 +129,20 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private val debouncedReanchorRunnable = Runnable {
         if (sessionActive && !isTransitioningStep && debouncer.shouldExecuteTrailing(trailingToken)) {
+            if (awaitingResettle && !isSettled()) {
+                debouncer.scheduleTrailing("recheck", DEBOUNCE_REANCHOR_MS)?.let { (token, delayMs) ->
+                    trailingToken = token
+                    mainHandler.postDelayed(debouncedReanchorRunnable, delayMs)
+                }
+                return@Runnable
+            }
+            awaitingResettle = false
             updateOverlayFromLiveTree(allowSkipAhead = true)
         }
     }
+
+    private fun isSettled(quietMs: Long = 200L): Boolean =
+        SystemClock.uptimeMillis() - lastEventUptimeMs >= quietMs
 
     private val missingTargetRunnable = Runnable {
         triggerTargetMissingRecovery()
@@ -330,9 +352,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (!sessionActive) return
         event ?: return
         val pkg = event.packageName?.toString().orEmpty()
-        if (pkg == "ai.saarthi") return
+        if (pkg == packageName) return
 
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            lastEventUptimeMs = SystemClock.uptimeMillis()
             handleViewClicked(event)
             return
         }
@@ -343,9 +366,27 @@ class SaarthiAccessibilityService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
         if (!relevant) return
 
+        lastEventUptimeMs = SystemClock.uptimeMillis()
         val isWin = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (isWin && lastMatchedBounds != null) {
+            // Instant highlight clear on window state change; re-resolve only after screen settles.
+            val currentSig = activeAppRoots().firstOrNull()?.let { r ->
+                "${r.packageName}|${r.className}"
+            }.orEmpty()
+            val gate = debouncer.evaluateTransitionGate(
+                hasHighlight = true,
+                currentSig = currentSig,
+                lastHighlightSig = lastHighlightSignature,
+                settled = isSettled(),
+            )
+            if (gate.clearInstant) {
+                lastMatchedBounds = null
+                overlayManager.hideHighlight()
+                awaitingResettle = true
+            }
+        }
         if (debouncer.shouldProcess(pkg, isWin)) {
-            if (!isTransitioningStep) {
+            if (!isTransitioningStep && !awaitingResettle) {
                 updateOverlayFromLiveTree(allowSkipAhead = true)
             }
         }
@@ -509,18 +550,24 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     private fun activeAppRoots(): List<AccessibilityNodeInfo> {
+        val ownPkg = packageName
         val roots = mutableListOf<AccessibilityNodeInfo>()
-        val appWindows = windows
+        val candidateWindows = windows
             .filter {
-                it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    it.root?.packageName?.toString() != "ai.saarthi"
+                (it.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
+                    it.type == AccessibilityWindowInfo.TYPE_SYSTEM) &&
+                    it.root?.packageName?.toString() != ownPkg
             }
-            .sortedByDescending { it.layer }
-        for (w in appWindows) {
+            .sortedWith(
+                compareBy<AccessibilityWindowInfo> {
+                    if (it.type == AccessibilityWindowInfo.TYPE_APPLICATION) 0 else 1
+                }.thenByDescending { it.layer }
+            )
+        for (w in candidateWindows) {
             w.root?.let { roots.add(it) }
         }
         val active = rootInActiveWindow
-        if (active != null && active.packageName?.toString() != "ai.saarthi" && roots.none { it == active }) {
+        if (active != null && active.packageName?.toString() != ownPkg && roots.none { it == active }) {
             roots.add(active)
         }
         return roots
@@ -569,13 +616,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         var sensitiveHold = false
         var latestSnap: RedactedSnapshot? = null
 
-        val denyPkg = pkg in setOf(
-            "com.google.android.apps.nbu.paisa.user",
-            "com.phonepe.app",
-            "net.one97.paytm",
-            "in.org.npci.upiapp",
-        )
-        if (denyPkg) sensitiveHold = true
+        if (ScreenNormalizer.isDenyListedPackage(pkg)) sensitiveHold = true
 
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
@@ -690,6 +731,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         lastMatchedBounds = if (sensitiveHold) null else matchedBounds
+        if (!sensitiveHold && matchedBounds != null) {
+            lastHighlightSignature = "${primaryRoot?.packageName}|${primaryRoot?.className}"
+        }
 
         if (sensitiveHold) {
             coordinator.onSensitiveHold(true)
@@ -907,7 +951,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val nextClickableRect = if (selfClickable && !rect.isEmpty) rect else clickableAncestorRect
         val isTappable = selfClickable || clickableAncestorRect != null
 
-        val text = node.text?.toString()
+        val rawHint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            node.hintText?.toString()
+        } else {
+            null
+        }
+        val text = ScreenNormalizer.resolveNodeText(node.text?.toString(), rawHint)
         val desc = node.contentDescription?.toString()
         val viewId = node.viewIdResourceName
         val isOverflowHint = viewId?.contains("overflow", ignoreCase = true) == true

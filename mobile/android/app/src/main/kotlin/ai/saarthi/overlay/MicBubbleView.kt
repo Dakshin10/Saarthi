@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.math.abs
@@ -41,6 +42,9 @@ class MicBubbleView(
         gravity = Gravity.CENTER
     }
 
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downRawX = 0f
+    private var downRawY = 0f
     private var lastRawX = 0f
     private var lastRawY = 0f
     private var moved = false
@@ -54,16 +58,24 @@ class MicBubbleView(
         setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
                     lastRawX = event.rawX
                     lastRawY = event.rawY
                     moved = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - lastRawX).toInt()
-                    val dy = (event.rawY - lastRawY).toInt()
-                    if (abs(dx) > 4 || abs(dy) > 4) {
-                        moved = true
+                    if (!moved) {
+                        val totalDx = abs(event.rawX - downRawX)
+                        val totalDy = abs(event.rawY - downRawY)
+                        if (totalDx > touchSlop || totalDy > touchSlop) {
+                            moved = true
+                        }
+                    }
+                    if (moved) {
+                        val dx = (event.rawX - lastRawX).toInt()
+                        val dy = (event.rawY - lastRawY).toInt()
                         onDragBy(dx, dy)
                         lastRawX = event.rawX
                         lastRawY = event.rawY

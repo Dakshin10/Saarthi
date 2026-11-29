@@ -82,4 +82,51 @@ class ScreenPerceptionTest {
         assertEquals(sig1, sig2)
         assertNotEquals(sig1, sig3)
     }
+
+    @Test
+    fun s3_hintText_fallback_typeSystem_redaction_and_instant_transition_gate() {
+        // 1. hintText fallback for empty fields
+        assertEquals("Where to?", ScreenNormalizer.resolveNodeText(null, "Where to?"))
+        assertEquals("Where to?", ScreenNormalizer.resolveNodeText("   ", "Where to?"))
+        assertEquals("Bengaluru", ScreenNormalizer.resolveNodeText("Bengaluru", "Where to?"))
+
+        // 2. TYPE_SYSTEM window passes through the exact same redaction & deny-list
+        val systemNodes = listOf(
+            ScreenNormalizer.RawNode(
+                text = "Allow PhonePe 9876543210?",
+                desc = null,
+                viewId = "android:id/message",
+                role = "text",
+                boundsNorm = listOf(0.1, 0.4, 0.9, 0.5),
+                clickable = false,
+                checked = null,
+                visible = true,
+            )
+        )
+        val sysSnap = ScreenNormalizer.normalizeAndRedact("sys_1", "com.android.systemui", "SystemDialog", systemNodes)!!
+        assertEquals("Allow PhonePe [phone]?", sysSnap.elements.first().text)
+        assertTrue(ScreenNormalizer.isDenyListedPackage("com.phonepe.app"))
+        val denySysSnap = ScreenNormalizer.normalizeAndRedact("sys_2", "com.phonepe.app", "Dialog", systemNodes)!!
+        assertTrue(denySysSnap.isSensitive)
+
+        // 3. Two-gate transition: instant clear when unsettled + sig diverges, resolve only when settled
+        val debouncer = EventDebouncer(ownPackage = "ai.saarthi.debug")
+        assertFalse(debouncer.shouldProcess("ai.saarthi.debug", isWindowStateChange = true, nowMs = 1000L))
+        val gateUnsettled = debouncer.evaluateTransitionGate(
+            hasHighlight = true,
+            currentSig = "com.whatsapp|SettingsActivity",
+            lastHighlightSig = "com.whatsapp|HomeActivity",
+            settled = false,
+        )
+        assertTrue(gateUnsettled.clearInstant)
+        assertFalse(gateUnsettled.resolveNow)
+
+        val gateSettled = debouncer.evaluateTransitionGate(
+            hasHighlight = true,
+            currentSig = "com.whatsapp|SettingsActivity",
+            lastHighlightSig = "com.whatsapp|HomeActivity",
+            settled = true,
+        )
+        assertTrue(gateSettled.resolveNow)
+    }
 }

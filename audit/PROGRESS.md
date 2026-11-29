@@ -34,3 +34,10 @@
 - Tests added: `voiceTurnRouter_drops_stale_turn_transcripts_and_routes_control_commands` in `VoicePipelineTest.kt`.
 - Commands run: deferred in batch mode (Kotlin compile check runs after S3; `flutter test` runs after S5).
 - Leftovers: physical device mic + floating bubble + Flutter `ChatScreen` voice E2E verification.
+
+## S3 — DONE-UNVERIFIED
+
+- Files changed: `mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/EventDebouncer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/overlay/MicBubbleView.kt`, `mobile/android/app/src/main/kotlin/ai/saarthi/accessibility/SaarthiAccessibilityService.kt`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/ScreenPerceptionTest.kt`.
+- Tests added: `s3_hintText_fallback_typeSystem_redaction_and_instant_transition_gate` in `ScreenPerceptionTest.kt`.
+- Commands run: `cd mobile/android && .\gradlew.bat compileDebugKotlin compileDebugUnitTestKotlin --offline` — hung with empty log (Android SDK/Gradle/flutter.sdk `local.properties` absent in sandbox, same as R1).
+- Leftovers: configure `flutter.sdk` in `mobile/android/local.properties` and run `./gradlew compileDebugKotlin compileDebugUnitTestKotlin testDebugUnitTest --offline`; verify instant clear & `TYPE_SYSTEM` dialogs on a physical device.
