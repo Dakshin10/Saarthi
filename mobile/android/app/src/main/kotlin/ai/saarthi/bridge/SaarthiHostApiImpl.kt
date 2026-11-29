@@ -50,23 +50,13 @@ class SaarthiHostApiImpl(
                     val deviceJwt = call.argument<String>("deviceJwt")
                     val eventSeq = call.argument<Int>("eventSeq") ?: 0
 
-                    FloatingOverlayService.startGuidance(
-                        context = context,
-                        stepsJson = stepsJson,
-                        language = language,
-                        completionText = completionText,
-                        backendUrl = backendUrl,
-                        sessionId = sessionId,
-                        deviceJwt = deviceJwt,
-                        eventSeq = eventSeq,
-                    )
-
-                    if (!targetPkg.isNullOrBlank()) {
-                        val launched = launchPackage(targetPkg)
-                        if (!launched && launchOnStart) {
-                            // Offer Play Store listing if the requested app is not installed
-                            runCatching {
-                                context.startActivity(AppLaunchHelper.buildPlayStoreIntent(targetPkg))
+                    val launched = if (!targetPkg.isNullOrBlank()) {
+                        launchPackage(targetPkg).also { ok ->
+                            if (!ok && launchOnStart) {
+                                // Offer Play Store listing if the requested app is not installed
+                                runCatching {
+                                    context.startActivity(AppLaunchHelper.buildPlayStoreIntent(targetPkg))
+                                }
                             }
                         }
                     } else {
@@ -76,7 +66,21 @@ class SaarthiHostApiImpl(
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                         context.startActivity(home)
+                        false
                     }
+
+                    FloatingOverlayService.startGuidance(
+                        context = context,
+                        stepsJson = stepsJson,
+                        language = language,
+                        completionText = completionText,
+                        backendUrl = backendUrl,
+                        sessionId = sessionId,
+                        deviceJwt = deviceJwt,
+                        eventSeq = eventSeq,
+                        targetPackage = targetPkg,
+                        launchTargetOnStart = launched,
+                    )
                     result.success(true)
                 }
                 "stopGuidance" -> {

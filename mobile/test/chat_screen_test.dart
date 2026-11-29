@@ -298,4 +298,27 @@ void main() {
     expect(args['package'], 'com.whatsapp');
     expect(args['launchTargetOnStart'], isTrue);
   });
+
+  test('parseEventResponse detects Tap on WhatsApp open step and preserves expectedAfter', () {
+    final parsed = SaarthiBackendApi().parseEventResponse(
+      {
+        'event_seq': 3,
+        'app_package': 'com.whatsapp',
+        'directive': {'type': 'SPEAK', 'speech_text': 'Ok', 'caption_text': 'Ok'},
+        'high_level_plan': [
+          'Tap on WhatsApp to open it',
+          'Tap More options',
+          'Tap Settings',
+        ],
+      },
+      'Open WhatsApp settings',
+      AppLanguage.en,
+    );
+    expect(parsed, isNotNull);
+    expect(parsed!.steps.first.expectedPackage, 'com.whatsapp');
+    expect(parsed.steps.first.expectedAfter, {'package': 'com.whatsapp'});
+
+    final offline = SaarthiBackendApi().offlinePlanFor('Increase WhatsApp font size', AppLanguage.en);
+    expect(offline.steps.last.toMap()['expectedAfter'], isNotNull);
+  });
 }

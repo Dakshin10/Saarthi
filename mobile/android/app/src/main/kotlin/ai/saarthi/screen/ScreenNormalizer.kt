@@ -79,6 +79,7 @@ object ScreenNormalizer {
                     visible = node.visible,
                     scrollable = node.scrollable,
                     clickableAncestorId = node.clickableAncestorId,
+                    checked = node.checked,
                 )
             }
 

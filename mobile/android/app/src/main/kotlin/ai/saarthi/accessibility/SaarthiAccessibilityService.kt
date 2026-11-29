@@ -12,7 +12,9 @@ import ai.saarthi.overlay.AssistantUiState
 import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
+import ai.saarthi.resolve.GuidanceStepNavigator
 import ai.saarthi.resolve.PlanAheadExecutor
+import ai.saarthi.resolve.PostconditionEvaluator
 import ai.saarthi.resolve.StepEngine
 import ai.saarthi.resolve.StepResolver
 import ai.saarthi.safety.SafetyConfigCache
@@ -51,6 +53,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
+typealias GuidedStepSpec = GuidanceStepNavigator.StepSpec
+
 /**
  * SaarthiAccessibilityService — live screen understanding + two-window Guided Mode overlay.
  *
@@ -86,17 +90,6 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
     }
 
-    data class GuidedStepSpec(
-        val stepId: String? = null,
-        val caption: String,
-        val speechText: String,
-        val labels: List<String>,
-        val viewIdHints: List<String>,
-        val roles: List<String>,
-        val regionHint: String?,
-        val expectedPackage: String?,
-    )
-
     private lateinit var overlayManager: OverlayManager
     private lateinit var ttsSpeaker: TtsSpeaker
     private val coordinator = SessionCoordinator()
@@ -113,8 +106,15 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var language = "en"
     private var completionText = ""
     private var lastMatchedBounds: RectF? = null
+    private var recentMatchedBounds: RectF? = null
+    private var recentMatchedBoundsAtMs: Long = 0L
+    private var recentMatchedBoundsStep: Int = -1
     private var lastWindowClass: String? = null
+    private var lastObservedPackage: String? = null
+    private var autoLaunchPackage: String? = null
+    private var autoLaunchGraceUntilMs: Long = 0L
     private var lastStepAdvanceMs: Long = 0L
+    private var lastUserClickAdvanceMs: Long = 0L
     private var lastWrongTapMs: Long = 0L
     private var lastSpokenStepIndex: Int = -1
     private var lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
@@ -168,6 +168,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private val completionDismissRunnable = Runnable {
         if (sessionActive) stopGuidance()
+    }
+
+    private val autoLaunchGraceRunnable = Runnable {
+        if (sessionActive && !isTransitioningStep) {
+            autoLaunchPackage = null
+            autoLaunchGraceUntilMs = 0L
+            updateOverlayFromLiveTree(allowSkipAhead = true)
+        }
     }
 
     override fun onServiceConnected() {
@@ -270,6 +278,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
         sessionId: String? = null,
         deviceJwt: String? = null,
         eventSeq: Int = 0,
+        targetPackage: String? = null,
+        launchTargetOnStart: Boolean = false,
     ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         ensureTtsInitialized()
@@ -281,8 +291,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
         stepEngine = StepEngine(steps)
         currentStep = 0
         lastMatchedBounds = null
+        recentMatchedBounds = null
+        recentMatchedBoundsAtMs = 0L
+        recentMatchedBoundsStep = -1
         lastWindowClass = null
+        lastObservedPackage = null
         lastStepAdvanceMs = 0L
+        lastUserClickAdvanceMs = 0L
         lastWrongTapMs = 0L
         lastSpokenStepIndex = -1
         lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
@@ -292,6 +307,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
         missingTargetStepIndex = -1
         recoveryTriggeredForStep = -1
         isTransitioningStep = false
+
+        val firstExpPkg = steps.firstOrNull()?.expectedPackage
+        if (launchTargetOnStart && !targetPackage.isNullOrBlank() &&
+            firstExpPkg != null && PostconditionEvaluator.matchesPackage(targetPackage, firstExpPkg)
+        ) {
+            autoLaunchPackage = targetPackage
+            autoLaunchGraceUntilMs = System.currentTimeMillis() + 1200L
+        } else {
+            autoLaunchPackage = null
+            autoLaunchGraceUntilMs = 0L
+        }
 
         if (!backendUrl.isNullOrBlank() && !sessionId.isNullOrBlank() && !deviceJwt.isNullOrBlank()) {
             backendClient = BackendClient(backendUrl, TokenStore()).apply { setDeviceJwt(deviceJwt) }
@@ -350,6 +376,27 @@ class SaarthiAccessibilityService : AccessibilityService() {
         coordinator.startGuidedFlow(steps.size)
         updateOverlayFromLiveTree(allowSkipAhead = true)
         scheduleFollowUpScans()
+        if (autoLaunchPackage != null) {
+            mainHandler.postDelayed(autoLaunchGraceRunnable, 1250L)
+        }
+    }
+
+    private fun jumpToStep(index: Int) {
+        if (steps.isEmpty()) return
+        val clamped = index.coerceIn(0, steps.lastIndex)
+        currentStep = clamped
+        stepEngine.jumpToIndex(clamped)
+        coordinator.jumpToGuidedStep(clamped)
+        lastSpokenStepIndex = -1
+        lastMatchedBounds = null
+        recentMatchedBounds = null
+        recentMatchedBoundsAtMs = 0L
+        recentMatchedBoundsStep = -1
+        recoveryNotice = null
+        lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
+        missingTargetStepIndex = -1
+        recoveryTriggeredForStep = -1
+        cancelStepTimers()
     }
 
     private fun parseSteps(stepsJson: String): List<GuidedStepSpec> = runCatching {
@@ -358,7 +405,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
             val obj = arr.getJSONObject(i)
             val cap = obj.optString("caption", "Next step")
             val speech = obj.optString("speechText", cap).ifBlank { cap }
-            GuidedStepSpec(
+            GuidanceStepNavigator.StepSpec(
                 stepId = if (obj.isNull("stepId")) null else obj.optString("stepId", "").takeIf { it.isNotEmpty() },
                 caption = cap,
                 speechText = speech,
@@ -367,6 +414,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 roles = jsonList(obj.optJSONArray("roles")),
                 regionHint = if (obj.isNull("regionHint")) null else obj.optString("regionHint", "").takeIf { it.isNotEmpty() },
                 expectedPackage = if (obj.isNull("expectedPackage")) null else obj.optString("expectedPackage", "").takeIf { it.isNotEmpty() },
+                expectedAfter = if (obj.isNull("expectedAfter")) null else PostconditionEvaluator.fromJson(obj.optJSONObject("expectedAfter")),
             )
         }
     }.getOrDefault(emptyList())
@@ -383,6 +431,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
         isTransitioningStep = false
         steps = emptyList()
         lastMatchedBounds = null
+        recentMatchedBounds = null
+        recentMatchedBoundsAtMs = 0L
+        recentMatchedBoundsStep = -1
+        autoLaunchPackage = null
+        autoLaunchGraceUntilMs = 0L
+        lastObservedPackage = null
         lastSpokenStepIndex = -1
         recoveryNotice = null
         visionCaptureAttemptedForSig = null
@@ -408,6 +462,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         mainHandler.removeCallbacks(delayedRefreshRunnable)
         mainHandler.removeCallbacks(debouncedReanchorRunnable)
         mainHandler.removeCallbacks(completionDismissRunnable)
+        mainHandler.removeCallbacks(autoLaunchGraceRunnable)
         cancelStepTimers()
     }
 
@@ -438,6 +493,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
             val pkgChanged = prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg
             val winChanged = curWinClass != null && lastWindowClass != null && curWinClass != lastWindowClass
             if (pkgChanged || winChanged) {
+                recentMatchedBounds = RectF(lastMatchedBounds)
+                recentMatchedBoundsAtMs = System.currentTimeMillis()
+                recentMatchedBoundsStep = currentStep
                 overlayManager.clearHighlightInstant()
                 lastMatchedBounds = null
             }
@@ -468,7 +526,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (isTransitioningStep || steps.isEmpty()) return
         if (coordinator.currentState == SessionCoordinator.State.SENSITIVE_HOLD) return
-        if (now - lastStepAdvanceMs < 450L) return
+        if (now - lastUserClickAdvanceMs < 450L) return
 
         val pkg = event.packageName?.toString().orEmpty()
         val clickedSource = event.source
@@ -478,33 +536,51 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
         val idx = currentStep.coerceIn(0, steps.lastIndex)
         val spec = steps[idx]
-        val wantedTokens = spec.labels.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
 
         val clickRect = Rect()
         clickedSource?.getBoundsInScreen(clickRect)
 
-        val clickedTexts = buildList {
-            event.text.forEach { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() }?.let { s -> add(s.lowercase()) } }
-            event.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it.lowercase()) }
-            clickedSource?.let { collectSubtreeText(it, this) }
+        val clickedTexts = mutableListOf<String>()
+        val clickedViewIds = mutableListOf<String>()
+        event.text.forEach { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() }?.let(clickedTexts::add) }
+        event.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(clickedTexts::add)
+        clickedSource?.let { collectSubtreeDetails(it, clickedTexts, clickedViewIds) }
+
+        val activeBox = lastMatchedBounds?.let {
+            GuidanceStepNavigator.RectBox(it.left, it.top, it.right, it.bottom)
         }
-
-        val clickedViewId = clickedSource?.viewIdResourceName.orEmpty().lowercase()
-        val viewIdMatches = spec.viewIdHints.any { hint -> clickedViewId.contains(hint.lowercase()) }
-
-        val textMatches = wantedTokens.isNotEmpty() && clickedTexts.any { ct ->
-            wantedTokens.any { w -> ct.contains(w) || w.contains(ct) }
+        val recentBox = if (recentMatchedBoundsStep == idx && now - recentMatchedBoundsAtMs <= 600L) {
+            recentMatchedBounds?.let {
+                GuidanceStepNavigator.RectBox(it.left, it.top, it.right, it.bottom)
+            }
+        } else {
+            null
         }
-
-        val tolerance = 24f * resources.displayMetrics.density
-        val boundsMatch = lastMatchedBounds?.let { target ->
-            !clickRect.isEmpty && RectF.intersects(
-                RectF(clickRect),
-                RectF(target.left - tolerance, target.top - tolerance, target.right + tolerance, target.bottom + tolerance),
+        val clickBox = if (!clickRect.isEmpty) {
+            GuidanceStepNavigator.RectBox(
+                clickRect.left.toFloat(),
+                clickRect.top.toFloat(),
+                clickRect.right.toFloat(),
+                clickRect.bottom.toFloat(),
             )
-        } ?: false
+        } else {
+            null
+        }
 
-        if (textMatches || viewIdMatches || boundsMatch) {
+        val matched = GuidanceStepNavigator.matchesClick(
+            step = spec,
+            click = GuidanceStepNavigator.ClickInput(
+                clickedTexts = clickedTexts,
+                clickedViewIds = clickedViewIds,
+                clickBounds = clickBox,
+                density = resources.displayMetrics.density,
+            ),
+            activeTargetBounds = activeBox,
+            recentTargetBounds = recentBox,
+        )
+
+        if (matched) {
+            lastUserClickAdvanceMs = now
             onTargetTappedSuccess()
             return
         }
@@ -525,6 +601,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
         lastStepAdvanceMs = System.currentTimeMillis()
         isTransitioningStep = true
         recoveryNotice = null
+        recentMatchedBounds = null
+        recentMatchedBoundsAtMs = 0L
+        recentMatchedBoundsStep = -1
         lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
         cancelStepTimers()
 
@@ -542,13 +621,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private fun completeAdvanceAfterTick() {
         isTransitioningStep = false
         lastMatchedBounds = null
-        val hasNext = coordinator.advanceGuidedStep()
-        if (hasNext && stepEngine.advance()) {
-            currentStep = stepEngine.currentIndex
-            lastSpokenStepIndex = -1
-            missingTargetStepIndex = -1
-            recoveryTriggeredForStep = -1
-            updateOverlayFromLiveTree(allowSkipAhead = false)
+        val nextIdx = currentStep + 1
+        coordinator.advanceGuidedStep()
+        if (nextIdx <= steps.lastIndex) {
+            jumpToStep(nextIdx)
+            updateOverlayFromLiveTree(allowSkipAhead = true)
             scheduleFollowUpScans()
         } else {
             showCompletionAndScheduleDismiss()
@@ -576,26 +653,28 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun goBackOneStep() {
         if (isTransitioningStep || currentStep <= 0) return
-        cancelStepTimers()
-        recoveryNotice = null
-        lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
-        lastMatchedBounds = null
-        lastSpokenStepIndex = -1
-        missingTargetStepIndex = -1
-        recoveryTriggeredForStep = -1
-        coordinator.goBackGuidedStep()
-        stepEngine.goBack()
-        currentStep = coordinator.guidedStepIndex.coerceIn(0, steps.lastIndex)
-        stepEngine.jumpToIndex(currentStep)
+        jumpToStep(currentStep - 1)
         updateOverlayFromLiveTree(allowSkipAhead = false)
         scheduleFollowUpScans()
     }
 
-    private fun collectSubtreeText(node: AccessibilityNodeInfo, out: MutableList<String>) {
-        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it.lowercase()) }
-        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it.lowercase()) }
-        for (i in 0 until minOf(node.childCount, 8)) {
-            node.getChild(i)?.let { collectSubtreeText(it, out) }
+    private fun collectSubtreeDetails(
+        node: AccessibilityNodeInfo,
+        outTexts: MutableList<String>,
+        outViewIds: MutableList<String>,
+        depth: Int = 0,
+    ) {
+        if (depth > 4 || outTexts.size > 24) return
+        val hintText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            node.hintText?.toString()
+        } else {
+            null
+        }
+        resolveDisplayText(node.text?.toString(), hintText)?.let(outTexts::add)
+        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(outTexts::add)
+        node.viewIdResourceName?.trim()?.takeIf { it.isNotEmpty() }?.let(outViewIds::add)
+        for (i in 0 until minOf(node.childCount, 12)) {
+            node.getChild(i)?.let { collectSubtreeDetails(it, outTexts, outViewIds, depth + 1) }
         }
     }
 
@@ -634,10 +713,21 @@ class SaarthiAccessibilityService : AccessibilityService() {
         return if (!r.isEmpty && r.top > 0) true to r.top.toFloat() else false to null
     }
 
-    private fun matchesExpectedPackage(currentPkg: String, expectedPkg: String): Boolean {
-        if (currentPkg == expectedPkg) return true
-        if (expectedPkg == "com.whatsapp" && currentPkg == "com.whatsapp.w4b") return true
-        return false
+    private fun matchesExpectedPackage(currentPkg: String, expectedPkg: String): Boolean =
+        PostconditionEvaluator.matchesPackage(currentPkg, expectedPkg)
+
+    private fun isCandidateForStep(node: ScreenNormalizer.RawNode, step: GuidedStepSpec?): Boolean {
+        if (step == null) return false
+        val vid = node.viewId.orEmpty().lowercase()
+        if (vid.isNotEmpty() && step.viewIdHints.any { h -> h.isNotBlank() && vid.contains(h.lowercase()) }) {
+            return true
+        }
+        val txt = (node.text ?: node.desc).orEmpty().trim().lowercase()
+        if (txt.isEmpty()) return false
+        return step.labels.any { lbl ->
+            val l = lbl.trim().lowercase()
+            l.isNotEmpty() && (txt == l || txt.contains(l) || l.contains(txt))
+        }
     }
 
     private fun updateOverlayFromLiveTree(allowSkipAhead: Boolean = true) {
@@ -647,21 +737,45 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val primaryRoot = roots.firstOrNull()
         val pkg = primaryRoot?.packageName?.toString().orEmpty()
 
-        // Package-based auto-advance (e.g. Step 1 opens WhatsApp -> jump cleanly to Step 2)
-        val expPkg = steps[idx].expectedPackage
-        if (expPkg != null && matchesExpectedPackage(pkg, expPkg) && idx < steps.lastIndex) {
-            currentStep = idx + 1
-            idx = currentStep
-            coordinator.jumpToGuidedStep(idx)
-            lastStepAdvanceMs = System.currentTimeMillis()
-            lastSpokenStepIndex = -1
-            lastMatchedBounds = null
-            recoveryNotice = null
-            lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
-            missingTargetStepIndex = -1
-            recoveryTriggeredForStep = -1
-            cancelStepTimers()
-            scheduleFollowUpScans()
+        // Grace window while launchPackage() brings the target app to foreground so Step 1
+        // ("Open WhatsApp") doesn't flash or speak unnecessarily during app launch.
+        val pendingLaunchPkg = autoLaunchPackage
+        if (idx == 0 && pendingLaunchPkg != null) {
+            if (pkg.isNotEmpty() && matchesExpectedPackage(pkg, pendingLaunchPkg)) {
+                autoLaunchPackage = null
+                autoLaunchGraceUntilMs = 0L
+                mainHandler.removeCallbacks(autoLaunchGraceRunnable)
+            } else if ((pkg.isEmpty() || pkg == "ai.saarthi") && System.currentTimeMillis() < autoLaunchGraceUntilMs) {
+                return
+            } else if (System.currentTimeMillis() >= autoLaunchGraceUntilMs) {
+                autoLaunchPackage = null
+                autoLaunchGraceUntilMs = 0L
+            }
+        }
+
+        // Package-based auto-advance (including single-step OPEN_APP completion when already open)
+        when (
+            val pkgAction = GuidanceStepNavigator.evaluateStepCompletion(
+                steps = steps,
+                currentIndex = idx,
+                foregroundPackage = pkg,
+                previousPackage = lastObservedPackage,
+                snapshot = null,
+                currentTargetVisible = true,
+            )
+        ) {
+            is GuidanceStepNavigator.AdvanceAction.Complete -> {
+                if (pkg.isNotEmpty()) lastObservedPackage = pkg
+                showCompletionAndScheduleDismiss()
+                return
+            }
+            is GuidanceStepNavigator.AdvanceAction.JumpTo -> {
+                jumpToStep(pkgAction.index)
+                idx = currentStep
+                lastStepAdvanceMs = System.currentTimeMillis()
+                scheduleFollowUpScans()
+            }
+            is GuidanceStepNavigator.AdvanceAction.Stay -> Unit
         }
 
         var matchedBounds: RectF? = null
@@ -720,7 +834,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val safeBottomApprox = screenH - navHeightApprox
 
         if (!sensitiveHold && roots.isNotEmpty()) {
-            for (root in roots) {
+            for ((rootIdx, root) in roots.withIndex()) {
                 val rawNodes = mutableListOf<ScreenNormalizer.RawNode>()
                 val pxBoundsList = mutableListOf<RectF>()
                 val offscreenRawNodes = mutableListOf<ScreenNormalizer.RawNode>()
@@ -739,14 +853,23 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     offscreenRects = offscreenRects,
                 )
 
-                // Keep top-bar & interactive controls within ScreenNormalizer's 60-element cap
+                // Keep target-matching, top-bar & interactive controls within 60 elements
                 // while preserving exact index alignment between rawNodes and pxBoundsList.
                 if (rawNodes.size > ScreenNormalizer.MAX_ELEMENTS) {
+                    val activeStep = steps[idx]
+                    val nextStep = steps.getOrNull(idx + 1)
                     val indexed = rawNodes.indices.sortedByDescending { i ->
                         val n = rawNodes[i]
+                        val stepMatch = isCandidateForStep(n, activeStep) || isCandidateForStep(n, nextStep)
                         val topBar = (n.boundsNorm.getOrNull(1) ?: 1.0) < 0.22
                         val interactive = n.clickable || n.clickableAncestorId != null
-                        (if (topBar && interactive) 3 else if (interactive) 2 else if (topBar) 1 else 0)
+                        when {
+                            stepMatch -> 4
+                            topBar && interactive -> 3
+                            interactive -> 2
+                            topBar -> 1
+                            else -> 0
+                        }
                     }.take(ScreenNormalizer.MAX_ELEMENTS).sorted()
                     val keptNodes = indexed.map { rawNodes[it] }
                     val keptRects = indexed.map { pxBoundsList[it] }
@@ -763,82 +886,112 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     break
                 }
 
+                val rootPkg = root.packageName?.toString() ?: pkg
                 val snap = ScreenNormalizer.normalizeAndRedact(
                     snapshotId = "live_${System.currentTimeMillis()}",
-                    packageName = root.packageName?.toString() ?: pkg,
+                    packageName = rootPkg,
                     windowClass = root.className?.toString(),
                     rawNodes = rawNodes,
                 )
+                val offSnap = if (offscreenRawNodes.isNotEmpty()) {
+                    ScreenNormalizer.normalizeAndRedact(
+                        snapshotId = "off_${System.currentTimeMillis()}",
+                        packageName = rootPkg,
+                        windowClass = root.className?.toString(),
+                        rawNodes = offscreenRawNodes,
+                    )
+                } else {
+                    null
+                }
                 if (snap != null && latestSnap == null) {
                     latestSnap = snap
                     if (snap.windowClass != null) lastWindowClass = snap.windowClass
                 }
                 if (snap != null) {
-                    val matchCurrent = findBoundsForStep(steps[idx], snap, pxBoundsList)
+                    var matchCurrent = findBoundsForStep(steps[idx], snap, pxBoundsList)
+
+                    // Check postcondition verification (covers non-click transitions & final step)
+                    when (
+                        val postAction = GuidanceStepNavigator.evaluateStepCompletion(
+                            steps = steps,
+                            currentIndex = idx,
+                            foregroundPackage = snap.packageName,
+                            previousPackage = lastObservedPackage,
+                            snapshot = snap,
+                            currentTargetVisible = (matchCurrent != null),
+                        )
+                    ) {
+                        is GuidanceStepNavigator.AdvanceAction.Complete -> {
+                            lastObservedPackage = snap.packageName
+                            showCompletionAndScheduleDismiss()
+                            return
+                        }
+                        is GuidanceStepNavigator.AdvanceAction.JumpTo -> {
+                            jumpToStep(postAction.index)
+                            idx = currentStep
+                            lastStepAdvanceMs = System.currentTimeMillis()
+                            scheduleFollowUpScans()
+                            matchCurrent = findBoundsForStep(steps[idx], snap, pxBoundsList)
+                        }
+                        is GuidanceStepNavigator.AdvanceAction.Stay -> Unit
+                    }
+
                     if (matchCurrent != null) {
                         matchedBounds = matchCurrent.first
                         matchedLabel = matchCurrent.second
                         break
                     }
-                    if (allowSkipAhead && idx + 1 < steps.size) {
-                        val nextSpec = steps[idx + 1]
-                        val stepSummaries = steps.mapIndexed { sIdx, s ->
-                            SafetyGuard.StepSummary(
-                                stepId = s.stepId ?: "step_$sIdx",
-                                resourceId = s.viewIdHints.firstOrNull().orEmpty(),
-                                irreversible = s.labels.any { lbl ->
-                                    lbl.lowercase() in setOf("pay", "send", "submit", "confirm", "delete")
-                                },
-                            )
-                        }
-                        val nextId = nextSpec.stepId ?: "step_${idx + 1}"
-                        val jumpBlocked = SafetyGuard.blocksIrreversibleJump(stepSummaries, nextId) { hint ->
-                            snap.elements.firstOrNull { el ->
-                                el.viewId?.contains(hint, ignoreCase = true) == true
-                            }?.text
-                        }
-                        val matchNext = if (!jumpBlocked) findBoundsForStep(nextSpec, snap, pxBoundsList) else null
-                        if (matchNext != null) {
-                            currentStep = idx + 1
+
+                    if (allowSkipAhead) {
+                        val skipIdx = GuidanceStepNavigator.findSkipAheadIndex(
+                            steps = steps,
+                            currentIndex = idx,
+                            visibleSnap = snap,
+                            offscreenSnap = offSnap,
+                        )
+                        if (skipIdx != null) {
+                            jumpToStep(skipIdx)
                             idx = currentStep
-                            stepEngine.jumpToIndex(idx)
-                            coordinator.jumpToGuidedStep(idx)
                             lastStepAdvanceMs = System.currentTimeMillis()
-                            lastSpokenStepIndex = -1
-                            recoveryNotice = null
-                            lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
-                            missingTargetStepIndex = -1
-                            recoveryTriggeredForStep = -1
-                            cancelStepTimers()
-                            matchedBounds = matchNext.first
-                            matchedLabel = matchNext.second
-                            break
+                            scheduleFollowUpScans()
+                            val resolvedSkip = findBoundsForStep(steps[idx], snap, pxBoundsList)
+                            if (resolvedSkip != null) {
+                                matchedBounds = resolvedSkip.first
+                                matchedLabel = resolvedSkip.second
+                                break
+                            }
                         }
                     }
                 }
 
                 // Check if target exists off-screen in the scrollable hierarchy
-                if (offscreenRawNodes.isNotEmpty()) {
-                    val offSnap = ScreenNormalizer.normalizeAndRedact(
-                        snapshotId = "off_${System.currentTimeMillis()}",
-                        packageName = root.packageName?.toString() ?: pkg,
-                        windowClass = root.className?.toString(),
-                        rawNodes = offscreenRawNodes,
-                    )
-                    if (offSnap != null) {
-                        val offMatch = findBoundsForStep(steps[idx], offSnap, offscreenRects)
-                        if (offMatch != null) {
-                            val r = offMatch.first
-                            offScreenDirection = if (r.centerY() < safeTopApprox || (!r.isEmpty && r.bottom <= safeTopApprox + 8f)) {
-                                OverlayManager.OffScreenDirection.UP
-                            } else {
-                                OverlayManager.OffScreenDirection.DOWN
-                            }
-                            break
+                if (offSnap != null) {
+                    val offMatch = findBoundsForStep(steps[idx], offSnap, offscreenRects)
+                    if (offMatch != null) {
+                        val r = offMatch.first
+                        offScreenDirection = if (r.centerY() < safeTopApprox || (!r.isEmpty && r.bottom <= safeTopApprox + 8f)) {
+                            OverlayManager.OffScreenDirection.UP
+                        } else {
+                            OverlayManager.OffScreenDirection.DOWN
                         }
+                        break
                     }
                 }
+
+                // When the topmost window is a real popup/dialog of the same app, don't fall back
+                // to highlighting controls in obscured windows behind it.
+                if (rootIdx == 0 && snap != null && snap.elements.size >= 2 &&
+                    roots.getOrNull(1)?.packageName?.toString() == rootPkg
+                ) {
+                    break
+                }
             }
+        }
+
+        if (latestSnap != null) {
+            lastObservedPackage = latestSnap.packageName
+        } else if (pkg.isNotEmpty()) {
+            lastObservedPackage = pkg
         }
 
         latestRedactedSnapshot = latestSnap
@@ -1052,19 +1205,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     ): Pair<RectF, String?>? {
         if (step.regionHint != "top_right") return null
         val candidate = snap.elements.withIndex().firstOrNull { (_, el) ->
-            val tappable = el.clickable || el.clickableAncestorId != null
-            val cx = if (el.boundsNorm.size >= 4) (el.boundsNorm[0] + el.boundsNorm[2]) / 2f else 0f
-            val cy = if (el.boundsNorm.size >= 4) (el.boundsNorm[1] + el.boundsNorm[3]) / 2f else 1f
-            val inTopRight = el.region == "top_right" || (cx >= 0.65f && cy <= 0.22f)
-            el.visible &&
-                tappable &&
-                inTopRight &&
-                (
-                    el.viewId?.contains("overflow", ignoreCase = true) == true ||
-                        el.viewId?.contains("menu", ignoreCase = true) == true ||
-                        el.contentDesc?.contains("more", ignoreCase = true) == true ||
-                        el.role in setOf("image_button", "button", "image")
-                    )
+            GuidanceStepNavigator.isOverflowFallbackCandidate(el)
         } ?: return null
         val rect = pxBoundsList.getOrNull(candidate.index) ?: return null
         return rect to (candidate.value.contentDesc ?: candidate.value.text ?: "More options")

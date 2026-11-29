@@ -13,6 +13,7 @@ class GuidanceStepItem {
     this.roles = const [],
     this.regionHint,
     this.expectedPackage,
+    this.expectedAfter,
   });
 
   final String caption;
@@ -23,6 +24,7 @@ class GuidanceStepItem {
   final List<String> roles;
   final String? regionHint;
   final String? expectedPackage;
+  final Map<String, dynamic>? expectedAfter;
 
   Map<String, dynamic> toMap() => {
         'stepId': stepId,
@@ -33,6 +35,7 @@ class GuidanceStepItem {
         'roles': roles,
         'regionHint': regionHint,
         'expectedPackage': expectedPackage,
+        if (expectedAfter != null) 'expectedAfter': expectedAfter,
       };
 }
 
@@ -271,6 +274,7 @@ class SaarthiBackendApi {
                     planMap['app_package'] as String? ??
                     data['app_package'] as String?)
                 : null,
+            expectedAfter: expectedAfter.isNotEmpty ? expectedAfter : null,
           );
         }).toList();
         final appPkg = (planMap['app_package'] as String?) ??
@@ -297,16 +301,27 @@ class SaarthiBackendApi {
       final appPkg = (data['app_package'] as String?) ??
           inferAppPackage(message) ??
           inferAppPackage(firstText);
+      final appDisplayLower =
+          appPkg != null ? _displayNameForPackage(appPkg).toLowerCase() : null;
       final steps = rawHighLevel.asMap().entries.map((entry) {
         final stepText = entry.value.toString().trim();
+        final stepLower = stepText.toLowerCase();
+        final mentionsApp =
+            appDisplayLower != null && stepLower.contains(appDisplayLower);
         final isFirstOpen = entry.key == 0 &&
-            (stepText.toLowerCase().startsWith('open ') ||
-                stepText.toLowerCase().contains('launch '));
+            (stepLower.startsWith('open ') ||
+                stepLower.contains('launch ') ||
+                (mentionsApp &&
+                    (stepLower.contains('open') ||
+                        stepLower.contains('tap') ||
+                        stepText.contains('திற') ||
+                        stepText.contains('खोल'))));
         return GuidanceStepItem(
           caption: stepText,
           speechText: stepText,
           labels: [stepText],
           expectedPackage: isFirstOpen ? appPkg : null,
+          expectedAfter: isFirstOpen && appPkg != null ? {'package': appPkg} : null,
         );
       }).toList();
       return GuidancePlan(
@@ -480,6 +495,7 @@ class SaarthiBackendApi {
             labels: const ['WhatsApp'],
             roles: const ['text', 'button', 'image_button', 'other'],
             expectedPackage: 'com.whatsapp',
+            expectedAfter: const {'package': 'com.whatsapp'},
           ),
           GuidanceStepItem(
             caption: n2,
@@ -500,6 +516,10 @@ class SaarthiBackendApi {
             ],
             roles: const ['image_button', 'button', 'image'],
             regionHint: 'top_right',
+            expectedAfter: const {
+              'any_of_labels': ['Settings', 'Linked devices', 'New group', 'அமைப்புகள்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: n3,
@@ -507,6 +527,10 @@ class SaarthiBackendApi {
             labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
             viewIdHints: const ['settings', 'title'],
             roles: const ['text', 'button', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Account', 'Privacy', 'Notifications', 'அறிவிப்புகள்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: n4,
@@ -514,6 +538,10 @@ class SaarthiBackendApi {
             labels: const ['Notifications', 'அறிவிப்புகள்', 'नोटिफिकेशन'],
             viewIdHints: const ['notifications', 'title'],
             roles: const ['text', 'link_or_row', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Conversation tones', 'Notification tone', 'Vibrate'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: n5,
@@ -582,6 +610,7 @@ class SaarthiBackendApi {
             labels: const ['WhatsApp'],
             roles: const ['text', 'button', 'image_button', 'other'],
             expectedPackage: 'com.whatsapp',
+            expectedAfter: const {'package': 'com.whatsapp'},
           ),
           GuidanceStepItem(
             caption: w2,
@@ -602,6 +631,10 @@ class SaarthiBackendApi {
             ],
             roles: const ['image_button', 'button', 'image'],
             regionHint: 'top_right',
+            expectedAfter: const {
+              'any_of_labels': ['Settings', 'Linked devices', 'New group', 'அமைப்புகள்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: w3,
@@ -609,6 +642,10 @@ class SaarthiBackendApi {
             labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
             viewIdHints: const ['settings', 'title'],
             roles: const ['text', 'button', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Account', 'Privacy', 'Chats', 'அரட்டைகள்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: w4,
@@ -616,6 +653,10 @@ class SaarthiBackendApi {
             labels: const ['Chats', 'அரட்டைகள்', 'चैट'],
             viewIdHints: const ['chats_settings', 'title'],
             roles: const ['text', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Wallpaper', 'Font size', 'வால்பேப்பர்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: w5,
@@ -623,6 +664,10 @@ class SaarthiBackendApi {
             labels: const ['Wallpaper', 'வால்பேப்பர்', 'वॉलपेपर'],
             viewIdHints: const ['wallpaper', 'pref_wallpaper', 'title'],
             roles: const ['text', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Bright', 'Dark', 'Solid Colors', 'Change'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: w6,
@@ -692,6 +737,7 @@ class SaarthiBackendApi {
             labels: const ['WhatsApp'],
             roles: const ['text', 'button', 'image_button', 'other'],
             expectedPackage: 'com.whatsapp',
+            expectedAfter: const {'package': 'com.whatsapp'},
           ),
           GuidanceStepItem(
             caption: s2,
@@ -712,6 +758,10 @@ class SaarthiBackendApi {
             ],
             roles: const ['image_button', 'button', 'image'],
             regionHint: 'top_right',
+            expectedAfter: const {
+              'any_of_labels': ['Settings', 'Linked devices', 'New group', 'அமைப்புகள்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: s3,
@@ -719,6 +769,10 @@ class SaarthiBackendApi {
             labels: const ['Settings', 'அமைப்புகள்', 'सेटिंग्स'],
             viewIdHints: const ['settings', 'title'],
             roles: const ['text', 'button', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Account', 'Privacy', 'Chats', 'அரட்டைகள்'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: s4,
@@ -726,6 +780,10 @@ class SaarthiBackendApi {
             labels: const ['Chats', 'அரட்டைகள்', 'चैट'],
             viewIdHints: const ['chats_settings', 'title'],
             roles: const ['text', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Font size', 'Chat backup', 'எழுத்து அளவு'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: s5,
@@ -733,6 +791,10 @@ class SaarthiBackendApi {
             labels: const ['Font size', 'எழுத்து அளவு', 'फ़ॉन्ट का आकार'],
             viewIdHints: const ['font_size', 'pref_font_size', 'title'],
             roles: const ['text', 'other'],
+            expectedAfter: const {
+              'any_of_labels': ['Small', 'Medium', 'Large', 'சிறியது', 'நடுத்தரம்', 'பெரியது'],
+              'package': 'com.whatsapp',
+            },
           ),
           GuidanceStepItem(
             caption: s6,
@@ -740,6 +802,13 @@ class SaarthiBackendApi {
             labels: const ['Large', 'பெரியது', 'बड़ा'],
             viewIdHints: const ['font_large'],
             roles: const ['radio', 'text', 'button'],
+            expectedAfter: const {
+              'row_subtitle': {
+                'row_label_any': ['Font size', 'எழுத்து அளவு'],
+                'subtitle_any': ['Large', 'பெரியது'],
+              },
+              'package': 'com.whatsapp',
+            },
           ),
         ],
       );

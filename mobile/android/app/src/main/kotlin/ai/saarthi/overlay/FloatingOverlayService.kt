@@ -36,6 +36,8 @@ class FloatingOverlayService : Service() {
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_DEVICE_JWT = "device_jwt"
         const val EXTRA_EVENT_SEQ = "event_seq"
+        const val EXTRA_TARGET_PACKAGE = "target_package"
+        const val EXTRA_LAUNCH_TARGET = "launch_target"
 
         fun startBubble(context: Context) {
             val intent = Intent(context, FloatingOverlayService::class.java).apply {
@@ -57,6 +59,8 @@ class FloatingOverlayService : Service() {
             sessionId: String? = null,
             deviceJwt: String? = null,
             eventSeq: Int = 0,
+            targetPackage: String? = null,
+            launchTargetOnStart: Boolean = false,
         ) {
             val intent = Intent(context, FloatingOverlayService::class.java).apply {
                 action = ACTION_START_GUIDANCE
@@ -67,6 +71,8 @@ class FloatingOverlayService : Service() {
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 putExtra(EXTRA_DEVICE_JWT, deviceJwt)
                 putExtra(EXTRA_EVENT_SEQ, eventSeq)
+                putExtra(EXTRA_TARGET_PACKAGE, targetPackage)
+                putExtra(EXTRA_LAUNCH_TARGET, launchTargetOnStart)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -111,9 +117,17 @@ class FloatingOverlayService : Service() {
                 val sessionId = intent.getStringExtra(EXTRA_SESSION_ID)
                 val deviceJwt = intent.getStringExtra(EXTRA_DEVICE_JWT)
                 val eventSeq = intent.getIntExtra(EXTRA_EVENT_SEQ, 0)
+                val targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE)
+                val launchTargetOnStart = intent.getBooleanExtra(EXTRA_LAUNCH_TARGET, false)
 
                 steps = parseSteps(stepsJson)
-                currentIndex = 0
+                currentIndex = if (launchTargetOnStart && !targetPackage.isNullOrBlank() &&
+                    steps.size > 1 && firstStepExpectsPackage(stepsJson, targetPackage)
+                ) {
+                    1
+                } else {
+                    0
+                }
                 cardVisible = true
 
                 val a11y = SaarthiAccessibilityService.instance
@@ -127,6 +141,8 @@ class FloatingOverlayService : Service() {
                         sessionId = sessionId,
                         deviceJwt = deviceJwt,
                         eventSeq = eventSeq,
+                        targetPackage = targetPackage,
+                        launchTargetOnStart = launchTargetOnStart,
                     )
                 } else if (Settings.canDrawOverlays(this)) {
                     ensureTts()
@@ -155,6 +171,13 @@ class FloatingOverlayService : Service() {
             FallbackStep(caption = cap, speechText = speech)
         }
     }.getOrDefault(emptyList())
+
+    private fun firstStepExpectsPackage(stepsJson: String, targetPackage: String): Boolean = runCatching {
+        val arr = JSONArray(stepsJson)
+        if (arr.length() == 0) return@runCatching false
+        val exp = arr.getJSONObject(0).optString("expectedPackage", "")
+        exp.isNotEmpty() && ai.saarthi.resolve.PostconditionEvaluator.matchesPackage(targetPackage, exp)
+    }.getOrDefault(false)
 
     private fun ensureFallbackOverlay(): OverlayManager {
         return fallbackOverlay ?: OverlayManager(this).also { fallbackOverlay = it }
