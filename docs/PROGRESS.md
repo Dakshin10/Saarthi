@@ -260,6 +260,26 @@ Branch: `feat/saarthi-v2` (branched from `main` at `d67e16b`)
 - **Open issues:**
   - None blocking; Phase 11 adds Layer 3 vision fallback with numbered marks and on-device blur.
 
+---
+
+## Phase 11 — Vision fallback with numbered marks & on-device blur (Layer 3)
+- **Date:** 2026-11-29
+- **Summary:**
+  - Added configurable sparseness detector (`is_tree_sparse`, `VISION_MIN_LABELED_CLICKABLES=3`) in [backend/app/core/config.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/core/config.py), [backend/app/agent/nodes/vision_fallback.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/vision_fallback.py), and [VisionFallbackHelper.kt](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/mobile/android/app/src/main/kotlin/ai/saarthi/screen/VisionFallbackHelper.kt).
+  - Implemented `VisionFallbackHelper` on Android handling `ERROR_TAKE_SCREENSHOT_SECURE_WINDOW` as sensitive without retry, on-device content-region pixel-block blur (`pixelateRegion`), numbered clickable marks (`assignNumberedMarks`), and downscaling/JPEG compression (`blurAndAnnotateForUpload`).
+  - Implemented `vision_fallback_node` ([backend/app/agent/nodes/vision_fallback.py](file:///d:/Hachaton_projects/ScalerXwispr_Harrington/Saarthi/backend/app/agent/nodes/vision_fallback.py)) gated by opt-in `prefs.visual_fallback` (default `false`), mapping Gemini `mark_number` to grounded `element_id` via `validate_live_decision`, and discarding screenshot bytes immediately without trace persistence.
+- **Files touched:**
+  - `backend/app/core/config.py`, `.env.example`, `.env.prod.example`, `docs/{CONFIG.md,PROGRESS.md}`
+  - `backend/app/agent/nodes/vision_fallback.py`, `mobile/android/app/src/main/kotlin/ai/saarthi/screen/VisionFallbackHelper.kt`
+  - `backend/tests/agent/test_vision_fallback.py`, `mobile/android/app/src/test/kotlin/ai/saarthi/screen/VisionFallbackTest.kt`
+- **Tests / Verification:**
+  - Backend: `python -m ruff check .` (PASS), `python -m mypy app` (PASS, 64 files), `python -m pytest --tb=short -q` (109 passed; 2 new tests in `test_vision_fallback.py`)
+  - Flutter: `flutter --no-version-check analyze` (PASS), `flutter --no-version-check test` (14 passed)
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug --no-daemon` (BUILD SUCCESSFUL, including `VisionFallbackTest`)
+- **Open issues:**
+  - None blocking; Phase 12 adds code-mixed normalization and unified `eval/REPORT.md`.
+
+
 
 
 

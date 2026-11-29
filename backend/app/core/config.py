@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     live_agent_confidence_threshold: float = 0.55
     live_agent_cache_ttl_seconds: int = 3600
     fuzzy_fingerprint_threshold: float = 0.8
+    vision_min_labeled_clickables: int = 3
     embedding_model: str = "gemini-embedding-2"
     embedding_dim: int = 768
     embedding_version: str = "1"

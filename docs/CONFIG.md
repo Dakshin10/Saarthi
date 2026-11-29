@@ -51,6 +51,7 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 - `backend/app/core/ratelimit.py`: `ANOMALY_MULTIPLIER = 3.0`, `MIN_MEDIAN_SECONDS_FLOOR = 60`.
 - `backend/app/nav/planner.py`: `min_score = 0.45` in `plan_from_nav_kb`.
 - `backend/app/core/config.py`: `FUZZY_FINGERPRINT_THRESHOLD = 0.8` (`fuzzy_fingerprint_threshold`).
+- `backend/app/core/config.py`: `VISION_MIN_LABELED_CLICKABLES = 3` (`vision_min_labeled_clickables`).
 
 ---
 
