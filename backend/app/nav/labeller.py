@@ -12,11 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.nodes.respond import MAX_SPEECH_WORDS, lint_speech_text
 from app.agent.schemas import (
+    LocalizedText,
     NavApp,
     NavDescriptions,
     NavDestination,
     NavElement,
+    NavRegionHint,
     NavSource,
+    SelectorFallback,
 )
 from app.db.models import (
     NavAppRow,
@@ -367,6 +370,8 @@ async def label_crawled_screens(
                         in (
                             (e.text_en or "").lower(),
                             (e.content_desc or "").lower(),
+                            (e.text_ta or "").lower(),
+                            (e.text_hi or "").lower(),
                         )
                     ),
                     None,
@@ -374,16 +379,30 @@ async def label_crawled_screens(
                 target_ctrl = (
                     NavElement(
                         resource_id=tc_row.resource_id,
+                        text=LocalizedText(
+                            en=tc_row.text_en,
+                            ta=tc_row.text_ta,
+                            hi=tc_row.text_hi,
+                        ),
                         content_desc=tc_row.content_desc,
                         class_name=tc_row.class_name,
+                        region_hint=(
+                            NavRegionHint(tc_row.region_hint)
+                            if tc_row.region_hint
+                            else None
+                        ),
                         index_among_siblings=tc_row.index_among_siblings,
                         control_kind=tc_row.control_kind,
                         is_terminal=True,
+                        selectors=[
+                            SelectorFallback.model_validate(s)
+                            for s in json.loads(tc_row.selectors_json or "[]")
+                        ],
                     )
                     if tc_row is not None
                     else None
                 )
-                dest_id = str(dspec.get("id") or f"{app.package}.{_slug(final_crumb)}")
+                dest_id = str(dspec.get("id") or f"{app.package}.{_slug(final_crumb)}")[:128]
                 dest = NavDestination(
                     id=dest_id,
                     app=app,

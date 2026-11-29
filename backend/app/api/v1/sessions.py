@@ -177,6 +177,7 @@ async def _run_agent(
     )
     state.event_type = event.type
     state.directive = None
+    state.control_command = event.control.command if event.control else None
     if event.utterance:
         state.transcript = event.utterance.text
     if event.screen:
@@ -184,9 +185,9 @@ async def _run_agent(
         state.snapshot = event.screen.model_dump()
     if event.sensitive:
         state.is_sensitive = event.sensitive.entered
-        state.sensitive_reason = event.sensitive.reason
-    if event.control:
-        state.control_command = event.control.command
+        state.sensitive_reason = (
+            event.sensitive.reason if event.sensitive.entered else None
+        )
 
     try:
         out_dict = await _GRAPH.ainvoke(state)
@@ -346,7 +347,12 @@ async def handle_event(
         )
     )
     await db.commit()
-    log.info("event_processed", session_id=session_id, event_seq=body.event_seq)
+    log.info(
+        "event_processed",
+        session_id=session_id,
+        event_seq=body.event_seq,
+        stt_provider=body.utterance.stt_provider if body.utterance else None,
+    )
     return response
 
 

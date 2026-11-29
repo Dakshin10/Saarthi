@@ -166,7 +166,7 @@ async def ingest_crawl_records(
             summary.apps += 1
         elif rtype == "screen":
             screen = NavScreen.model_validate(data)
-            if app_row is None:
+            if app_row is None or app_model != screen.app:
                 app_row = await upsert_nav_app(db, screen.app)
                 app_model = screen.app
             existing_screen = await upsert_nav_screen(db, app_row, screen)
@@ -184,7 +184,7 @@ async def ingest_crawl_records(
 
         elif rtype == "edge":
             edge = NavEdge.model_validate(data)
-            if app_row is None:
+            if app_row is None or app_model != edge.app:
                 app_row = await upsert_nav_app(db, edge.app)
                 app_model = edge.app
 

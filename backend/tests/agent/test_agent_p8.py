@@ -20,7 +20,7 @@ from app.agent.nodes.resolve import (
     validate_and_rewrite_resolution,
 )
 from app.agent.nodes.safety import safety_node
-from app.agent.nodes.verify import evaluate_postcondition
+from app.agent.nodes.verify import evaluate_postcondition, verify_node
 from app.agent.schemas import Postcondition, ScreenSnapshot
 from app.agent.state import SessionState
 from app.safety.policy import compute_risk_tier
@@ -338,3 +338,33 @@ async def test_safety_ends_blocked_device_setting_guidance() -> None:
 
     assert out["phase"] == "done"
     assert out["directive"]["type"] == "END"
+
+
+@pytest.mark.asyncio
+async def test_verify_last_step_completes_without_out_of_bounds_index() -> None:
+    """Completing the last step returns COMPLETE even if completion_check didn't match,
+    and out-of-range current_step never raises IndexError."""
+    plan = _sample_plan()
+    plan["completion_check"] = {"package": "com.nonexistent"}
+    snap = _sample_snapshot(
+        elements=[
+            {
+                "id": "e0",
+                "role": "text",
+                "text": "Settings",
+                "clickable": True,
+                "visible": True,
+                "region": "middle_center",
+                "bounds_norm": [0.1, 0.2, 0.8, 0.3],
+            }
+        ]
+    )
+
+    out_last = await verify_node(SessionState(plan=plan, snapshot=snap, current_step=0))
+    assert out_last["phase"] == "done"
+    assert out_last["directive"]["type"] == "COMPLETE"
+    assert out_last["current_step"] == 0
+
+    out_oob = await verify_node(SessionState(plan=plan, snapshot=snap, current_step=5))
+    assert out_oob["phase"] == "done"
+    assert out_oob["directive"]["type"] == "COMPLETE"
