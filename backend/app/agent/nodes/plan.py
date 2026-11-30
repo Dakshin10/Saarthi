@@ -5,6 +5,13 @@ import re
 import uuid
 from typing import Any
 
+from app.agent.intent_fidelity import (
+    extract_direction,
+    is_candidate_compatible,
+    resolve_literal_package,
+    resolve_priority_override_package,
+    strip_leading_correction,
+)
 from app.agent.nodes.grounded_plan import (
     build_grounded_confirm_chips,
     build_grounded_confirm_speech,
@@ -177,8 +184,17 @@ def _resolve_installed_package(
     transcript: str | None = None,
     device_apps: list[dict[str, str]] | None = None,
 ) -> str | None:
-    """Resolve package from phone's installed apps, implicit aliases, or system Settings."""
-    candidates = [c.strip().lower() for c in (app, transcript) if c and c.strip()]
+    """Resolve package from priority literal overrides, installed apps, aliases, or Settings."""
+    priority = resolve_priority_override_package(app) or resolve_priority_override_package(
+        transcript
+    )
+    if priority is not None:
+        return priority
+    candidates = [
+        strip_leading_correction(c).lower()
+        for c in (app, transcript)
+        if c and c.strip()
+    ]
     if device_apps and candidates:
         sorted_apps = sorted(
             device_apps,
@@ -187,7 +203,9 @@ def _resolve_installed_package(
         )
         for app_item in sorted_apps:
             lbl = str(app_item.get("label", "")).strip().lower()
-            pkg = str(app_item.get("package_name", "")).strip()
+            pkg = str(
+                app_item.get("package_name") or app_item.get("packageName") or ""
+            ).strip()
             if len(lbl) < 2 or not pkg:
                 continue
             pat = re.compile(rf"(^|[^\w]){re.escape(lbl)}([^\w]|$)")
@@ -213,9 +231,16 @@ def _resolve_installed_package(
 def _app_to_package(app: str | None) -> str | None:
     if not app:
         return None
+    literal = resolve_literal_package(app)
+    if literal is not None:
+        return literal
     lower = app.lower()
+    if "whatsapp business" in lower or "wa business" in lower:
+        return "com.whatsapp.w4b"
     if "whatsapp" in lower or re.search(r"\bwa\b", lower):
         return "com.whatsapp"
+    if "youtube music" in lower or "yt music" in lower:
+        return "com.google.android.apps.youtube.music"
     if "instagram" in lower or re.search(r"\binsta\b", lower):
         return "com.instagram.android"
     if "threads" in lower:
@@ -324,17 +349,19 @@ def _resolve_device_shortcut(
     joined = " ".join(queries).lower()
     if not joined:
         return None
+    req_dir = extract_direction(joined)
     for kws, label in _DEVICE_SHORTCUT_RULES:
         if any(
             re.search(rf"(^|[^a-z0-9]){re.escape(kw)}([^a-z0-9]|$)", joined)
             for kw in kws
         ):
+            action_tail = f" to turn it {req_dir}" if req_dir in ("on", "off") else ""
             step = StepSpec(
                 step_id="l1_settings",
                 instruction_key="open_settings_shortcut",
                 target_spec=TargetSpec(labels=["Settings"], package="com.android.settings"),
-                speech_text=f"Opening {label}.",
-                caption_text=f"Open {label}",
+                speech_text=f"Opening {label}{action_tail}.",
+                caption_text=f"Open {label}{action_tail}",
                 expected_after=PostconditionPackage(package="com.android.settings"),
                 assist=AssistSpec(type="OPEN_APP", package="com.android.settings"),
             )
@@ -363,10 +390,10 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
         state.app, state.transcript, state.device_apps
     )
     snap = state.snapshot or {}
-    raw_transcript = (state.transcript or "").strip()
+    raw_transcript = strip_leading_correction((state.transcript or "").strip())
     raw_goal = state.goal.replace("_", " ").strip() if state.goal else ""
     query_candidates = [q for q in dict.fromkeys([raw_transcript, raw_goal]) if q]
-    goal_text = (raw_goal or raw_transcript or "Task").strip()
+    goal_text = (raw_transcript or raw_goal or "Task").strip()
 
     # Layer 1: Device shortcuts (zero LLM calls)
     shortcut_plan = _resolve_device_shortcut(query_candidates, app_pkg, goal_text)
@@ -439,6 +466,24 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             kb_result = None
             mem_hit = None
 
+    if mem_hit is not None and not is_candidate_compatible(
+        transcript=raw_transcript,
+        goal=raw_goal,
+        candidate_goal=mem_hit.task.goal,
+        candidate_package=mem_hit.task.package,
+        recipe_id=mem_hit.task.task_id,
+    ):
+        mem_hit = None
+
+    if kb_result is not None and not is_candidate_compatible(
+        transcript=raw_transcript,
+        goal=raw_goal,
+        candidate_goal=kb_result[0].goal,
+        candidate_package=kb_result[0].app_package,
+        recipe_id=kb_result[0].recipe_id,
+    ):
+        kb_result = None
+
     if mem_hit is not None and (kb_result is None or mem_hit.score >= kb_score):
         mem_plan = task_memory_to_plan(mem_hit, current_package=snap.get("package"))
         return {
@@ -485,7 +530,13 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                     language=state.prefs.language,
                     current_package=snap.get("package"),
                 )
-                if sg_outcome.plan is not None:
+                if sg_outcome.plan is not None and is_candidate_compatible(
+                    transcript=raw_transcript,
+                    goal=raw_goal,
+                    candidate_goal=sg_outcome.plan.goal,
+                    candidate_package=sg_outcome.plan.app_package,
+                    recipe_id=sg_outcome.plan.recipe_id,
+                ):
                     return {
                         "plan": sg_outcome.plan.model_dump(),
                         "plan_version": sg_outcome.plan.plan_version,
@@ -512,13 +563,29 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             subtask_hints = []
     if not subtask_hints:
         tile_hints = get_quick_settings_tile_hints(goal_text, oem=state.oem)
-        if tile_hints:
+        if tile_hints and all(
+            is_candidate_compatible(
+                transcript=raw_transcript,
+                goal=raw_goal,
+                candidate_goal=h,
+                candidate_package=app_pkg,
+            )
+            for h in tile_hints
+        ):
             subtask_hints = tile_hints
         elif app_pkg == "com.android.settings":
             subtask_hints = get_settings_search_fallback_hints(goal_text)
 
     keywords = (state.transcript or "").split() + ([state.goal] if state.goal else [])
     recipe = find_recipe(keywords, app_package=app_pkg)
+    if recipe is not None and not is_candidate_compatible(
+        transcript=raw_transcript,
+        goal=raw_goal,
+        candidate_goal=str(recipe.get("goal") or recipe.get("recipe_id") or ""),
+        candidate_package=str(recipe.get("app_package") or ""),
+        recipe_id=str(recipe.get("recipe_id") or ""),
+    ):
+        recipe = None
     if recipe is None:
         combined_hints = list(state.high_level_plan) or subtask_hints
         if state.snapshot is not None:

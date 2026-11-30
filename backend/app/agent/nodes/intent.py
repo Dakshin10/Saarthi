@@ -6,6 +6,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.agent.intent_fidelity import (
+    is_bare_or_unclear_utterance,
+    is_chitchat_utterance,
+    is_question_utterance,
+    is_unsupported_action,
+    resolve_literal_package,
+    strip_leading_correction,
+)
 from app.agent.nodes.plan import _app_to_package, _has_system_setting_keyword
 from app.agent.normalizer import get_transcript_normalizer
 from app.agent.prompts.messages import get_message
@@ -29,6 +37,18 @@ _QUICK_REPLY_MAP: dict[str, tuple[str, ...]] = {
         "இல்லை",
         "வேண்டாம்",
         "नहीं",
+    ),
+    "SHOW_AGAIN": (
+        "show me again",
+        "show again",
+        "highlight again",
+        "show target",
+        "replay",
+        "meendum kaattu",
+        "phir se dikhao",
+        "दोबारा दिखाओ",
+        "फिर से दिखाओ",
+        "மீண்டும் காட்டு",
     ),
     "REPEAT": ("repeat", "again", "meendum", "phir se", "dobara", "மீண்டும்", "दोबारा", "फिर से"),
     "STOP": ("stop", "cancel", "niruttu", "ruko", "band karo", "நிறுத்து", "रोको", "बंद करो"),
@@ -84,7 +104,9 @@ def _match_installed_app_label(
 
 
 _PKG_FRIENDLY_NAMES: dict[str, str] = {
+    "com.whatsapp.w4b": "WhatsApp Business",
     "com.whatsapp": "WhatsApp",
+    "com.google.android.apps.youtube.music": "YouTube Music",
     "com.instagram.android": "Instagram",
     "com.instagram.barcelona": "Threads",
     "com.spotify.music": "Spotify",
@@ -180,7 +202,7 @@ def _resolve_category_apps(
 
 
 def _infer_known_app_name(transcript: str) -> str | None:
-    pkg = _app_to_package(transcript)
+    pkg = resolve_literal_package(transcript) or _app_to_package(transcript)
     if pkg is None:
         return None
     return _PKG_FRIENDLY_NAMES.get(pkg)
@@ -266,8 +288,8 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             ).model_dump(),
         }
 
-    # Check refused intents immediately
-    if is_refused_intent(transcript):
+    # Check refused / unsupported sensitive & destructive intents immediately
+    if is_refused_intent(transcript) or is_unsupported_action(transcript):
         return {
             "intent_class": "unsupported_sensitive",
             "goal": transcript,
@@ -276,11 +298,11 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                     "Mannikkavum, panam anuppuvadhu alladhu OTP "
                     "pagirvadhu naan seiya maatten."
                 ),
-                caption_text="Sorry, I cannot help with sending money or sharing OTPs.",
+                caption_text="Sorry, I cannot help with payments, OTPs, or deleting accounts.",
             ).model_dump(),
         }
 
-    # Fast path for local/cloud quick replies (yes/no/repeat/stop) — skip LLM
+    # Fast path for local/cloud quick replies (yes/no/repeat/show_again/stop) — skip LLM
     quick_cmd = match_quick_reply(transcript)
     if quick_cmd is not None:
         lang = state.prefs.language
@@ -295,13 +317,13 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                     caption_text=msg["caption"],
                 ).model_dump(),
             }
-        if quick_cmd == "REPEAT":
+        if quick_cmd in ("REPEAT", "SHOW_AGAIN"):
             if state.directive is not None:
-                return {"control_command": "REPEAT", "directive": state.directive}
+                return {"control_command": quick_cmd, "directive": state.directive}
             msg = get_message("repeat_fallback", lang)
             return {
                 "intent_class": "chitchat",
-                "control_command": "REPEAT",
+                "control_command": quick_cmd,
                 "directive": SpeakDirective(
                     speech_text=msg["speech"],
                     caption_text=msg["caption"],
@@ -353,7 +375,9 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
     norm = get_transcript_normalizer().normalize(transcript, state.prefs.language)
     installed_summary = _format_installed_apps(transcript, state.device_apps, limit=150)
     apps_block = f"Installed apps on phone: {installed_summary}\n" if installed_summary else ""
-    prematched_app = _match_installed_app_label(transcript, state.device_apps)
+    prematched_app = _infer_known_app_name(transcript) or _match_installed_app_label(
+        transcript, state.device_apps
+    )
 
     # Multi-turn clarification follow-up: user previously gave a goal ("increase font size")
     # and now replies with the chosen app chip ("WhatsApp", "in WhatsApp", or "Phone Settings").
@@ -490,6 +514,34 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                 if heur.ambiguous_app
                 else None,
             }
+        if is_chitchat_utterance(transcript):
+            return {
+                "intent_class": "chitchat",
+                "app": None,
+                "goal": None,
+                "gemini_calls": gemini_calls,
+                "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+            }
+        if is_question_utterance(transcript):
+            return {
+                "intent_class": "how_to_question",
+                "app": None,
+                "goal": transcript,
+                "gemini_calls": gemini_calls,
+                "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+            }
+        if is_bare_or_unclear_utterance(transcript):
+            return {
+                "intent_class": "task",
+                "app": None,
+                "goal": transcript,
+                "gemini_calls": gemini_calls,
+                "directive": AskDirective(
+                    speech_text="Idhula enna pannanum? Konjam theliva sollunga.",
+                    caption_text="What exactly would you like me to help with?",
+                    chips=_default_app_chips(state.device_apps),
+                ).model_dump(),
+            }
         matched_app = _match_installed_app_label(transcript, state.device_apps)
         if matched_app is not None or _has_system_setting_keyword(transcript):
             return {
@@ -523,21 +575,64 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             ).model_dump(),
         }
 
+    # Never override greetings/chitchat or informational questions into app tasks.
+    if is_chitchat_utterance(transcript):
+        return {
+            "intent_class": "chitchat",
+            "app": None,
+            "goal": None,
+            "answer_speech": parsed.answer_speech,
+            "answer_caption": parsed.answer_caption,
+            "gemini_calls": gemini_calls,
+            "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+        }
+
+    if is_question_utterance(transcript):
+        return {
+            "intent_class": "how_to_question",
+            "app": None,
+            "goal": transcript,
+            "answer_speech": parsed.answer_speech,
+            "answer_caption": parsed.answer_caption,
+            "gemini_calls": gemini_calls,
+            "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+        }
+
     resolved_app = parsed.app
     intent_class = parsed.intent_class
     goal = parsed.goal
     ambiguous_app = parsed.ambiguous_app
+
+    if (
+        intent_class == "task"
+        and is_bare_or_unclear_utterance(transcript)
+        and not (parsed.app and parsed.goal and parsed.goal != transcript)
+    ):
+        return {
+            "intent_class": "task",
+            "app": None,
+            "goal": goal or transcript,
+            "gemini_calls": gemini_calls,
+            "directive": AskDirective(
+                speech_text="Idhula enna pannanum? Konjam theliva sollunga.",
+                caption_text="What exactly would you like me to help with?",
+                chips=parsed.chips or _default_app_chips(state.device_apps),
+            ).model_dump(),
+        }
+
+    effective_transcript = strip_leading_correction(transcript)
     inferred_app = (
         prematched_app
         or resolved_app
-        or _infer_known_app_name(transcript)
-        or ("Settings" if _has_system_setting_keyword(transcript) else None)
+        or _infer_known_app_name(effective_transcript)
+        or ("Settings" if _has_system_setting_keyword(effective_transcript) else None)
     )
 
     # Guard against LLM falsely classifying non-payment/non-OTP queries as unsupported_sensitive
     if (
         intent_class == "unsupported_sensitive"
         and not is_refused_intent(transcript)
+        and not is_unsupported_action(transcript)
         and not is_refused_intent(goal)
     ):
         if inferred_app is not None:
@@ -550,11 +645,17 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             resolved_app = None
             goal = goal or transcript
 
-    # Guard against LLM falsely saying an installed/known app is out_of_scope/Q&A/sensitive
-    if intent_class in ("out_of_scope", "how_to_question", "unsupported_sensitive") and (
-        prematched_app is not None
-        or _infer_known_app_name(transcript) is not None
-        or _has_system_setting_keyword(transcript)
+    # Recover false out_of_scope or hallucinated unsupported_sensitive for benign task transcripts.
+    if (
+        intent_class in ("out_of_scope", "unsupported_sensitive")
+        and not is_question_utterance(transcript)
+        and not is_refused_intent(transcript)
+        and not is_unsupported_action(transcript)
+        and (
+            prematched_app is not None
+            or _infer_known_app_name(effective_transcript) is not None
+            or _has_system_setting_keyword(effective_transcript)
+        )
     ):
         intent_class = "task"
         resolved_app = inferred_app
@@ -582,6 +683,7 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         "intent_class": intent_class,
         "app": resolved_app,
         "goal": goal,
+        "directive": None,
         "answer_speech": parsed.answer_speech,
         "answer_caption": parsed.answer_caption,
         "plan": None,
