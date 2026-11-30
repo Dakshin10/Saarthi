@@ -47,6 +47,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final List<ChatMessage> _messages = [];
   bool _sending = false;
   bool _listening = false;
+
+  /// Same limit as the native ControlGrammar: longer utterances are never control commands.
+  static const _maxCommandWords = 4;
   bool _isOffline = false;
 
   @override
@@ -134,6 +137,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (text.isEmpty || _sending) return;
     _controller.clear();
     final lang = appLanguage.value;
+
+    // During an active guide, short utterances may be control commands for the overlay
+    // ("show me again", "repeat", "back", "stop"). Handled ones never reach the backend.
+    if (text.split(RegExp(r'\s+')).length <= _maxCommandWords &&
+        await SaarthiBridge.handleVoiceCommand(text)) {
+      return;
+    }
 
     setState(() {
       _messages.add(ChatMessage(isUser: true, text: text));

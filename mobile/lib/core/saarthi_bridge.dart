@@ -182,6 +182,18 @@ class SaarthiBridge {
     } catch (_) {}
   }
 
+  /// Offers a short utterance to the active guide as a control command
+  /// ("show me again", "repeat", "back", "stop"). True only when the native side
+  /// explicitly reports it handled the command.
+  static Future<bool> handleVoiceCommand(String text) async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>('handleVoiceCommand', {'text': text});
+      return raw is Map && raw['handled'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> stopVoiceInput() async {
     try {
       await _channel.invokeMethod<bool>('stopVoiceInput');

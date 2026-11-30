@@ -364,4 +364,53 @@ void main() {
     expect(offline.appPackage, 'com.whatsapp');
     expect(offline.steps.first.expectedPackage, 'com.whatsapp');
   });
+
+  testWidgets('During a guide, "show me again" goes to the overlay and never to the backend', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      calls.add(call);
+      if (call.method == 'handleVoiceCommand') return {'handled': true};
+      return true;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: ChatScreen(connectivityChecker: () async => true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'show me again');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    final cmd = calls.where((c) => c.method == 'handleVoiceCommand').toList();
+    expect(cmd.length, 1);
+    expect((cmd.single.arguments as Map)['text'], 'show me again');
+    expect(calls.where((c) => c.method == 'startGuidance'), isEmpty);
+    expect(calls.where((c) => c.method == 'showPreparingGuide'), isEmpty);
+  });
+
+  testWidgets('Long requests are never offered as control commands', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      calls.add(call);
+      if (call.method == 'handleVoiceCommand') return {'handled': true};
+      return true;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: ChatScreen(connectivityChecker: () async => true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'please increase the WhatsApp font size');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    expect(calls.where((c) => c.method == 'handleVoiceCommand'), isEmpty);
+  });
 }
+

@@ -22,7 +22,7 @@
 > | P10 state machine | `session/GuidanceStateMachine.kt` | Done; coarse state mapped to `SessionCoordinator` (see limitation below) |
 > | P11 testing + tooling | `replay/` harness + JSON fixtures, debug `SnapshotRecorder` + panel, `GuidanceMetrics` | Done |
 >
-> **Known limitations:** (1) no Kotlin→Flutter status callback exists today (`onSessionStateChanged` is never invoked), so coarse states reach `SessionCoordinator` only; exposing them to Flutter needs a new bridge method (contract change, not made). (2) Metrics stay local (debug panel); sending them would need a new stream message type. (3) The "show me again" voice command is implemented in the service but not yet called from the voice pipeline. (4) Nothing has been run on a physical device yet — see the checklist.
+> **Known limitations:** (1) no Kotlin→Flutter status callback exists today (`onSessionStateChanged` is never invoked), so coarse states reach `SessionCoordinator` only; exposing them to Flutter needs a new bridge method (contract change, not made). (2) Metrics stay local (debug panel); sending them would need a new stream message type. (3) Voice control commands ("show me again", "repeat", "back", "stop") reach the overlay through the `handleVoiceCommand` bridge method from the chat input; they are not sent to the backend. (4) Nothing has been run on a physical device yet — see the checklist.
 
 ---
 

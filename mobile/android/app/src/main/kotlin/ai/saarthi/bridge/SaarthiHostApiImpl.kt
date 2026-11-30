@@ -368,6 +368,12 @@ class SaarthiHostApiImpl(
                         result.success(mapOf("online" to true))
                     }
                 }
+                "handleVoiceCommand" -> {
+                    // Short spoken control commands during an active guide ("show me again", "repeat", "back", "stop").
+                    val text = call.argument<String>("text").orEmpty()
+                    val handled = SaarthiAccessibilityService.instance?.handleVoiceControlCommand(text) == true
+                    result.success(mapOf("handled" to handled))
+                }
                 "stopVoiceInput" -> {
                     SaarthiAccessibilityService.instance?.setVoiceUiState(AssistantUiState.COLLAPSED)
                     result.success(true)

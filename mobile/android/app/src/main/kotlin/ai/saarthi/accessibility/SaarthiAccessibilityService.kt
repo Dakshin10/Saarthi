@@ -656,6 +656,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private fun jumpToStep(index: Int) {
         if (steps.isEmpty()) return
         val clamped = index.coerceIn(0, steps.lastIndex)
+        // Card Back/Next buttons and voice "back" move the step directly; keep the v2 controller in sync.
+        guidance?.let { if (it.index != clamped) it.onUserJump(clamped, now()) }
         currentStep = clamped
         stepEngine.jumpToIndex(clamped)
         coordinator.jumpToGuidedStep(clamped)
@@ -799,6 +801,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     /** Handles short spoken control commands during active guidance (including "Show me again"). */
     fun handleVoiceControlCommand(transcript: String): Boolean {
+        if (!sessionActive || steps.isEmpty()) return false
         val cmd = ControlGrammar.match(transcript) ?: return false
         when (cmd) {
             ControlGrammar.Command.SHOW_AGAIN -> {
