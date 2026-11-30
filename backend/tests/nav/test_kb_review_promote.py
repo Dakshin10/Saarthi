@@ -42,7 +42,7 @@ def test_four_gate_promotion_queue_split_reject_and_reconcile(tmp_path) -> None:
                 assert dest is not None
                 rec = await reconcile_recipes_with_kb(db)
                 assert rec.seed_tasks_count == 35
-                assert len(rec.legacy_recipes) == 4
+                assert len(rec.legacy_recipes) >= 5
                 return dest.id, rec.matched_count
 
         dest_id, matched_cnt = asyncio.run(_seed())

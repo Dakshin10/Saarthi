@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
 
 from app.agent.schemas import ErrorBody, ErrorDetail
 from app.api.v1 import devices, health, nav_admin, preferences, safety, sessions, voice
@@ -15,9 +16,12 @@ from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.logging import configure_logging, get_logger
 from app.core.tracing import configure_tracing
-from app.db.database import init_db
+from app.db.database import get_session_factory, init_db
+from app.db.models import NavDestinationRow
 from app.integrations.embedder import warm_embedder
 from app.llm.factory import get_llm_client
+from app.nav.importer import import_all_recipes
+from app.nav.seed_importer import import_kb_seed
 
 log = get_logger(__name__)
 
@@ -46,6 +50,26 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         redis_enabled=settings.redis_enabled,
     )
     await init_db()
+    if settings.app_env != "test":
+        try:
+            async with get_session_factory()() as db:
+                dest_count = (
+                    await db.execute(
+                        select(func.count()).select_from(NavDestinationRow)
+                    )
+                ).scalar_one()
+                if dest_count == 0:
+                    rec_summary = await import_all_recipes(db, compute_embeddings=True)
+                    seed_summary = await import_kb_seed(db, compute_embeddings=True)
+                    await db.commit()
+                    log.info(
+                        "saarthi_kb_autoseeded",
+                        recipes_destinations=rec_summary.destinations,
+                        seed_variants=seed_summary.variants_imported,
+                        seed_edges=seed_summary.edges_created,
+                    )
+        except Exception as exc:
+            log.warning("saarthi_kb_autoseed_failed", error=type(exc).__name__)
     yield
 
 

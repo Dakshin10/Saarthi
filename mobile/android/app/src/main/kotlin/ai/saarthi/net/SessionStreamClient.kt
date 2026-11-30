@@ -32,9 +32,10 @@ class SessionStreamClient(
         .pingInterval(15, TimeUnit.SECONDS)
         .build(),
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(),
+    initialSeq: Int = 0,
 ) {
-    private val seqCounter = AtomicInteger(0)
-    private val lastAckSeq = AtomicInteger(0)
+    private val seqCounter = AtomicInteger(initialSeq)
+    private val lastAckSeq = AtomicInteger(initialSeq)
     private val reconnectAttempt = AtomicInteger(0)
     private val closed = AtomicBoolean(false)
     private val connected = AtomicBoolean(false)
@@ -90,6 +91,7 @@ class SessionStreamClient(
                     val msg = runCatching { StreamMessageDto.fromJson(obj) }.getOrNull() ?: return
                     if (msg is StreamMessageDto.Ack) {
                         lastAckSeq.updateAndGet { cur -> maxOf(cur, msg.ackSeq) }
+                        seqCounter.updateAndGet { cur -> maxOf(cur, msg.ackSeq) }
                     } else if (msg is StreamMessageDto.Error && msg.code == "SNAPSHOT_RESYNC_REQUIRED") {
                         lastSentSnapshot = null
                     }

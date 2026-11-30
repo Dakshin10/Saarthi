@@ -1,5 +1,9 @@
 package ai.saarthi.resolve
 
+import ai.saarthi.net.model.NodeMatcherDto
+import ai.saarthi.net.model.ScreenSpecDto
+import ai.saarthi.net.model.StepAction
+import ai.saarthi.net.model.StepTimeoutsDto
 import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.safety.SafetyGuard
 import ai.saarthi.screen.RedactedElement
@@ -36,6 +40,16 @@ object GuidanceStepNavigator {
         val regionHint: String? = null,
         val expectedPackage: String? = null,
         val expectedAfter: PostconditionEvaluator.Postcondition? = null,
+        // v2 step contract (Guidance Engine v2). Defaults keep legacy callers unchanged.
+        val target: TargetSpecDto? = null,
+        val pre: ScreenSpecDto? = null,
+        val action: StepAction = StepAction.TAP,
+        val expectedDialogs: List<ScreenSpecDto> = emptyList(),
+        val timeouts: StepTimeoutsDto? = null,
+        val optional: Boolean = false,
+        val instructions: Map<String, String> = emptyMap(),
+        val disabledHint: Map<String, String> = emptyMap(),
+        val loadingMarkers: List<NodeMatcherDto> = emptyList(),
     )
 
     sealed class AdvanceAction {
@@ -273,5 +287,127 @@ object GuidanceStepNavigator {
             }
         }
         return null
+    }
+
+    sealed class WrongScreenDiagnosis {
+        data object OnTrack : WrongScreenDiagnosis()
+        data class BacktrackedToStep(val stepIndex: Int) : WrongScreenDiagnosis()
+        data class LeftTargetApp(val expectedPackage: String, val actualPackage: String) : WrongScreenDiagnosis()
+        data class UnexpectedDialog(val dismissElementId: String, val dismissLabel: String) : WrongScreenDiagnosis()
+        data class WrongSubScreen(val detectedHeader: String?, val backElementId: String?) : WrongScreenDiagnosis()
+    }
+
+    private val NON_HEADER_TOKENS = setOf(
+        "more options",
+        "search",
+        "navigate up",
+        "back",
+        "close",
+        "menu",
+        "⋮",
+    )
+
+    /**
+     * Checks prior steps (`currentIndex - 1` down to `0`) so if a menu closed or the user pressed Back,
+     * Saarthi automatically re-anchors to the earlier step instead of getting stuck.
+     */
+    fun findBacktrackIndex(
+        steps: List<StepSpec>,
+        currentIndex: Int,
+        visibleSnap: RedactedSnapshot?,
+    ): Int? {
+        if (visibleSnap == null || currentIndex <= 0 || currentIndex !in steps.indices) return null
+
+        for (candidateIdx in (currentIndex - 1) downTo 0) {
+            val candidate = steps[candidateIdx]
+            val isOpenAppOnly = candidate.expectedPackage != null &&
+                candidate.labels.size <= 1 &&
+                candidate.viewIdHints.isEmpty() &&
+                PostconditionEvaluator.matchesPackage(visibleSnap.packageName, candidate.expectedPackage)
+            if (isOpenAppOnly) continue
+
+            val spec = TargetSpecDto(
+                labels = candidate.labels,
+                viewIdHints = candidate.viewIdHints,
+                roles = candidate.roles,
+                regionHint = candidate.regionHint,
+            )
+            val resolved = StepResolver.resolve(spec, visibleSnap)
+            if (resolved.elementId != null && resolved.score >= 0.55f) {
+                return candidateIdx
+            }
+            if (candidate.regionHint == "top_right" &&
+                candidate.labels.any { lbl ->
+                    val l = lbl.lowercase()
+                    "more" in l || "menu" in l || "three dots" in l
+                } &&
+                resolveTopRightOverflowFallback(visibleSnap) != null
+            ) {
+                return candidateIdx
+            }
+        }
+        return null
+    }
+
+    /** Extracts a human-readable header title from the top bar of [snap], if visible. */
+    fun extractScreenHeader(snap: RedactedSnapshot): String? {
+        val candidates = snap.elements.filter { el ->
+            if (!el.visible) return@filter false
+            val inTopBar = el.region in setOf("top_left", "top_center") ||
+                (el.boundsNorm.size >= 4 && el.boundsNorm[1] <= 0.16f)
+            if (!inTopBar) return@filter false
+            val txt = el.text?.trim().orEmpty()
+            if (txt.length !in 2..35) return@filter false
+            if (txt.lowercase() in NON_HEADER_TOKENS) return@filter false
+            // Exclude status bar clock strings like "11:15"
+            !Regex("^\\d{1,2}:\\d{2}(\\s*[ap]m)?$", RegexOption.IGNORE_CASE).matches(txt)
+        }
+        return candidates.minByOrNull { el ->
+            el.boundsNorm.getOrNull(1) ?: 1f
+        }?.text?.trim()
+    }
+
+    /**
+     * Classifies why the active step's target is missing on [snapshot]:
+     * 1. User left the expected target app -> LeftTargetApp
+     * 2. Modal popup / update prompt blocking the screen -> UnexpectedDialog
+     * 3. User returned to an earlier step's screen -> BacktrackedToStep
+     * 4. Wrong sub-screen inside target app -> WrongSubScreen (with header + Back button elementId)
+     */
+    fun diagnoseWrongScreen(
+        steps: List<StepSpec>,
+        currentIndex: Int,
+        expectedAppPackage: String?,
+        snapshot: RedactedSnapshot?,
+    ): WrongScreenDiagnosis {
+        if (snapshot == null || steps.isEmpty() || currentIndex !in steps.indices) {
+            return WrongScreenDiagnosis.OnTrack
+        }
+
+        val expectedPkg = steps[currentIndex].expectedPackage
+            ?: expectedAppPackage
+            ?: steps.firstNotNullOfOrNull { it.expectedPackage }
+        if (!expectedPkg.isNullOrBlank() &&
+            snapshot.packageName.isNotBlank() &&
+            snapshot.packageName != "ai.saarthi" &&
+            !PostconditionEvaluator.matchesPackage(snapshot.packageName, expectedPkg)
+        ) {
+            return WrongScreenDiagnosis.LeftTargetApp(expectedPkg, snapshot.packageName)
+        }
+
+        val dismiss = StepResolver.resolveDialogDismissTarget(snapshot, steps[currentIndex].labels)
+        if (dismiss != null) {
+            return WrongScreenDiagnosis.UnexpectedDialog(dismiss.first, dismiss.second)
+        }
+
+        val backtrackIdx = findBacktrackIndex(steps, currentIndex, snapshot)
+        if (backtrackIdx != null) {
+            return WrongScreenDiagnosis.BacktrackedToStep(backtrackIdx)
+        }
+
+        return WrongScreenDiagnosis.WrongSubScreen(
+            detectedHeader = extractScreenHeader(snapshot),
+            backElementId = StepResolver.resolveBackTarget(snapshot),
+        )
     }
 }

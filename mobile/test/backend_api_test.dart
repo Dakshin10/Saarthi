@@ -279,4 +279,249 @@ void main() {
     );
     expect(find.byKey(const Key('test_connection_button')), findsOneWidget);
   });
+
+  test('parseEventResponse resolves real app name and hides step card on ASK/HOLD directives', () {
+    final api = SaarthiBackendApi(client: MockClient((_) async => http.Response('ok', 200)), isEmulatorOverride: false);
+
+    // ASK directive with no plan must NOT show fake "1. Open ..." step card
+    final askPlan = api.parseEventResponse(
+      {
+        'directive': {
+          'type': 'ASK',
+          'caption_text': 'Which app should I help you with?',
+          'speech_text': 'Which app should I help you with?',
+        },
+        'app_package': 'com.instagram.android',
+        'high_level_plan': <dynamic>[],
+        'live_agent_active': false,
+      },
+      'send message on instagram',
+      AppLanguage.en,
+    );
+    expect(askPlan, isNotNull);
+    expect(askPlan!.steps, isEmpty);
+    expect(askPlan.appPackage, isNull);
+
+    // Live agent fallback with package uses "Instagram", never "android"
+    final livePlan = api.parseEventResponse(
+      {
+        'directive': {
+          'type': 'CONFIRM_INTENT',
+          'caption_text': 'Send message on Instagram. 4 steps. Ready to start?',
+          'speech_text': 'Send message on Instagram. 4 steps. Ready to start?',
+        },
+        'app_package': 'com.instagram.android',
+        'high_level_plan': <dynamic>[
+          'Open Instagram',
+          'Tap the Messenger icon at the top right',
+          'Tap a friend chat',
+          'Tap Send',
+        ],
+        'live_agent_active': true,
+      },
+      'how to send a message to my friend on Instagram',
+      AppLanguage.en,
+    );
+    expect(livePlan, isNotNull);
+    expect(livePlan!.appPackage, equals('com.instagram.android'));
+    expect(livePlan.steps.length, equals(4));
+    expect(livePlan.steps[1].regionHint, equals('top_right'));
+
+    // Single-package offline open step for unknown package strips ".android"
+    final offlineFallback = api.offlinePlanFor('open my app', AppLanguage.en);
+    expect(offlineFallback.steps, isEmpty);
+    final singlePkgPlan = api.parseEventResponse(
+      {
+        'directive': {'type': 'SPEAK', 'caption_text': 'Opening app', 'speech_text': 'Opening app'},
+        'app_package': 'com.custombrand.android',
+        'high_level_plan': <dynamic>[],
+        'live_agent_active': true,
+      },
+      'open custombrand',
+      AppLanguage.en,
+    );
+    expect(singlePkgPlan!.steps.first.caption, equals('Open Custombrand'));
+  });
+
+  test('SaarthiBackendApi recovers from 409 Conflict after WebSocket advances event_seq',
+      () async {
+    var sessionCount = 0;
+    var eventPostCount = 0;
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/v1/health/live') {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      if (request.url.path == '/v1/health/ready') {
+        return http.Response(
+          jsonEncode({'status': 'ok', 'degraded': false, 'checks': {'db': 'ok', 'llm': 'ok'}}),
+          200,
+        );
+      }
+      if (request.url.path == '/v1/devices/register') {
+        return http.Response(jsonEncode({'device_token': 'tok_409'}), 201);
+      }
+      if (request.url.path == '/v1/sessions') {
+        sessionCount++;
+        return http.Response(jsonEncode({'session_id': 'sess_$sessionCount'}), 201);
+      }
+      if (request.url.path == '/v1/sessions/sess_1/events') {
+        eventPostCount++;
+        if (eventPostCount == 1) {
+          return http.Response(
+            jsonEncode({
+              'directive': {
+                'type': 'CONFIRM_INTENT',
+                'speech_text': 'Ready',
+                'caption_text': 'Ready',
+              },
+              'app_package': 'com.instagram.android',
+              'high_level_plan': ['Open Instagram', 'Tap Messenger'],
+              'live_agent_active': true,
+            }),
+            200,
+          );
+        }
+        // WebSocket pushed db_sess.last_event_seq ahead, so seq=2 gets 409 STALE_EVENT
+        return http.Response(
+          jsonEncode({'error': {'code': 'STALE_EVENT', 'message': 'Old seq'}}),
+          409,
+        );
+      }
+      if (request.url.path == '/v1/sessions/sess_2/events') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['event_seq'], equals(1));
+        return http.Response(
+          jsonEncode({
+            'directive': {
+              'type': 'CONFIRM_INTENT',
+              'speech_text': 'WhatsApp guide ready.',
+              'caption_text': 'WhatsApp guide ready.',
+            },
+            'app_package': 'com.whatsapp',
+            'high_level_plan': ['Open WhatsApp', 'Tap New chat', 'Tap Send'],
+            'live_agent_active': true,
+          }),
+          200,
+        );
+      }
+      return http.Response('not found', 404);
+    });
+
+    final api = SaarthiBackendApi(client: mockClient, isEmulatorOverride: false);
+    final first = await api.sendUtterance('send message on Instagram', AppLanguage.en);
+    expect(first.steps.length, equals(2));
+    expect(api.sessionId, equals('sess_1'));
+
+    final second = await api.sendUtterance('send message on WhatsApp', AppLanguage.en);
+    expect(sessionCount, equals(2));
+    expect(api.sessionId, equals('sess_2'));
+    expect(second.backendStatus, equals(BackendStatus.connected));
+    expect(second.replyText, isNot(contains('not connected')));
+    expect(second.steps.length, equals(3));
+    expect(second.appPackage, equals('com.whatsapp'));
+  });
+
+  test('SaarthiBackendApi keeps connected degraded status when utterance throws but /live is 200',
+      () async {
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/v1/health/live') {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      if (request.url.path == '/v1/health/ready') {
+        return http.Response(
+          jsonEncode({'status': 'ok', 'degraded': false, 'checks': {'db': 'ok', 'llm': 'ok'}}),
+          200,
+        );
+      }
+      if (request.url.path == '/v1/devices/register') {
+        return http.Response(jsonEncode({'device_token': 'tok_live'}), 201);
+      }
+      if (request.url.path == '/v1/sessions') {
+        return http.Response(jsonEncode({'session_id': 'sess_live'}), 201);
+      }
+      if (request.url.path == '/v1/sessions/sess_live/events') {
+        throw Exception('simulated socket timeout');
+      }
+      return http.Response('not found', 404);
+    });
+
+    final api = SaarthiBackendApi(client: mockClient, isEmulatorOverride: false);
+    final plan = await api.sendUtterance('open whatsapp', AppLanguage.en);
+    expect(api.status, equals(BackendStatus.degraded));
+    expect(plan.backendStatus, equals(BackendStatus.degraded));
+    expect(plan.replyText, isNot(contains('not connected')));
+  });
+
+  test('SaarthiBackendApi.extractStepLabels and ASK chips parsing work cleanly', () {
+    final messengerLabels =
+        SaarthiBackendApi.extractStepLabels('Tap the Messenger icon at the top right');
+    expect(messengerLabels, contains('Messenger'));
+
+    final altLabels = SaarthiBackendApi.extractStepLabels('Look for More options / Menu');
+    expect(altLabels, contains('More options'));
+    expect(altLabels, contains('Menu'));
+
+    final api = SaarthiBackendApi(
+      client: MockClient((_) async => http.Response('ok', 200)),
+      isEmulatorOverride: false,
+    );
+    final ask = api.parseEventResponse(
+      {
+        'directive': {
+          'type': 'ASK',
+          'speech_text': 'Which app would you like to use?',
+          'caption_text': 'Which app would you like to use?',
+          'chips': ['Swiggy', 'Zomato'],
+        },
+      },
+      'order food',
+      AppLanguage.en,
+    );
+    expect(ask, isNotNull);
+    expect(ask!.steps, isEmpty);
+    expect(ask.chips, equals(['Swiggy', 'Zomato']));
+  });
+
+  test('parseEventResponse forwards v2 step fields and plan goal_post to the native bridge', () {
+    final plan = SaarthiBackendApi().parseEventResponse(
+      {
+        'event_seq': 4,
+        'app_package': 'com.android.settings',
+        'directive': {'type': 'SPEAK', 'speech_text': 'Ok', 'caption_text': 'Ok'},
+        'plan': {
+          'app_package': 'com.android.settings',
+          'goal_post': {
+            'element_state': {'label_any': ['Wi-Fi'], 'role': 'switch', 'checked': true},
+          },
+          'steps': [
+            {
+              'step_id': 'w2',
+              'instruction_key': 'tap_network',
+              'caption_text': 'Tap Network',
+              'speech_text': 'Tap Network',
+              'instructions': {'en': 'Tap Network.', 'ta': 'நெட்வொர்க்.', 'hi': 'नेटवर्क।'},
+              'pre': {'package': 'com.android.settings', 'window_kind': 'APPLICATION'},
+              'target_spec': {'labels': ['Network & internet'], 'text_any': ['Connections']},
+              'action': 'TAP',
+              'expected_after': {'any_of_labels': ['Wi-Fi']},
+              'timeouts': {'settle_ms': 400, 'slow_ms': 3000},
+              'risk': 'none',
+            },
+          ],
+        },
+      },
+      'turn on wifi',
+      AppLanguage.en,
+    );
+    expect(plan, isNotNull);
+    expect(plan!.goalPost?['element_state'], isNotNull);
+    final map = plan.steps.single.toMap();
+    expect(map['labels'], ['Network & internet']);
+    expect(map['expectedPackage'], isNull);
+    expect((map['pre'] as Map)['window_kind'], 'APPLICATION');
+    expect((map['target_spec'] as Map)['text_any'], ['Connections']);
+    expect((map['instructions'] as Map).keys, containsAll(['en', 'ta', 'hi']));
+    expect(map['action'], 'TAP');
+    expect(map.containsKey('expected_dialogs'), isFalse);
+  });
 }

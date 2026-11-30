@@ -58,6 +58,60 @@
       "properties": {
         "package": { "type": "string" }
       }
+    },
+    {
+      "title": "PostconditionScreen",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "screen"],
+      "properties": {
+        "type": { "const": "SCREEN" },
+        "screen": { "$ref": "ScreenSpec.json" }
+      }
+    },
+    {
+      "title": "PostconditionInPlace",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "IN_PLACE" },
+        "node_state": { "$ref": "NodeMatcher.json" }
+      }
+    },
+    {
+      "title": "PostconditionDialog",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "screen"],
+      "properties": {
+        "type": { "const": "DIALOG" },
+        "screen": { "$ref": "ScreenSpec.json" }
+      }
+    },
+    {
+      "title": "PostconditionTextEntered",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "TEXT_ENTERED" },
+        "target": { "$ref": "NodeMatcher.json" }
+      }
+    },
+    {
+      "title": "PostconditionAnyOf",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "any_of"],
+      "properties": {
+        "type": { "const": "ANY_OF" },
+        "any_of": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "Postcondition.json" }
+        }
+      }
     }
   ]
 }

@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ElementRole(StrEnum):
@@ -84,6 +84,70 @@ class ScreenSnapshot(BaseModel):
     elements: list[Element] = Field(default_factory=list, max_length=60)
 
 
+class WindowKind(StrEnum):
+    APPLICATION = "APPLICATION"
+    DIALOG = "DIALOG"
+    POPUP_MENU = "POPUP_MENU"
+    BOTTOM_SHEET = "BOTTOM_SHEET"
+    SYSTEM = "SYSTEM"
+    ANY = "ANY"
+
+
+class StepAction(StrEnum):
+    TAP = "TAP"
+    LONG_PRESS = "LONG_PRESS"
+    SCROLL_TO_FIND = "SCROLL_TO_FIND"
+    TYPE_TEXT = "TYPE_TEXT"
+    TOGGLE = "TOGGLE"
+    SWIPE = "SWIPE"
+
+
+class ScrollHint(StrEnum):
+    UP = "UP"
+    DOWN = "DOWN"
+    NONE = "NONE"
+
+
+class NodeMatcher(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resource_id: str | None = None
+    text_any: list[str] = Field(default_factory=list)
+    desc_any: list[str] = Field(default_factory=list)
+    class_any: list[str] = Field(default_factory=list)
+    role: str | None = None
+    checked: bool | None = None
+    enabled: bool | None = None
+
+
+class ScreenSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str | None = None
+    window_kind: WindowKind = WindowKind.ANY
+    activity_hint: str | None = None
+    title_any: list[str] = Field(default_factory=list)
+    must_have: list[NodeMatcher] = Field(default_factory=list)
+    must_not_have: list[NodeMatcher] = Field(default_factory=list)
+    fingerprint: list[str] = Field(default_factory=list)
+    min_score: float | None = None
+
+
+class TargetContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ancestor_resource_id: str | None = None
+    ancestor_class: str | None = None
+    sibling_text_any: list[str] = Field(default_factory=list)
+
+
+class StepTimeouts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    settle_ms: int | None = None
+    slow_ms: int | None = None
+
+
 class TargetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -92,6 +156,16 @@ class TargetSpec(BaseModel):
     roles: list[str] = Field(default_factory=list)
     region_hint: str | None = None
     package: str | None = None
+    resource_id: str | None = None
+    text_any: list[str] = Field(default_factory=list)
+    desc_any: list[str] = Field(default_factory=list)
+    class_any: list[str] = Field(default_factory=list)
+    role: str | None = None
+    checked: bool | None = None
+    enabled: bool | None = None
+    position_prior: str | None = None
+    context: TargetContext | None = None
+    scroll_hint: ScrollHint = ScrollHint.NONE
 
 
 class PostconditionAnyOfLabels(BaseModel):
@@ -136,11 +210,51 @@ class PostconditionPackage(BaseModel):
     package: str
 
 
+class PostconditionScreen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["SCREEN"] = "SCREEN"
+    screen: ScreenSpec
+
+
+class PostconditionInPlace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["IN_PLACE"] = "IN_PLACE"
+    node_state: NodeMatcher | None = None
+
+
+class PostconditionDialog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["DIALOG"] = "DIALOG"
+    screen: ScreenSpec
+
+
+class PostconditionTextEntered(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["TEXT_ENTERED"] = "TEXT_ENTERED"
+    target: NodeMatcher | None = None
+
+
+class PostconditionAnyOf(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ANY_OF"] = "ANY_OF"
+    any_of: list[Postcondition] = Field(min_length=1)
+
+
 Postcondition = (
     PostconditionAnyOfLabels
     | PostconditionElementState
     | PostconditionRowSubtitle
     | PostconditionPackage
+    | PostconditionScreen
+    | PostconditionInPlace
+    | PostconditionDialog
+    | PostconditionTextEntered
+    | PostconditionAnyOf
 )
 
 
@@ -158,14 +272,41 @@ class StepSpec(BaseModel):
     instruction_key: str
     speech_text: str
     caption_text: str
+    instructions: dict[str, str] = Field(default_factory=dict)
+    pre: ScreenSpec | None = None
     target_spec: TargetSpec
+    action: StepAction = StepAction.TAP
     expected_after: Postcondition
+    expected_dialogs: list[ScreenSpec] = Field(default_factory=list)
+    timeouts: StepTimeouts | None = None
+    optional: bool = False
     risk: Literal["none", "low", "medium", "high"] = "none"
     target_selector: NavElement | None = None
     instructions_by_lang: dict[str, str] = Field(default_factory=dict)
     tts_audio_url: str | None = None
     expected_after_signature: str | None = None
     assist: AssistSpec | None = None
+    disabled_hint: dict[str, str] = Field(default_factory=dict)
+    loading_markers: list[NodeMatcher] = Field(default_factory=list)
+
+
+class AppVersionRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min: str | None = None
+    max: str | None = None
+
+    @classmethod
+    def from_legacy(cls, value: object) -> AppVersionRange | None:
+        """Legacy string form: "*" or "" means any version; any other string is a minimum."""
+        if value is None or isinstance(value, AppVersionRange):
+            return value
+        if isinstance(value, dict):
+            return cls.model_validate(value)
+        cleaned = str(value).strip()
+        if cleaned in ("", "*"):
+            return None
+        return cls(min=cleaned, max=None)
 
 
 class Plan(BaseModel):
@@ -176,8 +317,20 @@ class Plan(BaseModel):
     plan_version: int = Field(default=1, ge=1)
     goal: str
     app_package: str
+    app_version_range: AppVersionRange | None = None
     steps: list[StepSpec] = Field(min_length=1)
     completion_check: Postcondition
+    goal_post: Postcondition | None = None
+    nav_graph_ref: str | None = None
+    interstitials: list[ScreenSpec] = Field(default_factory=list)
+
+    @field_validator("app_version_range", mode="before")
+    @classmethod
+    def _coerce_legacy_version_range(cls, value: object) -> object:
+        return AppVersionRange.from_legacy(value) if isinstance(value, str) else value
+
+
+GuidancePlan = Plan
 
 
 class DeviceAppItem(BaseModel):
@@ -609,6 +762,35 @@ class NavDestination(BaseModel):
     evidence: str = "recipe"
 
 
+class NavGraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signature: str
+    screen_spec: ScreenSpec
+    breadcrumb: str | None = None
+    is_terminal: bool = False
+
+
+class NavGraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_signature: str
+    to_signature: str
+    target: TargetSpec
+    action: StepAction = StepAction.TAP
+    instructions: dict[str, str] = Field(default_factory=dict)
+    cost: float = 1.0
+
+
+class NavGraphSubset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str
+    version_range: str = "*"
+    nodes: list[NavGraphNode] = Field(default_factory=list)
+    edges: list[NavGraphEdge] = Field(default_factory=list)
+
+
 class ScreenDiff(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -742,6 +924,7 @@ StreamServerMessage = (
 )
 
 
+PostconditionAnyOf.model_rebuild()
 StepSpec.model_rebuild()
 Plan.model_rebuild()
 StreamPlanMsg.model_rebuild()

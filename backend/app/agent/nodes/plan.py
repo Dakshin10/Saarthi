@@ -12,6 +12,7 @@ from app.agent.nodes.grounded_plan import (
 )
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
 from app.agent.schemas import (
+    AppVersionRange,
     AskDirective,
     AssistSpec,
     ConfirmIntentDirective,
@@ -38,7 +39,7 @@ from app.nav.memory import (
     task_memory_to_plan,
 )
 from app.nav.planner import plan_from_nav_kb
-from app.recipes.loader import find_recipe
+from app.recipes.loader import find_recipe, upgrade_legacy_recipe
 
 _SYSTEM_SETTING_KEYWORDS: tuple[str, ...] = (
     "bluetooth",
@@ -73,6 +74,70 @@ _SYSTEM_SETTING_KEYWORDS: tuple[str, ...] = (
     "time zone",
     "language",
     "keyboard",
+    "font size",
+    "text size",
+    "display size",
+    "screen timeout",
+    "sleep",
+    "auto rotate",
+    "rotation",
+    "wallpaper",
+    "theme",
+    "data usage",
+    "data saver",
+    "roaming",
+    "notification",
+    "permissions",
+    "app info",
+    "clear cache",
+    "default app",
+    "developer options",
+    "cast",
+    "flashlight",
+    "torch",
+    "eye comfort",
+    "blue light",
+)
+
+_IMPLICIT_APP_ALIASES: tuple[tuple[tuple[str, ...], list[str], str], ...] = (
+    (
+        (
+            "selfie",
+            "take a photo",
+            "take photo",
+            "take a picture",
+            "take picture",
+            "record video",
+            "record a video",
+        ),
+        ["Camera"],
+        "com.android.camera2",
+    ),
+    (
+        ("gallery", "my photos", "view photos", "see photos"),
+        ["Gallery", "Photos"],
+        "com.google.android.apps.photos",
+    ),
+    (
+        ("alarm", "timer", "stopwatch", "wake me up"),
+        ["Clock"],
+        "com.google.android.deskclock",
+    ),
+    (
+        ("calculator", "calculate"),
+        ["Calculator"],
+        "com.google.android.calculator",
+    ),
+    (
+        ("my files", "file manager", "downloads", "downloaded file"),
+        ["My Files", "Files"],
+        "com.google.android.apps.nbu.files",
+    ),
+    (
+        ("contacts", "save a contact", "save contact", "add contact", "add a contact"),
+        ["Contacts"],
+        "com.google.android.contacts",
+    ),
 )
 
 
@@ -86,12 +151,33 @@ def _has_system_setting_keyword(text: str | None) -> bool:
     )
 
 
+def _match_implicit_device_app(
+    candidates: list[str],
+    device_apps: list[dict[str, str]] | None,
+) -> str | None:
+    for triggers, preferred_labels, default_pkg in _IMPLICIT_APP_ALIASES:
+        if any(
+            re.search(rf"(^|[^a-z0-9]){re.escape(trig)}([^a-z0-9]|$)", cand)
+            for cand in candidates
+            for trig in triggers
+        ):
+            if device_apps:
+                for pref in preferred_labels:
+                    for item in device_apps:
+                        lbl = str(item.get("label", "")).strip().lower()
+                        pkg = str(item.get("package_name", "")).strip()
+                        if lbl == pref.lower() and pkg:
+                            return pkg
+            return default_pkg
+    return None
+
+
 def _resolve_installed_package(
     app: str | None,
     transcript: str | None = None,
     device_apps: list[dict[str, str]] | None = None,
 ) -> str | None:
-    """Resolve package from phone's installed apps, common AOSP defaults, or system Settings."""
+    """Resolve package from phone's installed apps, implicit aliases, or system Settings."""
     candidates = [c.strip().lower() for c in (app, transcript) if c and c.strip()]
     if device_apps and candidates:
         sorted_apps = sorted(
@@ -108,6 +194,9 @@ def _resolve_installed_package(
             if any(cand == lbl or pat.search(cand) for cand in candidates):
                 return pkg
 
+    implicit = _match_implicit_device_app(candidates, device_apps)
+    if implicit is not None:
+        return implicit
     if app:
         known = _app_to_package(app)
         if known is not None:
@@ -125,8 +214,38 @@ def _app_to_package(app: str | None) -> str | None:
     if not app:
         return None
     lower = app.lower()
-    if "whatsapp" in lower or lower == "wa":
+    if "whatsapp" in lower or re.search(r"\bwa\b", lower):
         return "com.whatsapp"
+    if "instagram" in lower or re.search(r"\binsta\b", lower):
+        return "com.instagram.android"
+    if "threads" in lower:
+        return "com.instagram.barcelona"
+    if "spotify" in lower:
+        return "com.spotify.music"
+    if "telegram" in lower:
+        return "org.telegram.messenger"
+    if "flipkart" in lower:
+        return "com.flipkart.android"
+    if "amazon" in lower:
+        return "in.amazon.mShop.android.shopping"
+    if "swiggy" in lower:
+        return "in.swiggy.android"
+    if "zomato" in lower:
+        return "com.application.zomato"
+    if re.search(r"\buber\b", lower):
+        return "com.ubercab"
+    if "rapido" in lower:
+        return "com.rapido.passenger"
+    if "linkedin" in lower:
+        return "com.linkedin.android"
+    if "discord" in lower:
+        return "com.discord"
+    if "reddit" in lower:
+        return "com.reddit.frontpage"
+    if "notion" in lower:
+        return "notion.id"
+    if "twitter" in lower or lower.strip() == "x" or re.search(r"\bon x\b|\bin x\b", lower):
+        return "com.twitter.android"
     if "setting" in lower:
         return "com.android.settings"
     if "chrome" in lower or "browser" in lower:
@@ -137,16 +256,22 @@ def _app_to_package(app: str | None) -> str | None:
         return "com.google.android.gm"
     if "map" in lower:
         return "com.google.android.apps.maps"
-    if "camera" in lower:
+    if "camera" in lower or "selfie" in lower or "take a photo" in lower:
         return "com.android.camera2"
     if "photo" in lower or "gallery" in lower:
         return "com.google.android.apps.photos"
     if "phone" in lower or "dialer" in lower or "call" in lower:
         return "com.google.android.dialer"
-    if "message" in lower or "sms" in lower:
+    if re.search(r"\bsms\b", lower) or "messages app" in lower or lower.strip() == "messages":
         return "com.google.android.apps.messaging"
-    if "clock" in lower or "alarm" in lower or "timer" in lower:
+    if "clock" in lower or "alarm" in lower or "timer" in lower or "stopwatch" in lower:
         return "com.google.android.deskclock"
+    if "calculator" in lower or "calculate" in lower:
+        return "com.google.android.calculator"
+    if "my files" in lower or "file manager" in lower:
+        return "com.google.android.apps.nbu.files"
+    if "contact" in lower:
+        return "com.google.android.contacts"
     if "calendar" in lower:
         return "com.google.android.calendar"
     if "play store" in lower or "playstore" in lower:
@@ -166,6 +291,26 @@ _DEVICE_SHORTCUT_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("accessibility", "talkback"), "Accessibility settings"),
     (("date", "time zone"), "Date & time settings"),
 )
+
+
+def _plan_from_recipe(recipe: dict[str, Any], goal_text: str) -> Plan | None:
+    """Build a schema-validated Plan deterministically from a local YAML/JSON recipe."""
+    try:
+        upgraded = upgrade_legacy_recipe(recipe)
+        return Plan(
+            plan_id=f"plan_{uuid.uuid4().hex[:12]}",
+            recipe_id=str(upgraded.get("recipe_id") or "recipe.local"),
+            plan_version=int(upgraded.get("plan_version") or 1),
+            goal=goal_text or str(upgraded.get("recipe_id") or "Task"),
+            app_package=str(upgraded["app_package"]),
+            app_version_range=AppVersionRange.from_legacy(upgraded.get("app_version_range")),
+            steps=upgraded["steps"],
+            completion_check=upgraded["completion_check"],
+            goal_post=upgraded.get("goal_post") or upgraded["completion_check"],
+            nav_graph_ref=upgraded.get("nav_graph_ref") or str(upgraded["app_package"]),
+        )
+    except Exception:
+        return None
 
 
 def _resolve_device_shortcut(
@@ -232,6 +377,8 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "plan_ahead": True,
             "plan_confidence": 1.0,
             "plan_layer": "device_shortcut",
+            "live_agent_active": False,
+            "high_level_plan": [],
             "current_step": 0,
             "gemini_calls": state.gemini_calls,
         }
@@ -300,6 +447,8 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "plan_ahead": True,
             "plan_confidence": mem_hit.score,
             "plan_layer": "task_memory",
+            "live_agent_active": False,
+            "high_level_plan": [],
             "current_step": 0,
             "nav_destination_id": mem_hit.task.task_id,
             "gemini_calls": state.gemini_calls,
@@ -315,6 +464,8 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "plan_layer": "nav_kb_auto"
             if kb_score >= settings.auto_plan_threshold
             else "nav_kb_confirm",
+            "live_agent_active": False,
+            "high_level_plan": [],
             "current_step": 0,
             "nav_destination_id": kb_dest.id,
             "gemini_calls": state.gemini_calls,
@@ -341,6 +492,8 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                         "plan_ahead": True,
                         "plan_confidence": sg_outcome.confidence,
                         "plan_layer": "subtask_graph",
+                        "live_agent_active": False,
+                        "high_level_plan": [],
                         "current_step": 0,
                         "nav_destination_id": sg_outcome.plan.recipe_id,
                         "gemini_calls": state.gemini_calls + 1,
@@ -386,6 +539,7 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
                 goal_text,
                 state.app,
                 state.prefs.language,
+                transcript=raw_transcript,
             )
             if grounded_steps or grounded_urls:
                 gemini_calls += 1
@@ -457,6 +611,19 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     gemini_calls = state.gemini_calls + 1
 
     if raw is None:
+        if recipe is not None:
+            fallback_plan = _plan_from_recipe(recipe, goal_text)
+            if fallback_plan is not None:
+                return {
+                    "plan": fallback_plan.model_dump(),
+                    "plan_version": fallback_plan.plan_version,
+                    "plan_ahead": True,
+                    "plan_layer": "recipe_fallback",
+                    "live_agent_active": False,
+                    "high_level_plan": [],
+                    "current_step": 0,
+                    "gemini_calls": gemini_calls,
+                }
         # If target app/Settings is known before opening, enter live screen mode immediately
         # so the live agent reads the actual UI once opened instead of failing blind.
         goal_text = (state.goal or state.transcript or "").strip()
@@ -506,6 +673,19 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
         if not plan.plan_id:
             plan.plan_id = f"plan_{uuid.uuid4().hex[:12]}"
     except Exception:
+        if recipe is not None:
+            fallback_plan = _plan_from_recipe(recipe, goal_text)
+            if fallback_plan is not None:
+                return {
+                    "plan": fallback_plan.model_dump(),
+                    "plan_version": fallback_plan.plan_version,
+                    "plan_ahead": True,
+                    "plan_layer": "recipe_fallback",
+                    "live_agent_active": False,
+                    "high_level_plan": [],
+                    "current_step": 0,
+                    "gemini_calls": gemini_calls,
+                }
         return {
             "gemini_calls": gemini_calls,
             "directive": AskDirective(

@@ -97,4 +97,31 @@ class SafetyHardeningTest {
         assertTrue(payAlert.triggered)
         assertEquals("call_with_payment_app", payAlert.reason)
     }
+
+    @Test
+    fun ignores_passive_pin_chat_and_tamil_back_false_positives() {
+        // Passive WhatsApp "Pin chat" and Tamil "பின்" (Back) must NOT trigger hold
+        assertFalse(SensitiveScreenDetector.evaluate("com.whatsapp", listOf(node(text = "Pin chat"))).isSensitive)
+        assertFalse(SensitiveScreenDetector.evaluate("com.whatsapp", listOf(node(desc = "Pin conversation"))).isSensitive)
+        assertFalse(SensitiveScreenDetector.evaluate("com.whatsapp", listOf(node(desc = "பின்"))).isSensitive)
+
+        // Chat preview snippets mentioning OTP/UPI in messages must NOT trigger hold
+        val chatPreview = ScreenNormalizer.RawNode(
+            text = "Bro send OTP or UPI details later",
+            desc = null,
+            viewId = "com.whatsapp:id/single_msg_tv",
+            role = "text",
+            boundsNorm = listOf(0.1, 0.2, 0.9, 0.3),
+            clickable = true,
+            checked = null,
+            visible = true,
+            isPassword = false,
+            inputType = 0,
+        )
+        assertFalse(SensitiveScreenDetector.evaluate("com.whatsapp", listOf(chatPreview)).isSensitive)
+
+        // Genuine PIN/security entry prompts MUST still trigger hold
+        assertTrue(SensitiveScreenDetector.evaluate("com.whatsapp", listOf(node(text = "Enter your PIN"))).isSensitive)
+        assertTrue(SensitiveScreenDetector.evaluate("com.whatsapp", listOf(node(text = "Two-step verification PIN"))).isSensitive)
+    }
 }

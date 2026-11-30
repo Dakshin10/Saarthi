@@ -1,5 +1,6 @@
 package ai.saarthi.resolve
 
+import ai.saarthi.net.model.optStringOrNull
 import ai.saarthi.screen.RedactedSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +45,7 @@ object PostconditionEvaluator {
 
     fun fromJson(obj: JSONObject?): Postcondition? {
         if (obj == null) return null
-        val pkg = obj.optString("package", "").takeIf { it.isNotEmpty() }
+        val pkg = obj.optStringOrNull("package")
 
         val anyOfArr = obj.optJSONArray("any_of_labels")
         if (anyOfArr != null && anyOfArr.length() > 0) {
@@ -58,7 +59,7 @@ object PostconditionEvaluator {
         if (elemObj != null) {
             val labels = jsonStringList(elemObj.optJSONArray("label_any"))
             if (labels.isNotEmpty()) {
-                val role = elemObj.optString("role", "").takeIf { it.isNotEmpty() }
+                val role = elemObj.optStringOrNull("role")
                 val checked = if (elemObj.has("checked") && !elemObj.isNull("checked")) {
                     elemObj.optBoolean("checked")
                 } else {

@@ -43,6 +43,7 @@ class FloatingOverlayService : Service() {
         const val EXTRA_TARGET_PACKAGE = "target_package"
         const val EXTRA_LAUNCH_TARGET = "launch_target"
         const val EXTRA_LIVE_AGENT_MODE = "live_agent_mode"
+        const val EXTRA_GOAL_POST_JSON = "goal_post_json"
 
         fun startBubble(context: Context) {
             val intent = Intent(context, FloatingOverlayService::class.java).apply {
@@ -67,6 +68,7 @@ class FloatingOverlayService : Service() {
             targetPackage: String? = null,
             launchTargetOnStart: Boolean = false,
             liveAgentMode: Boolean = false,
+            goalPostJson: String? = null,
         ) {
             val intent = Intent(context, FloatingOverlayService::class.java).apply {
                 action = ACTION_START_GUIDANCE
@@ -80,6 +82,7 @@ class FloatingOverlayService : Service() {
                 putExtra(EXTRA_TARGET_PACKAGE, targetPackage)
                 putExtra(EXTRA_LAUNCH_TARGET, launchTargetOnStart)
                 putExtra(EXTRA_LIVE_AGENT_MODE, liveAgentMode)
+                putExtra(EXTRA_GOAL_POST_JSON, goalPostJson)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -157,6 +160,7 @@ class FloatingOverlayService : Service() {
                 val targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE)
                 val launchTargetOnStart = intent.getBooleanExtra(EXTRA_LAUNCH_TARGET, false)
                 val liveAgentMode = intent.getBooleanExtra(EXTRA_LIVE_AGENT_MODE, false)
+                val goalPostJson = intent.getStringExtra(EXTRA_GOAL_POST_JSON)
 
                 steps = parseSteps(stepsJson)
                 currentIndex = if (launchTargetOnStart && !targetPackage.isNullOrBlank() &&
@@ -182,6 +186,7 @@ class FloatingOverlayService : Service() {
                         targetPackage = targetPackage,
                         launchTargetOnStart = launchTargetOnStart,
                         liveAgentMode = liveAgentMode,
+                        goalPostJson = goalPostJson,
                     )
                 } else if (Settings.canDrawOverlays(this)) {
                     ensureTts()

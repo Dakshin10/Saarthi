@@ -39,7 +39,7 @@ object SafetyConfigCache {
 
     val DEFAULT_SENSITIVE_KEYWORDS: Set<String> = setOf(
         "pin", "otp", "password", "cvv", "upi", "aadhaar",
-        "பின்", "கடவுச்சொல்",
+        "கடவுச்சொல்",
         "ओटीपी", "पिन", "पासवर्ड", "यूपीआई", "आधार",
     )
 

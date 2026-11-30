@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NodeMatcher.json",
+  "title": "NodeMatcher",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "resource_id": { "type": ["string", "null"] },
+    "text_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "desc_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "class_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "role": { "type": ["string", "null"] },
+    "checked": { "type": ["boolean", "null"] },
+    "enabled": { "type": ["boolean", "null"] }
+  }
+}

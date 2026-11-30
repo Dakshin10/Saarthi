@@ -126,6 +126,57 @@ object GuidedStrings {
         "hi" -> "हो गया! कार्य पूरा हुआ।"
         else -> "Done! Task completed."
     }
+
+    fun wrongSubScreen(lang: String, header: String?): String {
+        val clean = header?.trim()?.takeIf { it.isNotEmpty() }
+        return when (normalizeLang(lang)) {
+            "ta" -> if (clean != null) {
+                "நீங்கள் '$clean' திரையில் உள்ளீர்கள். திரும்பிச் செல்ல மேலே உள்ள Back (←) பொத்தானைத் தட்டவும்."
+            } else {
+                "வேறு திரையில் உள்ளீர்கள். திரும்பிச் செல்ல Back (←) பொத்தானைத் தட்டவும்."
+            }
+            "hi" -> if (clean != null) {
+                "आप '$clean' स्क्रीन पर हैं। वापस जाने के लिए ऊपर बाएँ Back (←) दबाएँ।"
+            } else {
+                "आप दूसरी स्क्रीन पर हैं। वापस जाने के लिए Back (←) दबाएँ।"
+            }
+            else -> if (clean != null) {
+                "You're on '$clean'. Tap the Back arrow (←) to return."
+            } else {
+                "You're on a different screen. Tap the Back arrow (←) to return."
+            }
+        }
+    }
+
+    fun leftTargetApp(lang: String, appName: String): String = when (normalizeLang(lang)) {
+        "ta" -> "$appName-ஐ விட்டு வெளியேறிவிட்டீர்கள். மீண்டும் திறக்க கீழே தட்டவும்."
+        "hi" -> "आप $appName से बाहर आ गए हैं। वापस जाने के लिए नीचे दबाएँ।"
+        else -> "You left $appName. Tap below to return to $appName."
+    }
+
+    fun unexpectedDialog(lang: String, dismissLabel: String): String = when (normalizeLang(lang)) {
+        "ta" -> "பாப்-அப் வந்துள்ளது. அதை மூட '$dismissLabel'-ஐத் தட்டவும்."
+        "hi" -> "पॉप-अप आया है। इसे बंद करने के लिए '$dismissLabel' दबाएँ।"
+        else -> "Popup appeared. Tap '$dismissLabel' to close it."
+    }
+
+    fun backtrackedNotice(lang: String, stepCaption: String): String = when (normalizeLang(lang)) {
+        "ta" -> "முந்தைய திரைக்குத் திரும்பியுள்ளோம்: $stepCaption"
+        "hi" -> "पिछली स्क्रीन पर वापस आ गए: $stepCaption"
+        else -> "Back on previous screen — let's do: $stepCaption"
+    }
+
+    fun goBackChip(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "← பின்செல்"
+        "hi" -> "← वापस जाएँ"
+        else -> "← Go Back"
+    }
+
+    fun returnToAppChip(lang: String, appName: String): String = when (normalizeLang(lang)) {
+        "ta" -> "$appName திற"
+        "hi" -> "$appName खोलें"
+        else -> "Open $appName"
+    }
 }
 
 /**

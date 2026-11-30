@@ -177,6 +177,19 @@ _RECIPE_META: dict[str, dict[str, Any]] = {
         },
         "target_control_step_id": None,
     },
+    "settings.wifi.v1": {
+        "display_name": "Settings",
+        "destination_id": "settings.network.wifi",
+        "breadcrumb": "Settings > Network & internet > Wi-Fi",
+        "descriptions": {
+            "en": ["turn on Wi-Fi", "enable Wi-Fi", "connect to Wi-Fi"],
+            "ta": ["Wi-Fi ஆன் செய்", "வைஃபை இயக்கு"],
+            "hi": ["Wi-Fi चालू करें", "वाई-फाई ऑन करें"],
+            "ta_roman": ["wifi on pannanum", "wifi podu"],
+            "hi_roman": ["wifi chalu karo", "wifi on karo"],
+        },
+        "target_control_step_id": "w4",
+    },
 }
 
 

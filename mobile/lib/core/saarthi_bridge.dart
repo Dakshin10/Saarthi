@@ -18,6 +18,7 @@ class SaarthiBridge {
     String? sessionId,
     String? deviceJwt,
     int eventSeq = 0,
+    Map<String, dynamic>? goalPost,
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('startGuidance', {
@@ -32,6 +33,7 @@ class SaarthiBridge {
         'sessionId': sessionId,
         'deviceJwt': deviceJwt,
         'eventSeq': eventSeq,
+        if (goalPost != null) 'goalPost': goalPost,
       });
       return ok ?? false;
     } catch (_) {

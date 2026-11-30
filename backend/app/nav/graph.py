@@ -17,8 +17,15 @@ from app.agent.schemas import (
     NavEdge,
     NavEdgeStatus,
     NavElement,
+    NavGraphEdge,
+    NavGraphNode,
+    NavGraphSubset,
     NavScreen,
     NavSource,
+    ScreenSpec,
+    StepAction,
+    TargetSpec,
+    WindowKind,
 )
 from app.core.config import get_settings
 from app.db.models import NavAppRow, NavDestinationRow, NavEdgeRow, NavScreenRow
@@ -396,3 +403,96 @@ async def find_path(
     if start_sig is None:
         return None
     return dijkstra_path(graph, start_sig, destination_id)
+
+
+async def build_nav_graph_subset(
+    db: AsyncSession,
+    *,
+    package: str,
+    version_range: str | None = None,
+    oem: str | None = None,
+    system_lang: str | None = None,
+) -> NavGraphSubset | None:
+    """Export an app's screens and active edges as a compact NavGraphSubset for local rerouting."""
+    graph = await load_app_graph(
+        db,
+        package,
+        version_range=version_range,
+        oem=oem,
+        system_lang=system_lang,
+    )
+    if graph is None:
+        return None
+
+    terminal_sigs = {d.screen_signature for d in graph.destinations.values()}
+    nodes: list[NavGraphNode] = []
+    for sig, scr in graph.screens.items():
+        fp = (
+            graph.screen_fuzzy_fps.get(sig, "").split(",")
+            if graph.screen_fuzzy_fps.get(sig)
+            else []
+        )
+        title_candidates = [scr.breadcrumb.rsplit(">", 1)[-1].strip()] if scr.breadcrumb else []
+        nodes.append(
+            NavGraphNode(
+                signature=sig,
+                screen_spec=ScreenSpec(
+                    package=package,
+                    window_kind=WindowKind.APPLICATION,
+                    activity_hint=scr.window_class,
+                    title_any=title_candidates,
+                    fingerprint=[tok for tok in fp if tok],
+                ),
+                breadcrumb=scr.breadcrumb,
+                is_terminal=sig in terminal_sigs,
+            )
+        )
+
+    edges: list[NavGraphEdge] = []
+    for edge_list in graph.edges_by_from.values():
+        for e in edge_list:
+            if e.status in (NavEdgeStatus.stale, NavEdgeStatus.seed):
+                continue
+            labels = [
+                lbl
+                for lbl in (
+                    e.target.text.en,
+                    e.target.text.ta,
+                    e.target.text.hi,
+                    e.target.content_desc,
+                )
+                if lbl and lbl.strip()
+            ]
+            hints = [e.target.resource_id] if e.target.resource_id else []
+            instr: dict[str, str] = {}
+            if e.step_caption:
+                instr["en"] = e.step_caption
+            elif labels:
+                instr["en"] = f"Tap {labels[0]}"
+            edges.append(
+                NavGraphEdge(
+                    from_signature=e.from_signature,
+                    to_signature=e.to_signature,
+                    target=TargetSpec(
+                        labels=labels,
+                        text_any=labels,
+                        view_id_hints=hints,
+                        resource_id=e.target.resource_id,
+                        package=package,
+                    ),
+                    action=(
+                        StepAction.LONG_PRESS
+                        if e.action == NavAction.long_click
+                        else StepAction.TAP
+                    ),
+                    instructions=instr,
+                    cost=edge_cost(e),
+                )
+            )
+
+    return NavGraphSubset(
+        package=graph.app.package,
+        version_range=graph.app.version_range,
+        nodes=nodes,
+        edges=edges,
+    )

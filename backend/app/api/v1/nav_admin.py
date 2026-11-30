@@ -12,11 +12,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.schemas import NavDescriptions
-from app.core.auth import require_admin_jwt
+from app.agent.schemas import NavDescriptions, NavGraphSubset
+from app.core.auth import get_current_install_id, require_admin_jwt
 from app.core.config import get_settings
 from app.db.database import get_db
 from app.db.models import NavAppRow, NavDestinationRow, NavEdgeRow, NavVerifyRunRow
+from app.nav.graph import build_nav_graph_subset
 from app.nav.ingest import detect_pii_reason
 from app.nav.packs import build_app_memory_pack, list_pack_manifests
 from app.nav.promote import approve_candidate_destination, check_promotion_gates
@@ -456,3 +457,25 @@ async def get_memory_packs(
         media_type="application/json",
         headers={"ETag": etag, "Cache-Control": "public, max-age=86400"},
     )
+
+
+@router.get("/graph-subset", response_model=NavGraphSubset, deprecated=True)
+async def get_nav_graph_subset(
+    package: str,
+    _install_id: Annotated[str, Depends(get_current_install_id)],
+    version_range: str | None = None,
+    oem: str | None = None,
+    system_lang: str | None = None,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> NavGraphSubset:
+    """Deprecated alias of GET /v1/sessions/{id}/nav-graph (one release). Device JWT required."""
+    subset = await build_nav_graph_subset(
+        db,
+        package=package,
+        version_range=version_range,
+        oem=oem,
+        system_lang=system_lang,
+    )
+    if subset is None:
+        return NavGraphSubset(package=package, nodes=[], edges=[])
+    return subset

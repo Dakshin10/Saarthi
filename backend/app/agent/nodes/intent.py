@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.agent.nodes.plan import _has_system_setting_keyword
+from app.agent.nodes.plan import _app_to_package, _has_system_setting_keyword
 from app.agent.normalizer import get_transcript_normalizer
 from app.agent.prompts.messages import get_message
 from app.agent.prompts.system_v1 import SYSTEM_PROMPT_V1
@@ -81,6 +81,134 @@ def _match_installed_app_label(
         if re.search(rf"(^|[^\w]){re.escape(lbl.lower())}([^\w]|$)", lower):
             return lbl
     return None
+
+
+_PKG_FRIENDLY_NAMES: dict[str, str] = {
+    "com.whatsapp": "WhatsApp",
+    "com.instagram.android": "Instagram",
+    "com.instagram.barcelona": "Threads",
+    "com.spotify.music": "Spotify",
+    "org.telegram.messenger": "Telegram",
+    "com.flipkart.android": "Flipkart",
+    "in.amazon.mShop.android.shopping": "Amazon",
+    "in.swiggy.android": "Swiggy",
+    "com.application.zomato": "Zomato",
+    "com.ubercab": "Uber",
+    "com.rapido.passenger": "Rapido",
+    "com.linkedin.android": "LinkedIn",
+    "com.discord": "Discord",
+    "com.reddit.frontpage": "Reddit",
+    "notion.id": "Notion",
+    "com.twitter.android": "X",
+    "com.android.settings": "Settings",
+    "com.android.chrome": "Chrome",
+    "com.google.android.youtube": "YouTube",
+    "com.google.android.gm": "Gmail",
+    "com.google.android.apps.maps": "Maps",
+    "com.android.camera2": "Camera",
+    "com.google.android.apps.photos": "Photos",
+    "com.google.android.dialer": "Phone",
+    "com.google.android.apps.messaging": "Messages",
+    "com.google.android.deskclock": "Clock",
+    "com.sec.android.app.clockpackage": "Clock",
+    "com.sec.android.app.camera": "Camera",
+    "com.sec.android.gallery3d": "Gallery",
+    "com.google.android.calculator": "Calculator",
+    "com.sec.android.app.popupcalculator": "Calculator",
+    "com.google.android.apps.nbu.files": "Files",
+    "com.sec.android.app.myfiles": "My Files",
+    "com.google.android.contacts": "Contacts",
+    "com.samsung.android.app.contacts": "Contacts",
+    "com.google.android.calendar": "Calendar",
+    "com.android.vending": "Play Store",
+}
+
+_CATEGORY_DISAMBIGUATION_RULES: tuple[tuple[tuple[str, ...], list[str]], ...] = (
+    (
+        (
+            "book a cab",
+            "book a taxi",
+            "book cab",
+            "book taxi",
+            "book a ride",
+            "book ride",
+            "book an auto",
+        ),
+        ["Uber", "Rapido", "Ola"],
+    ),
+    (
+        (
+            "order food",
+            "buy food",
+            "food delivery",
+            "order dinner",
+            "order lunch",
+            "order breakfast",
+        ),
+        ["Swiggy", "Zomato"],
+    ),
+    (
+        ("shop online", "buy online", "order online"),
+        ["Amazon", "Flipkart", "Meesho", "Myntra"],
+    ),
+)
+
+
+def _resolve_category_apps(
+    transcript: str, device_apps: list[dict[str, str]]
+) -> list[str]:
+    lower = transcript.strip().lower()
+    if not lower:
+        return []
+    installed_by_lower = {
+        str(a.get("label", "")).strip().lower(): str(a.get("label", "")).strip()
+        for a in device_apps
+        if str(a.get("label", "")).strip()
+    }
+    for triggers, candidate_labels in _CATEGORY_DISAMBIGUATION_RULES:
+        if any(
+            re.search(rf"(^|[^a-z0-9]){re.escape(trig)}([^a-z0-9]|$)", lower)
+            for trig in triggers
+        ):
+            matches = [
+                installed_by_lower[c.lower()]
+                for c in candidate_labels
+                if c.lower() in installed_by_lower
+            ]
+            return matches
+    return []
+
+
+def _infer_known_app_name(transcript: str) -> str | None:
+    pkg = _app_to_package(transcript)
+    if pkg is None:
+        return None
+    return _PKG_FRIENDLY_NAMES.get(pkg)
+
+
+def _format_installed_apps(
+    transcript: str,
+    device_apps: list[dict[str, str]],
+    limit: int = 150,
+) -> str:
+    matched = _match_installed_app_label(transcript, device_apps)
+    labels: list[str] = []
+    seen: set[str] = set()
+    if matched:
+        labels.append(matched)
+        seen.add(matched.lower())
+    for a in device_apps:
+        lbl = str(a.get("label", "")).strip()
+        if not lbl:
+            continue
+        key = lbl.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        labels.append(lbl)
+        if len(labels) >= limit:
+            break
+    return ", ".join(labels)
 
 
 def _default_app_chips(device_apps: list[dict[str, str]]) -> list[str]:
@@ -223,12 +351,78 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             }
 
     norm = get_transcript_normalizer().normalize(transcript, state.prefs.language)
-    installed_summary = ", ".join(
-        str(a.get("label", "")).strip()
-        for a in state.device_apps[:25]
-        if str(a.get("label", "")).strip()
-    )
+    installed_summary = _format_installed_apps(transcript, state.device_apps, limit=150)
     apps_block = f"Installed apps on phone: {installed_summary}\n" if installed_summary else ""
+    prematched_app = _match_installed_app_label(transcript, state.device_apps)
+
+    # Multi-turn clarification follow-up: user previously gave a goal ("increase font size")
+    # and now replies with the chosen app chip ("WhatsApp", "in WhatsApp", or "Phone Settings").
+    prior_goal = (state.goal or "").strip()
+    stripped_app_reply = re.sub(
+        r"^(?:in|on|use|open|for|phone)\s+",
+        "",
+        transcript.lower().rstrip(".,!?।"),
+    ).strip()
+    if state.app is None and prior_goal and len(transcript.split()) <= 3:
+        chosen_app = prematched_app or _infer_known_app_name(transcript)
+        if chosen_app is None and (
+            stripped_app_reply in ("settings", "phone settings")
+        ):
+            chosen_app = "Settings"
+        if chosen_app is not None and (
+            stripped_app_reply == chosen_app.lower()
+            or transcript.lower().rstrip(".,!?।") == chosen_app.lower()
+            or chosen_app == "Settings"
+        ):
+            return {
+                "intent_class": "task",
+                "app": chosen_app,
+                "goal": prior_goal,
+                "plan": None,
+                "high_level_plan": [],
+                "grounding_source_urls": [],
+                "live_agent_active": False,
+                "nav_destination_id": None,
+                "plan_ahead": False,
+                "current_step": 0,
+                "failures_this_step": 0,
+                "steps_done": [],
+                "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+            }
+
+    # Category ambiguity resolution against verified installed apps
+    if prematched_app is None and _infer_known_app_name(transcript) is None:
+        cat_apps = _resolve_category_apps(transcript, state.device_apps)
+        if len(cat_apps) == 1:
+            return {
+                "intent_class": "task",
+                "app": cat_apps[0],
+                "goal": transcript,
+                "plan": None,
+                "high_level_plan": [],
+                "grounding_source_urls": [],
+                "live_agent_active": False,
+                "nav_destination_id": None,
+                "plan_ahead": False,
+                "current_step": 0,
+                "failures_this_step": 0,
+                "steps_done": [],
+                "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
+            }
+        if len(cat_apps) >= 2:
+            return {
+                "intent_class": "task",
+                "app": None,
+                "goal": transcript,
+                "plan": None,
+                "high_level_plan": [],
+                "live_agent_active": False,
+                "directive": AskDirective(
+                    speech_text="Endha app-la idha pannanum?",
+                    caption_text="Which app would you like to use?",
+                    chips=cat_apps[:3],
+                ).model_dump(),
+            }
     system_prefix = (
         f"{SYSTEM_PROMPT_V1}\n\n"
         "Classify the user utterance and extract app and goal.\n"
@@ -237,6 +431,9 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         "- Actionable questions phrased like 'how to <do X> in <app>' or "
         "'how do I <do X> on <app>' are `intent_class='task'` with `app` and `goal`, "
         "NOT `how_to_question`.\n"
+        "- NEVER classify messaging, chatting, calling, or general app questions as "
+        "`unsupported_sensitive`. Only use `unsupported_sensitive` for sending money, "
+        "UPI PINs, bank transfers, passwords, or OTP sharing.\n"
         "- Pick `app` matching an installed app on the phone when applicable.\n"
         "- For phone/OS settings (Bluetooth, Wi-Fi, brightness, dark mode, battery, "
         "volume, storage, accessibility, date/time), set intent_class='task', "
@@ -254,8 +451,10 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         "Return JSON with keys: intent_class, app, goal, ambiguous_app, chips, "
         "answer_speech, answer_caption."
     )
+    prior_ctx = f"Prior goal/context: {prior_goal}\n" if prior_goal else ""
     prompt = (
         f"{apps_block}"
+        f"{prior_ctx}"
         f"User language: {state.prefs.language}\n"
         f"Utterance: {transcript}\n"
         f"Normalized gloss: {norm.english_gloss}\n"
@@ -325,19 +524,52 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         }
 
     resolved_app = parsed.app
-    if not resolved_app and not parsed.ambiguous_app and parsed.intent_class == "task":
-        matched_app = _match_installed_app_label(transcript, state.device_apps)
-        if matched_app is not None:
-            resolved_app = matched_app
-        elif _has_system_setting_keyword(transcript):
-            resolved_app = "Settings"
+    intent_class = parsed.intent_class
+    goal = parsed.goal
+    ambiguous_app = parsed.ambiguous_app
+    inferred_app = (
+        prematched_app
+        or resolved_app
+        or _infer_known_app_name(transcript)
+        or ("Settings" if _has_system_setting_keyword(transcript) else None)
+    )
 
-    if parsed.ambiguous_app or (parsed.intent_class == "task" and not resolved_app):
+    # Guard against LLM falsely classifying non-payment/non-OTP queries as unsupported_sensitive
+    if (
+        intent_class == "unsupported_sensitive"
+        and not is_refused_intent(transcript)
+        and not is_refused_intent(goal)
+    ):
+        if inferred_app is not None:
+            intent_class = "task"
+            resolved_app = inferred_app
+            goal = goal or transcript
+            ambiguous_app = False
+        else:
+            intent_class = "how_to_question"
+            resolved_app = None
+            goal = goal or transcript
+
+    # Guard against LLM falsely saying an installed/known app is out_of_scope/Q&A/sensitive
+    if intent_class in ("out_of_scope", "how_to_question", "unsupported_sensitive") and (
+        prematched_app is not None
+        or _infer_known_app_name(transcript) is not None
+        or _has_system_setting_keyword(transcript)
+    ):
+        intent_class = "task"
+        resolved_app = inferred_app
+        goal = goal or transcript
+        ambiguous_app = False
+
+    if not resolved_app and not ambiguous_app and intent_class == "task":
+        resolved_app = inferred_app
+
+    if ambiguous_app or (intent_class == "task" and not resolved_app):
         # J7: one clarifying question with chips
         return {
             "intent_class": "task",
             "app": None,
-            "goal": parsed.goal,
+            "goal": goal,
             "gemini_calls": gemini_calls,
             "directive": AskDirective(
                 speech_text="Endha app-la idha pannanum?",
@@ -347,11 +579,20 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
         }
 
     return {
-        "intent_class": parsed.intent_class,
+        "intent_class": intent_class,
         "app": resolved_app,
-        "goal": parsed.goal,
+        "goal": goal,
         "answer_speech": parsed.answer_speech,
         "answer_caption": parsed.answer_caption,
+        "plan": None,
+        "high_level_plan": [],
+        "grounding_source_urls": [],
+        "live_agent_active": False,
+        "nav_destination_id": None,
+        "plan_ahead": False,
+        "current_step": 0,
+        "failures_this_step": 0,
+        "steps_done": [],
         "gemini_calls": gemini_calls,
         "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
     }

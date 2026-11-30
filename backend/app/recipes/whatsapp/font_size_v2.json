@@ -1,7 +1,10 @@
 {
   "recipe_id": "whatsapp.font_size.v2",
   "version": "2.0",
+  "plan_version": 2,
   "app_package": "com.whatsapp",
+  "app_version_range": "*",
+  "nav_graph_ref": "com.whatsapp",
   "intent_keywords": [
     "font",
     "font size",
@@ -12,22 +15,39 @@
     "ezhuthu",
     "பெரிய எழுத்து",
     "சிறிய எழுத்து",
-    "எழுத்து அளவு"
+    "எழுத்து அளவு",
+    "फ़ॉन्ट",
+    "लिखावट"
   ],
   "steps": [
     {
       "step_id": "s1",
       "instruction_key": "ensure_whatsapp_open",
+      "instructions": {
+        "en": "Tap WhatsApp to open it.",
+        "ta": "வாட்ஸ்அப்பைத் திறக்க தட்டவும்.",
+        "hi": "व्हाट्सऐप खोलने के लिए दबाएँ।"
+      },
+      "pre": {
+        "package": "com.android.launcher",
+        "window_kind": "APPLICATION",
+        "title_any": [],
+        "must_have": [{ "text_any": ["WhatsApp"] }],
+        "must_not_have": []
+      },
       "target_spec": {
         "labels": ["WhatsApp"],
+        "text_any": ["WhatsApp"],
         "view_id_hints": [],
         "roles": ["link_or_row", "image_button"],
         "region_hint": null,
         "package": "com.android.launcher"
       },
+      "action": "TAP",
       "expected_after": {
         "package": "com.whatsapp"
       },
+      "timeouts": { "settle_ms": 400, "slow_ms": 3000 },
       "speech_text": "WhatsApp-ai thiravum.",
       "caption_text": "Open WhatsApp",
       "risk": "none",
@@ -39,17 +59,36 @@
     {
       "step_id": "s2",
       "instruction_key": "tap_overflow_menu",
+      "instructions": {
+        "en": "Tap the three dots at the top right.",
+        "ta": "மேல் வலது மூலையில் உள்ள மூன்று புள்ளிகளைத் தட்டவும்.",
+        "hi": "ऊपर दाईं ओर तीन बिंदुओं को दबाएँ।"
+      },
+      "pre": {
+        "package": "com.whatsapp",
+        "window_kind": "APPLICATION",
+        "title_any": ["WhatsApp"],
+        "must_have": [{ "desc_any": ["More options", "மேலும் விருப்பங்கள்", "अधिक विकल्प"] }],
+        "must_not_have": []
+      },
       "target_spec": {
-        "labels": ["More options", "Menu", "மேலும் விருப்பங்கள்"],
+        "labels": ["More options", "Menu", "மேலும் விருப்பங்கள்", "अधिक विकल्प"],
+        "text_any": ["More options", "Menu"],
+        "desc_any": ["More options", "மேலும் விருப்பங்கள்", "अधिक विकल्प"],
+        "resource_id": "com.whatsapp:id/menuitem_overflow",
         "view_id_hints": ["menuitem_overflow", "overflow"],
         "roles": ["image_button"],
+        "role": "image_button",
         "region_hint": "top_right",
+        "position_prior": "top_right",
         "package": "com.whatsapp"
       },
+      "action": "TAP",
       "expected_after": {
-        "any_of_labels": ["Settings", "Linked devices", "New group", "அமைப்புகள்"],
+        "any_of_labels": ["Settings", "Linked devices", "New group", "அமைப்புகள்", "सेटिंग्स"],
         "package": "com.whatsapp"
       },
+      "timeouts": { "settle_ms": 350, "slow_ms": 3000 },
       "speech_text": "Mela valadhu pakkam moonu pulliya thodunga.",
       "caption_text": "⋮ → More options",
       "risk": "none"
@@ -57,17 +96,35 @@
     {
       "step_id": "s3",
       "instruction_key": "tap_settings",
+      "instructions": {
+        "en": "Tap Settings.",
+        "ta": "அமைப்புகள் (Settings) என்பதைத் தட்டவும்.",
+        "hi": "सेटिंग्स (Settings) दबाएँ।"
+      },
+      "pre": {
+        "package": "com.whatsapp",
+        "window_kind": "POPUP_MENU",
+        "title_any": [],
+        "must_have": [{ "text_any": ["Settings", "அமைப்புகள்", "सेटिंग्स"] }],
+        "must_not_have": []
+      },
       "target_spec": {
-        "labels": ["Settings", "அமைப்புகள்"],
-        "view_id_hints": ["settings"],
+        "labels": ["Settings", "அமைப்புகள்", "सेटिंग्स"],
+        "text_any": ["Settings", "அமைப்புகள்", "सेटिंग्स"],
+        "resource_id": "com.whatsapp:id/title",
+        "view_id_hints": ["settings", "title"],
         "roles": ["text", "list_item"],
-        "region_hint": null,
+        "region_hint": "top_right",
+        "position_prior": "top_right",
+        "context": { "ancestor_class": "ListView" },
         "package": "com.whatsapp"
       },
+      "action": "TAP",
       "expected_after": {
-        "any_of_labels": ["Account", "Privacy", "Chats", "அரட்டைகள்"],
+        "any_of_labels": ["Account", "Privacy", "Chats", "அரட்டைகள்", "चैट"],
         "package": "com.whatsapp"
       },
+      "timeouts": { "settle_ms": 400, "slow_ms": 3000 },
       "speech_text": "Settings-ai thodunga.",
       "caption_text": "Settings",
       "risk": "none"
@@ -75,17 +132,33 @@
     {
       "step_id": "s4",
       "instruction_key": "tap_chats",
+      "instructions": {
+        "en": "Tap Chats.",
+        "ta": "அரட்டைகள் (Chats) என்பதைத் தட்டவும்.",
+        "hi": "चैट (Chats) दबाएँ।"
+      },
+      "pre": {
+        "package": "com.whatsapp",
+        "window_kind": "APPLICATION",
+        "title_any": ["Settings", "அமைப்புகள்", "सेटिंग्स"],
+        "must_have": [{ "text_any": ["Chats", "அரட்டைகள்", "चैट"] }],
+        "must_not_have": []
+      },
       "target_spec": {
-        "labels": ["Chats", "அரட்டைகள்"],
+        "labels": ["Chats", "அரட்டைகள்", "चैट"],
+        "text_any": ["Chats", "அரட்டைகள்", "चैट"],
         "view_id_hints": ["chats_settings"],
         "roles": ["text", "list_item"],
         "region_hint": null,
+        "scroll_hint": "DOWN",
         "package": "com.whatsapp"
       },
+      "action": "TAP",
       "expected_after": {
-        "any_of_labels": ["Font size", "Chat backup", "எழுத்து அளவு"],
+        "any_of_labels": ["Font size", "Chat backup", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
         "package": "com.whatsapp"
       },
+      "timeouts": { "settle_ms": 400, "slow_ms": 3000 },
       "speech_text": "Chats-ai thodunga.",
       "caption_text": "Chats",
       "risk": "none"
@@ -93,17 +166,33 @@
     {
       "step_id": "s5",
       "instruction_key": "tap_font_size",
+      "instructions": {
+        "en": "Tap Font size.",
+        "ta": "எழுத்து அளவு (Font size) என்பதைத் தட்டவும்.",
+        "hi": "फ़ॉन्ट का आकार (Font size) दबाएँ।"
+      },
+      "pre": {
+        "package": "com.whatsapp",
+        "window_kind": "APPLICATION",
+        "title_any": ["Chats", "அரட்டைகள்", "चैट"],
+        "must_have": [{ "text_any": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"] }],
+        "must_not_have": []
+      },
       "target_spec": {
-        "labels": ["Font size", "எழுத்து அளவு"],
+        "labels": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
+        "text_any": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
         "view_id_hints": ["font_size", "pref_font_size"],
         "roles": ["text", "list_item"],
         "region_hint": null,
+        "scroll_hint": "DOWN",
         "package": "com.whatsapp"
       },
+      "action": "TAP",
       "expected_after": {
-        "any_of_labels": ["Small", "Medium", "Large", "சிறியது", "நடுத்தரம்", "பெரியது"],
+        "any_of_labels": ["Small", "Medium", "Large", "சிறியது", "நடுத்தரம்", "பெரியது", "छोटा", "मध्यम", "बड़ा"],
         "package": "com.whatsapp"
       },
+      "timeouts": { "settle_ms": 350, "slow_ms": 3000 },
       "speech_text": "Font size-ai thodunga.",
       "caption_text": "Font size",
       "risk": "none"
@@ -111,20 +200,36 @@
     {
       "step_id": "s6",
       "instruction_key": "select_large",
+      "instructions": {
+        "en": "Tap Large to make chat text bigger.",
+        "ta": "எழுத்துகளைப் பெரிதாக்க பெரியது (Large) என்பதைத் தட்டவும்.",
+        "hi": "अक्षर बड़े करने के लिए बड़ा (Large) चुनें।"
+      },
+      "pre": {
+        "package": "com.whatsapp",
+        "window_kind": "DIALOG",
+        "title_any": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
+        "must_have": [{ "text_any": ["Large", "பெரியது", "बड़ा"] }],
+        "must_not_have": []
+      },
       "target_spec": {
-        "labels": ["Large", "பெரியது"],
+        "labels": ["Large", "பெரியது", "बड़ा"],
+        "text_any": ["Large", "பெரியது", "बड़ा"],
         "view_id_hints": ["font_large"],
         "roles": ["radio", "text"],
+        "role": "radio",
         "region_hint": null,
         "package": "com.whatsapp"
       },
+      "action": "TAP",
       "expected_after": {
         "row_subtitle": {
-          "row_label_any": ["Font size", "எழுத்து அளவு"],
-          "subtitle_any": ["Large", "பெரியது"]
+          "row_label_any": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
+          "subtitle_any": ["Large", "பெரியது", "बड़ा"]
         },
         "package": "com.whatsapp"
       },
+      "timeouts": { "settle_ms": 350, "slow_ms": 3000 },
       "speech_text": "Large-ai thodunga.",
       "caption_text": "Large",
       "risk": "none"
@@ -132,8 +237,15 @@
   ],
   "completion_check": {
     "row_subtitle": {
-      "row_label_any": ["Font size", "எழுத்து அளவு"],
-      "subtitle_any": ["Large", "பெரியது"]
+      "row_label_any": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
+      "subtitle_any": ["Large", "பெரியது", "बड़ा"]
+    },
+    "package": "com.whatsapp"
+  },
+  "goal_post": {
+    "row_subtitle": {
+      "row_label_any": ["Font size", "எழுத்து அளவு", "फ़ॉन्ट का आकार"],
+      "subtitle_any": ["Large", "பெரியது", "बड़ा"]
     },
     "package": "com.whatsapp"
   }

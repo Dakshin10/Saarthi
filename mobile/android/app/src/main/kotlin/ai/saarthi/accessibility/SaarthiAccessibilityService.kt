@@ -6,9 +6,11 @@ import ai.saarthi.ai.PerceptionStrategy
 import ai.saarthi.circle.CircleSession
 import ai.saarthi.net.BackendClient
 import ai.saarthi.net.BackendConfig
+import ai.saarthi.net.NavGraphCache
 import ai.saarthi.net.SessionStreamClient
 import ai.saarthi.net.TokenStore
 import ai.saarthi.net.model.DirectiveDto
+import ai.saarthi.net.model.NavGraphSubsetDto
 import ai.saarthi.net.model.StreamMessageDto
 import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.overlay.AssistantUiState
@@ -16,9 +18,11 @@ import ai.saarthi.overlay.FloatingOverlayService
 import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
+import ai.saarthi.resolve.AppLaunchHelper
 import ai.saarthi.resolve.GuidanceStepNavigator
 import ai.saarthi.resolve.PlanAheadExecutor
 import ai.saarthi.resolve.PostconditionEvaluator
+import ai.saarthi.resolve.RecipeAdapter
 import ai.saarthi.resolve.StepEngine
 import ai.saarthi.resolve.StepResolver
 import ai.saarthi.safety.SafetyConfigCache
@@ -56,7 +60,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 
 typealias GuidedStepSpec = GuidanceStepNavigator.StepSpec
 
@@ -81,7 +84,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         private const val TRAILING_REANCHOR_MS = 50L
         private const val SUCCESS_TICK_MS = 130L
         private const val AUTO_LAUNCH_GRACE_MS = 650L
-        private const val MISSING_TARGET_RECOVERY_MS = 3000L
+        private const val MISSING_TARGET_RECOVERY_MS = 1200L
         private const val IDLE_ESCALATION_MS = 15_000L
         private const val COMPLETION_DISMISS_MS = 4000L
         const val MAX_SCAN_NODES = 600
@@ -156,9 +159,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
     private var lastHoldSpoken = false
     private var recoveryNotice: String? = null
+    private var expectedTaskPackage: String? = null
+    private var recoveryBoundsPx: RectF? = null
+    private var recoveryCallout: String? = null
+    private var recoveryActionChips: List<String> = emptyList()
+    private var recoveryChipHandler: ((String) -> Unit)? = null
+    private var latestFastSnapCache: RedactedSnapshot? = null
     private var latestRedactedSnapshot: RedactedSnapshot? = null
     private var missingTargetStepIndex: Int = -1
     private var recoveryTriggeredForStep: Int = -1
+    private var lastRecoverySpokenSig: String? = null
     private var trailingToken: Long = 0L
     private var cachedSafeTopPx: Float = -1f
     private var cachedNavHeightPx: Float = -1f
@@ -171,6 +181,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var backendEventSeq: Int = 0
     private var recoveryJob: Job? = null
     private var redactionJob: Job? = null
+    private var navGraphJob: Job? = null
+    private val navGraphCache = NavGraphCache()
+    /** Cached nav graph for the target app; null until fetched (guidance works without it). */
+    private var navGraph: NavGraphSubsetDto? = null
+    /** Raw v2 plan goal_post JSON. Completion is verified against it from Phase 5 onward. */
+    private var goalPostJson: String? = null
     private val circleSession by lazy { CircleSession(cacheDirProvider = { cacheDir }) }
 
     @Volatile
@@ -335,6 +351,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     fun setVoiceUiState(state: AssistantUiState) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
+        if (state == AssistantUiState.LISTENING && ::ttsSpeaker.isInitialized) {
+            ttsSpeaker.stop()
+        }
         overlayManager.setUiState(state)
     }
 
@@ -344,7 +363,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     fun showPreparingBanner(caption: String, lang: String = this.language) {
-        if (sessionActive) return
+        if (sessionActive) {
+            cancelAllGuidedTimers()
+            if (::ttsSpeaker.isInitialized) ttsSpeaker.stop()
+            streamClient?.close()
+            streamClient = null
+            planAheadExecutor = null
+            sessionActive = false
+            FloatingOverlayService.isGuidanceActive = false
+            clearRecoveryState()
+            overlayManager.clearHighlightInstant()
+        }
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         this.language = GuidedStrings.normalizeLang(lang)
         preparingActive = true
@@ -396,6 +425,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         targetPackage: String? = null,
         launchTargetOnStart: Boolean = false,
         liveAgentMode: Boolean = false,
+        goalPostJson: String? = null,
     ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         cancelAllGuidedTimers()
@@ -408,7 +438,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
         this.language = GuidedStrings.normalizeLang(language)
         this.completionText = completionText.ifBlank { GuidedStrings.defaultDone(this.language) }
-        steps = parseSteps(stepsJson)
+        steps = RecipeAdapter.parseNavigatorSteps(stepsJson, this.language, targetPackage?.takeIf { it.isNotBlank() })
+        this.goalPostJson = goalPostJson?.takeIf { it.isNotBlank() }
         if (steps.isEmpty()) {
             FloatingOverlayService.isGuidanceActive = false
             sessionActive = false
@@ -433,10 +464,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
         lastSpokenStepIndex = initialIdx
         lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
         lastHoldSpoken = false
-        recoveryNotice = null
+        clearRecoveryState()
+        expectedTaskPackage = targetPackage?.takeIf { it.isNotBlank() }
+            ?: steps.firstNotNullOfOrNull { it.expectedPackage }
+        latestFastSnapCache = null
         latestRedactedSnapshot = null
         missingTargetStepIndex = -1
         recoveryTriggeredForStep = -1
+        lastRecoverySpokenSig = null
         isTransitioningStep = false
 
         if (hasTargetLaunch) {
@@ -476,35 +511,41 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 sessionId = sessionId,
                 jwtProvider = { deviceJwt },
                 onMessage = { msg -> handleStreamMessage(msg) },
+                initialSeq = eventSeq,
             ).also { it.connect(resume = false) }
-            planAheadExecutor = PlanAheadExecutor(
-                onBackgroundReportScreen = { snap, stepId ->
-                    streamClient?.sendScreenUpdate(snap, stepId)
-                },
-                onBackgroundReportTap = { stepId, elId, snap ->
-                    streamClient?.sendTapObserved(stepId, elId, snap.signature)
-                },
-                onServerIntervention = { dir ->
-                    mainHandler.post { applyServerDirective(dir) }
-                },
-            ).apply {
-                loadPlan(
-                    steps.mapIndexed { idx, s ->
-                        PlanAheadExecutor.PlanStep(
-                            stepId = s.stepId ?: "step_${idx + 1}",
-                            targetSpec = TargetSpecDto(
-                                labels = s.labels,
-                                viewIdHints = s.viewIdHints,
-                                roles = s.roles,
-                                regionHint = s.regionHint,
-                            ),
-                            defaultSpeech = s.speechText,
-                            defaultCaption = s.caption,
-                            expectedPackage = s.expectedPackage,
-                        )
-                    }
-                )
+            planAheadExecutor = if (!liveAgentMode) {
+                PlanAheadExecutor(
+                    onBackgroundReportScreen = { snap, stepId ->
+                        streamClient?.sendScreenUpdate(snap, stepId)
+                    },
+                    onBackgroundReportTap = { stepId, elId, snap ->
+                        streamClient?.sendTapObserved(stepId, elId, snap.signature)
+                    },
+                    onServerIntervention = { dir ->
+                        mainHandler.post { applyServerDirective(dir) }
+                    },
+                ).apply {
+                    loadPlan(
+                        steps.mapIndexed { idx, s ->
+                            PlanAheadExecutor.PlanStep(
+                                stepId = s.stepId ?: "step_${idx + 1}",
+                                targetSpec = TargetSpecDto(
+                                    labels = s.labels,
+                                    viewIdHints = s.viewIdHints,
+                                    roles = s.roles,
+                                    regionHint = s.regionHint,
+                                ),
+                                defaultSpeech = s.speechText,
+                                defaultCaption = s.caption,
+                                expectedPackage = s.expectedPackage,
+                            )
+                        }
+                    )
+                }
+            } else {
+                null
             }
+            prefetchNavGraph(sessionId)
         } else {
             backendClient = null
             streamClient?.close()
@@ -521,6 +562,27 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun clearRecoveryState() {
+        recoveryNotice = null
+        recoveryBoundsPx = null
+        recoveryCallout = null
+        recoveryActionChips = emptyList()
+        recoveryChipHandler = null
+        lastRecoverySpokenSig = null
+    }
+
+    private fun appLabelForPackage(pkg: String): String {
+        val labelFromPm = runCatching {
+            val appInfo = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(appInfo).toString().trim()
+        }.getOrNull()
+        if (!labelFromPm.isNullOrBlank()) return labelFromPm
+        val generic = setOf("com", "org", "net", "in", "io", "ai", "android", "app", "apps")
+        val part = pkg.split('.').lastOrNull { it.isNotBlank() && it.lowercase() !in generic }
+            ?: pkg.substringAfterLast('.')
+        return part.replaceFirstChar { it.uppercase() }
+    }
+
     private fun jumpToStep(index: Int) {
         if (steps.isEmpty()) return
         val clamped = index.coerceIn(0, steps.lastIndex)
@@ -532,36 +594,24 @@ class SaarthiAccessibilityService : AccessibilityService() {
         recentMatchedBounds = null
         recentMatchedBoundsAtMs = 0L
         recentMatchedBoundsStep = -1
-        recoveryNotice = null
+        clearRecoveryState()
         lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
         missingTargetStepIndex = -1
         recoveryTriggeredForStep = -1
         cancelStepTimers()
     }
 
-    private fun parseSteps(stepsJson: String): List<GuidedStepSpec> = runCatching {
-        val arr = JSONArray(stepsJson)
-        (0 until arr.length()).map { i ->
-            val obj = arr.getJSONObject(i)
-            val cap = obj.optString("caption", "Next step")
-            val speech = obj.optString("speechText", cap).ifBlank { cap }
-            GuidanceStepNavigator.StepSpec(
-                stepId = if (obj.isNull("stepId")) null else obj.optString("stepId", "").takeIf { it.isNotEmpty() },
-                caption = cap,
-                speechText = speech,
-                labels = jsonList(obj.optJSONArray("labels")),
-                viewIdHints = jsonList(obj.optJSONArray("viewIdHints")),
-                roles = jsonList(obj.optJSONArray("roles")),
-                regionHint = if (obj.isNull("regionHint")) null else obj.optString("regionHint", "").takeIf { it.isNotEmpty() },
-                expectedPackage = if (obj.isNull("expectedPackage")) null else obj.optString("expectedPackage", "").takeIf { it.isNotEmpty() },
-                expectedAfter = if (obj.isNull("expectedAfter")) null else PostconditionEvaluator.fromJson(obj.optJSONObject("expectedAfter")),
-            )
+    private fun prefetchNavGraph(sessionId: String) {
+        val pkg = expectedTaskPackage ?: return
+        navGraph = navGraphCache.get(pkg)
+        if (navGraph != null) return
+        val client = backendClient ?: return
+        navGraphJob?.cancel()
+        navGraphJob = serviceScope.launch {
+            val fetched = runCatching { client.fetchNavGraphSubset(sessionId, pkg) }.getOrNull() ?: return@launch
+            navGraphCache.put(pkg, fetched)
+            if (sessionActive && expectedTaskPackage == pkg) navGraph = fetched
         }
-    }.getOrDefault(emptyList())
-
-    private fun jsonList(arr: JSONArray?): List<String> {
-        if (arr == null) return emptyList()
-        return (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
     }
 
     fun stopGuidance() {
@@ -576,6 +626,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         latestPxBoundsBySnapshot.clear()
         primaryLastPxBounds = emptyList()
         isTransitioningStep = false
+        navGraphJob?.cancel()
+        navGraphJob = null
+        navGraph = null
+        goalPostJson = null
         steps = emptyList()
         lastMatchedBounds = null
         recentMatchedBounds = null
@@ -585,7 +639,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
         autoLaunchGraceUntilMs = 0L
         lastObservedPackage = null
         lastSpokenStepIndex = -1
-        recoveryNotice = null
+        clearRecoveryState()
+        expectedTaskPackage = null
+        latestFastSnapCache = null
         visionCaptureAttemptedForSig = null
         streamClient?.close()
         streamClient = null
@@ -651,16 +707,19 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (isWin && lastMatchedBounds != null && !isTransitioningStep) {
+        if (isWin && (lastMatchedBounds != null || recoveryBoundsPx != null) && !isTransitioningStep) {
             val prevPkg = lastObservedPackage ?: latestRedactedSnapshot?.packageName
             val pkgChanged = prevPkg != null && pkg.isNotEmpty() && prevPkg != pkg
             val winChanged = curWinClass != null && lastWindowClass != null && curWinClass != lastWindowClass
             if (pkgChanged || winChanged) {
-                recentMatchedBounds = RectF(lastMatchedBounds)
-                recentMatchedBoundsAtMs = System.currentTimeMillis()
-                recentMatchedBoundsStep = currentStep
+                lastMatchedBounds?.let {
+                    recentMatchedBounds = RectF(it)
+                    recentMatchedBoundsAtMs = System.currentTimeMillis()
+                    recentMatchedBoundsStep = currentStep
+                }
                 overlayManager.clearHighlightInstant()
                 lastMatchedBounds = null
+                recoveryBoundsPx = null
             }
             if (curWinClass != null) lastWindowClass = curWinClass
         }
@@ -748,6 +807,18 @@ class SaarthiAccessibilityService : AccessibilityService() {
             return
         }
 
+        // If the user tapped the highlighted recovery target (Back / Dismiss), don't flag as wrongTap
+        val recBox = recoveryBoundsPx?.let {
+            val pad = 24f * resources.displayMetrics.density
+            GuidanceStepNavigator.RectBox(it.left - pad, it.top - pad, it.right + pad, it.bottom + pad)
+        }
+        if (recBox != null && clickBox != null && clickBox.intersects(recBox)) {
+            clearRecoveryState()
+            overlayManager.clearHighlightInstant()
+            mainHandler.postDelayed(delayedRefreshRunnable, 220L)
+            return
+        }
+
         // Wrong tap detection: real user tap on another visible control in the target app
         val isRealTap = (clickedSource?.isClickable == true || clickedTexts.isNotEmpty()) && !clickRect.isEmpty
         if (isRealTap && now - lastWrongTapMs >= 1000L && now - lastStepAdvanceMs >= 700L) {
@@ -784,7 +855,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
         coordinator.advanceGuidedStep()
         if (nextIdx <= steps.lastIndex) {
             jumpToStep(nextIdx)
-            updateOverlayFromLiveTree(allowSkipAhead = true)
+            lastLiveScreenSigSent = null
+            updateOverlayFromLiveTree(allowSkipAhead = !liveAgentMode)
+            scheduleFollowUpScans()
+        } else if (liveAgentMode) {
+            // In live-agent mode, keep observing the new screen until the backend emits CompleteDirective
+            lastLiveScreenSigSent = null
+            updateOverlayFromLiveTree(allowSkipAhead = false)
             scheduleFollowUpScans()
         } else {
             showCompletionAndScheduleDismiss()
@@ -1069,6 +1146,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 )
                 if (snap != null && latestFastSnap == null) {
                     latestFastSnap = snap
+                    latestFastSnapCache = snap
                     if (snap.windowClass != null) lastWindowClass = snap.windowClass
                     primaryRawNodesForRedact = rawNodes.toList()
                     primaryLastPxBounds = pxBoundsList.toList()
@@ -1239,11 +1317,18 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     )
                 } ?: return@launch
                 latestRedactedSnapshot = redacted
+                val wsReady = streamClient?.isConnected() == true
                 val sentOverWs = if (planAheadExecutor != null) {
                     planAheadExecutor?.onScreenUpdated(redacted, language)
-                    streamClient?.isConnected() == true
+                    wsReady
+                } else if (wsReady && (!liveAgentMode || lastLiveScreenSigSent != redacted.signature)) {
+                    val sent = streamClient?.sendScreenUpdate(redacted, currentStepSpec.stepId) == true
+                    if (sent && liveAgentMode) {
+                        lastLiveScreenSigSent = redacted.signature
+                    }
+                    sent
                 } else {
-                    streamClient?.sendScreenUpdate(redacted, currentStepSpec.stepId) == true
+                    false
                 }
                 if (!sentOverWs &&
                     (liveAgentMode || resolvedNull) &&
@@ -1281,19 +1366,23 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Manage missing target (3s) & off-screen & idle (15s) timers
+        // Manage missing target (1.2s) & off-screen & idle (15s) timers
         if (matchedBounds != null) {
             coordinator.onTargetFound()
             mainHandler.removeCallbacks(missingTargetRunnable)
             missingTargetStepIndex = -1
-            if (recoveryTriggeredForStep == idx && recoveryNotice == GuidedStrings.targetMissing(language)) {
-                recoveryNotice = null
+            if (recoveryNotice != null || recoveryBoundsPx != null || recoveryActionChips.isNotEmpty()) {
+                clearRecoveryState()
             }
             lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
             scheduleIdle15sIfNeeded()
         } else if (offScreenDirection != OverlayManager.OffScreenDirection.NONE) {
             mainHandler.removeCallbacks(missingTargetRunnable)
             missingTargetStepIndex = -1
+            recoveryBoundsPx = null
+            recoveryCallout = null
+            recoveryActionChips = emptyList()
+            recoveryChipHandler = null
             val scrollMsg = if (offScreenDirection == OverlayManager.OffScreenDirection.UP) {
                 GuidedStrings.scrollUp(language)
             } else {
@@ -1307,6 +1396,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
             scheduleIdle15sIfNeeded()
         } else {
             lastScrollNoticeDir = OverlayManager.OffScreenDirection.NONE
+            val curSig = (latestFastSnap ?: latestRedactedSnapshot)?.signature
+            if (lastRecoverySpokenSig != null && curSig != null && lastRecoverySpokenSig != curSig) {
+                recoveryTriggeredForStep = -1
+                missingTargetStepIndex = -1
+                clearRecoveryState()
+            }
             if (missingTargetStepIndex != idx && recoveryTriggeredForStep != idx) {
                 missingTargetStepIndex = idx
                 mainHandler.removeCallbacks(missingTargetRunnable)
@@ -1321,7 +1416,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
             speakInLanguage(currentStepSpec.speechText)
         }
 
-        val callout = matchedLabel?.let { GuidedStrings.tapCallout(language, it) } ?: currentStepSpec.caption
+        val callout = matchedLabel?.let { GuidedStrings.tapCallout(language, it) }
+            ?: recoveryCallout
+            ?: currentStepSpec.caption
+        val activeBoundsPx = matchedBounds ?: recoveryBoundsPx
         val (kbVisible, kbTopPx) = detectKeyboardBounds()
 
         if (cardVisible) {
@@ -1329,23 +1427,25 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 stepIndex = idx + 1,
                 stepTotal = steps.size,
                 captionText = currentStepSpec.caption,
-                targetBoundsPx = matchedBounds,
+                targetBoundsPx = activeBoundsPx,
                 targetCalloutText = callout,
                 language = language,
                 noticeText = recoveryNotice,
                 isHold = false,
                 offScreenDirection = offScreenDirection,
-                strongPulse = coordinator.strongPulseActive,
+                strongPulse = coordinator.strongPulseActive || (matchedBounds == null && recoveryBoundsPx != null),
+                options = if (matchedBounds == null) recoveryActionChips else emptyList(),
+                onOptionSelected = if (matchedBounds == null) recoveryChipHandler else null,
                 keyboardVisible = kbVisible,
                 keyboardTopPx = kbTopPx,
-                onRepeat = { speakInLanguage(currentStepSpec.speechText) },
+                onRepeat = { speakInLanguage(recoveryNotice ?: currentStepSpec.speechText) },
                 onBack = { goBackOneStep() },
                 onNext = { advanceStepManually() },
                 onStop = { stopGuidance() },
                 targetRegionHint = currentStepSpec.regionHint,
             )
         } else {
-            if (matchedBounds == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE) {
+            if (activeBoundsPx == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE) {
                 overlayManager.hideHighlight()
             }
         }
@@ -1353,6 +1453,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun handleStreamMessage(msg: StreamMessageDto) {
         when (msg) {
+            is StreamMessageDto.Ack -> {
+                backendEventSeq = maxOf(backendEventSeq, msg.ackSeq)
+            }
             is StreamMessageDto.StepDirective -> {
                 planAheadExecutor?.onServerStreamMessage(msg)
                     ?: mainHandler.post { applyServerDirective(msg.directive) }
@@ -1513,6 +1616,32 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     onStop = { stopGuidance() },
                 )
             }
+            is DirectiveDto.ProposeAction -> {
+                lastMatchedBounds = null
+                speakInLanguage(directive.speechText)
+                val targetPkg = directive.packageName.ifBlank { expectedTaskPackage.orEmpty() }
+                val appLabel = if (targetPkg.isNotBlank()) appLabelForPackage(targetPkg) else "App"
+                val reopenChip = GuidedStrings.returnToAppChip(language, appLabel)
+                overlayManager.showStep(
+                    stepIndex = currentStep.coerceIn(0, steps.lastIndex.coerceAtLeast(0)) + 1,
+                    stepTotal = maxOf(steps.size, 1),
+                    captionText = directive.captionText,
+                    targetBoundsPx = null,
+                    language = language,
+                    options = if (targetPkg.isNotBlank()) listOf(reopenChip) else emptyList(),
+                    onOptionSelected = if (targetPkg.isNotBlank()) {
+                        {
+                            val plan = AppLaunchHelper.inspectApp(packageManager, targetPkg, appLabel, language)
+                            AppLaunchHelper.launchOrOpenStore(this, plan)
+                        }
+                    } else {
+                        null
+                    },
+                    onRepeat = { speakInLanguage(directive.speechText) },
+                    onBack = { goBackOneStep() },
+                    onStop = { stopGuidance() },
+                )
+            }
             else -> Unit
         }
     }
@@ -1528,14 +1657,93 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (!sessionActive || isTransitioningStep || steps.isEmpty()) return
         if (lastMatchedBounds != null) return
         val idx = currentStep.coerceIn(0, steps.lastIndex)
-        if (recoveryTriggeredForStep == idx) return
+        val snapForDiagnosis = latestFastSnapCache ?: latestRedactedSnapshot
+        val curSig = snapForDiagnosis?.signature
+        if (recoveryTriggeredForStep == idx && lastRecoverySpokenSig == curSig) return
         recoveryTriggeredForStep = idx
+        lastRecoverySpokenSig = curSig
 
         coordinator.onTargetMissing()
-        val missingText = GuidedStrings.targetMissing(language)
-        recoveryNotice = missingText
-        speakInLanguage(missingText)
-        updateOverlayFromLiveTree(allowSkipAhead = false)
+
+        val diagnosis = GuidanceStepNavigator.diagnoseWrongScreen(
+            steps = steps,
+            currentIndex = idx,
+            expectedAppPackage = expectedTaskPackage,
+            snapshot = snapForDiagnosis,
+        )
+        when (diagnosis) {
+            is GuidanceStepNavigator.WrongScreenDiagnosis.BacktrackedToStep -> {
+                jumpToStep(diagnosis.stepIndex)
+                val backCaption = steps[diagnosis.stepIndex].caption
+                val msg = GuidedStrings.backtrackedNotice(language, backCaption)
+                recoveryNotice = msg
+                speakInLanguage(msg)
+                updateOverlayFromLiveTree(allowSkipAhead = false)
+                return
+            }
+            is GuidanceStepNavigator.WrongScreenDiagnosis.LeftTargetApp -> {
+                val appLabel = appLabelForPackage(diagnosis.expectedPackage)
+                val msg = GuidedStrings.leftTargetApp(language, appLabel)
+                recoveryBoundsPx = null
+                recoveryCallout = null
+                recoveryNotice = msg
+                recoveryActionChips = listOf(GuidedStrings.returnToAppChip(language, appLabel))
+                recoveryChipHandler = {
+                    val launchPlan = AppLaunchHelper.inspectApp(
+                        packageManager,
+                        diagnosis.expectedPackage,
+                        appLabel,
+                        language,
+                    )
+                    AppLaunchHelper.launchOrOpenStore(this, launchPlan)
+                }
+                speakInLanguage(msg)
+                updateOverlayFromLiveTree(allowSkipAhead = false)
+                return
+            }
+            is GuidanceStepNavigator.WrongScreenDiagnosis.UnexpectedDialog -> {
+                val bounds = snapForDiagnosis?.let {
+                    latestPxBoundsBySnapshot[it.snapshotId] ?: primaryLastPxBounds
+                }
+                val rect = resolveTargetRectForDirective(diagnosis.dismissElementId, bounds)
+                val msg = GuidedStrings.unexpectedDialog(language, diagnosis.dismissLabel)
+                recoveryBoundsPx = rect
+                recoveryCallout = GuidedStrings.tapCallout(language, diagnosis.dismissLabel)
+                recoveryNotice = msg
+                recoveryActionChips = emptyList()
+                recoveryChipHandler = null
+                speakInLanguage(msg)
+                updateOverlayFromLiveTree(allowSkipAhead = false)
+            }
+            is GuidanceStepNavigator.WrongScreenDiagnosis.WrongSubScreen -> {
+                val bounds = snapForDiagnosis?.let {
+                    latestPxBoundsBySnapshot[it.snapshotId] ?: primaryLastPxBounds
+                }
+                val rect = resolveTargetRectForDirective(diagnosis.backElementId, bounds)
+                val msg = GuidedStrings.wrongSubScreen(language, diagnosis.detectedHeader)
+                val backChip = GuidedStrings.goBackChip(language)
+                recoveryBoundsPx = rect
+                recoveryCallout = backChip
+                recoveryNotice = msg
+                recoveryActionChips = listOf(backChip)
+                recoveryChipHandler = {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    mainHandler.postDelayed({
+                        if (sessionActive && !isTransitioningStep) {
+                            updateOverlayFromLiveTree(allowSkipAhead = true)
+                        }
+                    }, 350L)
+                }
+                speakInLanguage(msg)
+                updateOverlayFromLiveTree(allowSkipAhead = false)
+            }
+            is GuidanceStepNavigator.WrongScreenDiagnosis.OnTrack -> {
+                val missingText = GuidedStrings.targetMissing(language)
+                recoveryNotice = missingText
+                speakInLanguage(missingText)
+                updateOverlayFromLiveTree(allowSkipAhead = false)
+            }
+        }
 
         val client = backendClient
         val sessId = backendSessionId
@@ -1551,14 +1759,24 @@ class SaarthiAccessibilityService : AccessibilityService() {
                         eventSeq = ++backendEventSeq,
                         snapshot = snap,
                         stepId = stepSpec.stepId,
-                        expectedPackage = stepSpec.expectedPackage,
+                        expectedPackage = stepSpec.expectedPackage ?: expectedTaskPackage,
                         language = language,
                     )
                 }.getOrNull()
                 if (!sessionActive || isTransitioningStep || currentStep != idx || !coordinator.isCurrentTurn(capturedTurn)) return@launch
-                if (directive != null && directive.captionText.isNotBlank() && language == "en") {
-                    recoveryNotice = directive.captionText
-                    updateOverlayFromLiveTree(allowSkipAhead = false)
+                if (directive != null) {
+                    when (directive) {
+                        is DirectiveDto.GuideStep,
+                        is DirectiveDto.ProposeAction,
+                        is DirectiveDto.Ask -> applyServerDirective(directive)
+                        else -> if (directive.captionText.isNotBlank()) {
+                            recoveryNotice = directive.captionText
+                            if (directive.speechText.isNotBlank() && directive.speechText != recoveryNotice) {
+                                speakInLanguage(directive.speechText)
+                            }
+                            updateOverlayFromLiveTree(allowSkipAhead = false)
+                        }
+                    }
                 }
             }
         }

@@ -105,7 +105,7 @@ async def get_seed_hints_for_live_agent(
             fallback_on_rate_limit=True,
             include_seed=True,
         )
-    if not hits:
+    if not hits or hits[0].score < 0.48:
         return []
 
     dest = hits[0].destination
@@ -144,7 +144,7 @@ async def get_seed_hints_for_live_agent(
         elif edge.step_type == "swipe":
             hints.append(edge.step_caption or "Swipe down for Quick Settings")
         elif labels:
-            hints.append(f"Look for {' / '.join(labels[:2])}")
+            hints.append(f"Tap {' / '.join(labels[:2])}")
         elif edge.step_caption:
             hints.append(edge.step_caption)
     return hints

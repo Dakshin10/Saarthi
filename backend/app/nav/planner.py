@@ -9,16 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.nodes.respond import lint_speech_text
 from app.agent.schemas import (
+    AppVersionRange,
     AssistSpec,
     NavDestination,
     NavElement,
     NavRegionHint,
+    NodeMatcher,
     Plan,
     Postcondition,
     PostconditionAnyOfLabels,
     PostconditionPackage,
     ScreenRegion,
+    ScreenSpec,
     SelectorKind,
+    StepAction,
     StepSpec,
     TargetSpec,
 )
@@ -367,14 +371,33 @@ def nav_path_to_plan(
         if path.destination.sensitive:
             risk = "high"
 
+        t_spec = _element_to_target_spec(
+            nav_step.target,
+            "com.android.launcher" if is_open else pkg,
+        )
+        pre_pkg = "com.android.launcher" if is_open else pkg
+        pre_matchers = (
+            [NodeMatcher(text_any=t_spec.labels[:4])]
+            if t_spec.labels
+            else (
+                [NodeMatcher(resource_id=t_spec.view_id_hints[0])]
+                if t_spec.view_id_hints
+                else []
+            )
+        )
+        action = (
+            StepAction.TOGGLE
+            if nav_step.target.control_kind in ("switch", "checkbox")
+            else StepAction.TAP
+        )
         steps.append(
             StepSpec(
                 step_id=f"k{idx}",
                 instruction_key=f"tap_{key_slug}" if not is_open else "open_app",
-                target_spec=_element_to_target_spec(
-                    nav_step.target,
-                    "com.android.launcher" if is_open else pkg,
-                ),
+                instructions={k: v for k, v in by_lang.items() if k in ("en", "ta", "hi")},
+                pre=ScreenSpec(package=pre_pkg, must_have=pre_matchers),
+                target_spec=t_spec,
+                action=action,
                 expected_after=_postcondition_for_step(
                     pkg, nav_step, labels_map, is_open_app=is_open
                 ),
@@ -402,8 +425,11 @@ def nav_path_to_plan(
         plan_version=1,
         goal=goal or path.destination.breadcrumb,
         app_package=pkg,
+        app_version_range=AppVersionRange.from_legacy(path.app.version_range),
         steps=steps,
         completion_check=completion_check,
+        goal_post=completion_check,
+        nav_graph_ref=pkg,
     )
 
 

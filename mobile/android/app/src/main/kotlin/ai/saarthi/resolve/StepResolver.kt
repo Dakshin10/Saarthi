@@ -91,9 +91,19 @@ object StepResolver {
             candidates.any { c -> labelsNorm.any { l -> containsWord(c, l) } } -> 0.35f
             else -> 0f
         }
-        score += labelScore
+        val isActionable = el.clickable ||
+            el.clickableAncestorId != null ||
+            el.role == "edit_text" ||
+            el.role == "text_field"
+        val viewIdMatched = isActionable &&
+            el.viewId != null &&
+            spec.viewIdHints.any { hint -> hint.isNotBlank() && el.viewId.contains(hint, ignoreCase = true) }
+        if (labelScore == 0f && !viewIdMatched) {
+            return 0f
+        }
 
-        if (el.viewId != null && spec.viewIdHints.any { hint -> el.viewId.contains(hint, ignoreCase = true) }) {
+        score += labelScore
+        if (viewIdMatched) {
             score += 0.25f
         }
         if (spec.roles.isNotEmpty() && el.role in spec.roles) {
@@ -102,10 +112,122 @@ object StepResolver {
         if (spec.regionHint != null && el.region == spec.regionHint) {
             score += 0.10f
         }
-        if (el.clickable || el.clickableAncestorId != null) {
+        if (isActionable) {
             score += 0.10f
         }
         return score
+    }
+
+    private val BACK_LABEL_KEYWORDS = setOf(
+        "navigate up",
+        "back",
+        "go back",
+        "close",
+        "பின்செல்",
+        "பின்னால்",
+        "மூடு",
+        "वापस",
+        "पीछे",
+        "बंद करें",
+    )
+
+    private val BACK_VIEW_ID_HINTS = listOf(
+        "navigate_up",
+        "nav_back",
+        "back_button",
+        "btn_back",
+        "action_back",
+        "close_button",
+        "toolbar_back",
+    )
+
+    private val DIALOG_DISMISS_KEYWORDS = listOf(
+        "not now",
+        "later",
+        "no thanks",
+        "skip",
+        "dismiss",
+        "cancel",
+        "close",
+        "இப்போது வேண்டாம்",
+        "பிறகு",
+        "बाद में",
+        "अभी नहीं",
+        "रद्द करें",
+    )
+
+    /**
+     * Resolves an on-screen Back / Navigate-Up / Close button so wrong-screen recovery
+     * can spotlight the exact control the user should tap.
+     */
+    fun resolveBackTarget(snapshot: RedactedSnapshot): String? {
+        val candidates = snapshot.elements.filter {
+            it.visible && (it.clickable || it.clickableAncestorId != null)
+        }
+        var bestId: String? = null
+        var bestScore = 0f
+
+        for (el in candidates) {
+            val labels = listOfNotNull(el.contentDesc, el.text)
+                .map { normalizeText(it) }
+                .filter { it.isNotEmpty() }
+            val vid = el.viewId.orEmpty().lowercase(Locale.ROOT)
+            val inTopLeft = el.region == "top_left" ||
+                (el.boundsNorm.size >= 4 && el.boundsNorm[0] <= 0.20f && el.boundsNorm[1] <= 0.18f)
+
+            var score = 0f
+            if (labels.any { lbl -> lbl in BACK_LABEL_KEYWORDS || BACK_LABEL_KEYWORDS.any { kw -> containsWord(lbl, kw) } }) {
+                score = maxOf(score, if (inTopLeft) 1.2f else 1.0f)
+            }
+            if (vid.isNotEmpty() && BACK_VIEW_ID_HINTS.any { h -> h in vid }) {
+                score = maxOf(score, if (inTopLeft) 1.05f else 0.85f)
+            }
+            if (inTopLeft && "toolbar" in vid) {
+                score = maxOf(score, 0.85f)
+            }
+            if (score == 0f && inTopLeft && el.boundsNorm.size >= 4) {
+                val width = (el.boundsNorm[2] - el.boundsNorm[0]).coerceAtLeast(0f)
+                val height = (el.boundsNorm[3] - el.boundsNorm[1]).coerceAtLeast(0f)
+                val unlabeled = labels.isEmpty() || labels.all { it.length <= 2 }
+                if (unlabeled && width in 0.02f..0.22f && height in 0.02f..0.15f &&
+                    el.role in setOf("image_button", "button", "image", "other")
+                ) {
+                    score = 0.70f
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestId = el.id
+            }
+        }
+        return bestId
+    }
+
+    /**
+     * Resolves an unexpected modal/dialog dismiss button (e.g., "Not now", "Later")
+     * while ignoring labels that belong to the active step itself.
+     */
+    fun resolveDialogDismissTarget(
+        snapshot: RedactedSnapshot,
+        activeStepLabels: List<String> = emptyList(),
+    ): Pair<String, String>? {
+        val excluded = activeStepLabels.map { normalizeText(it) }.filter { it.isNotEmpty() }.toSet()
+        for (el in snapshot.elements) {
+            if (!el.visible || !(el.clickable || el.clickableAncestorId != null)) continue
+            val rawLabel = el.text?.trim()?.takeIf { it.isNotEmpty() }
+                ?: el.contentDesc?.trim()?.takeIf { it.isNotEmpty() }
+                ?: continue
+            val norm = normalizeText(rawLabel)
+            if (norm in excluded) continue
+            val matchedKw = DIALOG_DISMISS_KEYWORDS.firstOrNull { kw ->
+                kw !in excluded && (norm == kw || containsWord(norm, kw))
+            }
+            if (matchedKw != null) {
+                return el.id to rawLabel
+            }
+        }
+        return null
     }
 
     /**

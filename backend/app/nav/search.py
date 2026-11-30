@@ -106,6 +106,34 @@ def destination_embedding_text(dest: NavDestination) -> str:
     return " | ".join(p.strip() for p in parts if p and p.strip())
 
 
+_QUERY_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "how",
+        "to",
+        "in",
+        "on",
+        "the",
+        "a",
+        "an",
+        "my",
+        "for",
+        "of",
+        "and",
+        "is",
+        "do",
+        "i",
+        "can",
+        "you",
+        "please",
+        "help",
+        "me",
+        "with",
+        "from",
+        "app",
+    }
+)
+
+
 def _tokenize(text: str) -> list[str]:
     return [
         t
@@ -182,7 +210,8 @@ def _lexical_score(query: str, lang_descs: list[str], breadcrumb: str) -> float:
     q = query.strip().lower()
     if not q:
         return 0.0
-    q_tokens = set(_tokenize(q))
+    q_tokens_all = set(_tokenize(q))
+    q_tokens = q_tokens_all - _QUERY_STOPWORDS or q_tokens_all
     best = 0.0
     for desc in [*lang_descs, breadcrumb]:
         d = desc.strip().lower()
@@ -194,7 +223,8 @@ def _lexical_score(query: str, lang_descs: list[str], breadcrumb: str) -> float:
         if q in d or d in q:
             ratio = min(len(q), len(d)) / max(len(q), len(d))
             best = max(best, 0.72 + 0.25 * ratio)
-        d_tokens = set(_tokenize(d))
+        d_tokens_all = set(_tokenize(d))
+        d_tokens = d_tokens_all - _QUERY_STOPWORDS or d_tokens_all
         if q_tokens and d_tokens:
             overlap = len(q_tokens & d_tokens)
             if overlap > 0:
@@ -202,7 +232,7 @@ def _lexical_score(query: str, lang_descs: list[str], breadcrumb: str) -> float:
                 recall = overlap / len(q_tokens)
                 d_recall = overlap / len(d_tokens)
                 token_score = 0.35 * jaccard + 0.35 * recall + 0.30 * d_recall
-                if d_tokens <= q_tokens:
+                if len(d_tokens) >= 2 and d_tokens <= q_tokens:
                     token_score = max(token_score, 0.70)
                 best = max(best, token_score)
         tri = _trigram_similarity(q, d)

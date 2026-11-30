@@ -54,6 +54,7 @@ class GuidanceStepItem {
     this.regionHint,
     this.expectedPackage,
     this.expectedAfter,
+    this.v2Fields = const {},
   });
 
   final String caption;
@@ -66,7 +67,31 @@ class GuidanceStepItem {
   final String? expectedPackage;
   final Map<String, dynamic>? expectedAfter;
 
+  /// Guidance Engine v2 step fields passed through untouched to the native
+  /// RecipeAdapter (`pre`, `target_spec`, `action`, `expected_dialogs`, ...).
+  final Map<String, dynamic> v2Fields;
+
+  /// Step keys forwarded verbatim from a backend/recipe step to the native side.
+  static const v2Keys = [
+    'pre',
+    'target_spec',
+    'action',
+    'expected_dialogs',
+    'timeouts',
+    'optional',
+    'instructions',
+    'assist',
+    'disabled_hint',
+    'loading_markers',
+  ];
+
+  static Map<String, dynamic> pickV2Fields(Map<String, dynamic> step) => {
+        for (final k in v2Keys)
+          if (step[k] != null) k: step[k],
+      };
+
   Map<String, dynamic> toMap() => {
+        ...v2Fields,
         'stepId': stepId,
         'caption': caption,
         'speechText': speechText,
@@ -84,23 +109,29 @@ class GuidancePlan {
     required this.replyText,
     required this.appPackage,
     required this.steps,
+    this.chips = const [],
     this.completionText = '',
     this.launchTargetOnStart = false,
     this.isGroundedPlan = false,
     this.isLiveAgent = false,
     this.settingsAction,
     this.backendStatus = BackendStatus.connected,
+    this.goalPost,
   });
 
   final String replyText;
   final String? appPackage;
   final List<GuidanceStepItem> steps;
+  final List<String> chips;
   final String completionText;
   final bool launchTargetOnStart;
   final bool isGroundedPlan;
   final bool isLiveAgent;
   final String? settingsAction;
   final BackendStatus backendStatus;
+
+  /// v2 plan-level verifiable end state, forwarded to the native navigator.
+  final Map<String, dynamic>? goalPost;
 }
 
 typedef OfflinePackMatcher = Future<Map<String, dynamic>?> Function(
@@ -129,10 +160,10 @@ class SaarthiBackendApi {
   static const String _legacyEnvBackendUrl =
       String.fromEnvironment('SAARTHI_BACKEND_URL');
 
-  static const Duration _firstProbeTimeout = Duration(milliseconds: 1500);
-  static const Duration _probeTimeout = Duration(milliseconds: 800);
-  static const Duration _utteranceTimeout = Duration(milliseconds: 4500);
-  static const Duration _unreachableCooldown = Duration(seconds: 10);
+  static const Duration _firstProbeTimeout = Duration(milliseconds: 2500);
+  static const Duration _probeTimeout = Duration(milliseconds: 1500);
+  static const Duration _utteranceTimeout = Duration(milliseconds: 15000);
+  static const Duration _unreachableCooldown = Duration(seconds: 3);
 
   final http.Client _client;
   final bool? isEmulatorOverride;
@@ -388,6 +419,32 @@ class SaarthiBackendApi {
   GuidancePlan offlinePlanFor(String message, AppLanguage lang) =>
       _dynamicOfflineFallback(message, lang, status: _status);
 
+  Future<http.Response> _postUtteranceEvent(
+    String message,
+    int? targetVerCode,
+  ) {
+    _eventSeq++;
+    return _client
+        .post(
+          Uri.parse('$_activeBase/v1/sessions/$_sessionId/events'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $_deviceJwt',
+          },
+          body: jsonEncode({
+            'event_seq': _eventSeq,
+            'type': 'UTTERANCE',
+            'utterance': {
+              'text': message,
+              if (_installedApps.isNotEmpty) 'device_apps': _installedApps,
+              if (targetVerCode != null && targetVerCode > 0)
+                'target_app_version_code': targetVerCode,
+            },
+          }),
+        )
+        .timeout(_utteranceTimeout);
+  }
+
   Future<GuidancePlan> sendUtterance(String message, AppLanguage lang) async {
     if (_installedApps.isEmpty) {
       _installedApps = await SaarthiBridge.getInstalledApps();
@@ -400,26 +457,21 @@ class SaarthiBackendApi {
           : null;
       await _ensureSession(lang);
       if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
-        _eventSeq++;
-        final resp = await _client
-            .post(
-              Uri.parse('$_activeBase/v1/sessions/$_sessionId/events'),
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $_deviceJwt',
-              },
-              body: jsonEncode({
-                'event_seq': _eventSeq,
-                'type': 'UTTERANCE',
-                'utterance': {
-                  'text': message,
-                  if (_installedApps.isNotEmpty) 'device_apps': _installedApps,
-                  if (targetVerCode != null && targetVerCode > 0)
-                    'target_app_version_code': targetVerCode,
-                },
-              }),
-            )
-            .timeout(_utteranceTimeout);
+        var resp = await _postUtteranceEvent(message, targetVerCode);
+
+        if (resp.statusCode == 409 ||
+            resp.statusCode == 404 ||
+            resp.statusCode == 401) {
+          if (resp.statusCode == 401) {
+            _deviceJwt = null;
+          }
+          _sessionId = null;
+          _eventSeq = 0;
+          await _ensureSession(lang);
+          if (_activeBase != null && _deviceJwt != null && _sessionId != null) {
+            resp = await _postUtteranceEvent(message, targetVerCode);
+          }
+        }
 
         if (resp.statusCode == 429) {
           _markConnected(BackendStatus.rateLimited);
@@ -448,8 +500,30 @@ class SaarthiBackendApi {
         }
       }
     } catch (_) {
-      // Drop failed cached host immediately so next call re-probes instead of sticking.
-      _invalidateActiveHost();
+      final base = _activeBase;
+      var stillAlive = false;
+      if (base != null) {
+        try {
+          final probe = await _client
+              .get(Uri.parse('$base/v1/health/live'))
+              .timeout(_probeTimeout);
+          stillAlive = probe.statusCode >= 200 && probe.statusCode < 300;
+        } catch (_) {
+          stillAlive = false;
+        }
+      }
+      if (stillAlive) {
+        _sessionId = null;
+        _eventSeq = 0;
+        _markConnected(
+          _status == BackendStatus.rateLimited
+              ? BackendStatus.rateLimited
+              : BackendStatus.degraded,
+        );
+      } else {
+        // Drop failed cached host immediately so next call re-probes instead of sticking.
+        _invalidateActiveHost();
+      }
     }
     final matched = await SaarthiBridge.resolveInstalledApp(message);
     return await _offlinePlanWithPacks(
@@ -580,6 +654,21 @@ class SaarthiBackendApi {
 
   static const Map<String, String> _knownAppPackages = {
     'whatsapp': 'com.whatsapp',
+    'instagram': 'com.instagram.android',
+    'threads': 'com.instagram.barcelona',
+    'spotify': 'com.spotify.music',
+    'telegram': 'org.telegram.messenger',
+    'flipkart': 'com.flipkart.android',
+    'amazon': 'in.amazon.mShop.android.shopping',
+    'swiggy': 'in.swiggy.android',
+    'zomato': 'com.application.zomato',
+    'uber': 'com.ubercab',
+    'rapido': 'com.rapido.passenger',
+    'linkedin': 'com.linkedin.android',
+    'discord': 'com.discord',
+    'reddit': 'com.reddit.frontpage',
+    'notion': 'notion.id',
+    'twitter': 'com.twitter.android',
     'youtube': 'com.google.android.youtube',
     'chrome': 'com.android.chrome',
     'browser': 'com.android.chrome',
@@ -637,11 +726,44 @@ class SaarthiBackendApi {
     return null;
   }
 
-  static String _displayNameForPackage(String packageName) {
+  static const Set<String> _genericPackageSegments = {
+    'com',
+    'org',
+    'net',
+    'in',
+    'io',
+    'ai',
+    'android',
+    'app',
+    'apps',
+    'mobile',
+    'client',
+    'google',
+    'sec',
+    'samsung',
+  };
+
+  String _displayNameForPackage(String packageName) {
+    for (final app in _installedApps) {
+      if ((app['packageName'] ?? '').trim() == packageName) {
+        final label = (app['label'] ?? '').trim();
+        if (label.isNotEmpty) return label;
+      }
+    }
     switch (packageName) {
       case 'com.whatsapp':
       case 'com.whatsapp.w4b':
         return 'WhatsApp';
+      case 'com.instagram.android':
+        return 'Instagram';
+      case 'com.instagram.barcelona':
+        return 'Threads';
+      case 'com.spotify.music':
+        return 'Spotify';
+      case 'org.telegram.messenger':
+        return 'Telegram';
+      case 'com.twitter.android':
+        return 'X';
       case 'com.google.android.youtube':
         return 'YouTube';
       case 'com.android.chrome':
@@ -667,9 +789,94 @@ class SaarthiBackendApi {
       case 'com.android.settings':
         return 'Settings';
       default:
-        return packageName.split('.').last;
+        final parts = packageName
+            .split('.')
+            .map((p) => p.trim())
+            .where((p) => p.isNotEmpty)
+            .toList();
+        final meaningful = parts
+            .where((p) => !_genericPackageSegments.contains(p.toLowerCase()))
+            .toList();
+        final chosen = meaningful.isNotEmpty
+            ? meaningful.last
+            : (parts.isNotEmpty ? parts.last : packageName);
+        if (chosen.isEmpty) return packageName;
+        return chosen[0].toUpperCase() + chosen.substring(1);
     }
   }
+
+  static String? _regionHintForStepText(String stepLower) {
+    if (stepLower.contains('top right') || stepLower.contains('three dots')) {
+      return 'top_right';
+    }
+    if (stepLower.contains('top left')) {
+      return 'top_left';
+    }
+    if (stepLower.contains('bottom')) {
+      return 'bottom_center';
+    }
+    return null;
+  }
+
+  static List<String> extractStepLabels(String stepText) {
+    final labels = <String>[];
+    void addLabel(String raw) {
+      final t = raw.trim();
+      if (t.isNotEmpty && !labels.any((x) => x.toLowerCase() == t.toLowerCase())) {
+        labels.add(t);
+      }
+    }
+
+    final trimmed = stepText.trim();
+    if (trimmed.isEmpty) return labels;
+
+    // Extract any explicitly quoted phrases first (e.g. Tap "Not now" or 'Chats')
+    for (final m in RegExp(r'''["']([^"']{2,40})["']''').allMatches(trimmed)) {
+      addLabel(m.group(1) ?? '');
+    }
+
+    var core = trimmed
+        .replaceFirst(
+          RegExp(
+            r'^(tap|click|select|press|open|choose|find|look\s+for|go\s+to|navigate\s+to)\s+(on\s+)?(the\s+)?',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceAll(
+          RegExp(r'\s+(at|in|on|from|near)\s+the\s+(top|bottom|left|right|corner).*$', caseSensitive: false),
+          '',
+        )
+        .replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '')
+        .replaceAll(RegExp(r'''^["']|["']$'''), '')
+        .trim();
+
+    final parts = core.contains('/') ? core.split('/') : [core];
+    for (final rawPart in parts) {
+      var part = rawPart
+          .trim()
+          .replaceAll(RegExp(r'''^["']|["']$'''), '')
+          .replaceAll(
+            RegExp(r'\s+(icon|button|tab|option|switch|toggle)$', caseSensitive: false),
+            '',
+          )
+          .trim();
+      if (part.split(RegExp(r'\s+')).length >= 2) {
+        part = part
+            .replaceAll(RegExp(r'\s+menu$', caseSensitive: false), '')
+            .trim();
+      }
+      if (part.isNotEmpty) {
+        addLabel(part);
+      }
+    }
+
+    addLabel(trimmed);
+    return labels;
+  }
+
+  static List<String> _labelsForHighLevelStep(String stepText) =>
+      extractStepLabels(stepText);
 
   GuidancePlan? parseEventResponse(
     Map<String, dynamic> data,
@@ -677,6 +884,11 @@ class SaarthiBackendApi {
     AppLanguage lang,
   ) {
     final directive = (data['directive'] as Map<String, dynamic>?) ?? {};
+    final directiveType = directive['type']?.toString() ?? '';
+    final directiveChips = ((directive['chips'] as List<dynamic>?) ?? const [])
+        .map((e) => e.toString().trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
     final directiveCaption = (directive['caption_text'] as String?) ??
         (directive['speech_text'] as String?);
     final captionLower = (directiveCaption ?? '').toLowerCase();
@@ -734,6 +946,7 @@ class SaarthiBackendApi {
                     data['app_package'] as String?)
                 : null,
             expectedAfter: expectedAfter.isNotEmpty ? expectedAfter : null,
+            v2Fields: GuidanceStepItem.pickV2Fields(step),
           );
         }).toList();
         final appPkg = (planMap['app_package'] as String?) ??
@@ -753,6 +966,7 @@ class SaarthiBackendApi {
           isLiveAgent: serverLiveActive,
           settingsAction: settingsAction,
           backendStatus: _status,
+          goalPost: planMap['goal_post'] as Map<String, dynamic>?,
         );
       }
     }
@@ -781,7 +995,8 @@ class SaarthiBackendApi {
         return GuidanceStepItem(
           caption: stepText,
           speechText: stepText,
-          labels: [stepText],
+          labels: _labelsForHighLevelStep(stepText),
+          regionHint: _regionHintForStepText(stepLower),
           expectedPackage: isFirstOpen ? appPkg : null,
           expectedAfter:
               isFirstOpen && appPkg != null ? {'package': appPkg} : null,
@@ -801,6 +1016,19 @@ class SaarthiBackendApi {
         isGroundedPlan: true,
         isLiveAgent: true,
         settingsAction: settingsAction,
+        backendStatus: _status,
+      );
+    }
+
+    if (directiveType == 'ASK' ||
+        directiveType == 'HOLD' ||
+        (!serverLiveActive && data['app_package'] == null)) {
+      return GuidancePlan(
+        replyText: reply,
+        appPackage: null,
+        steps: const [],
+        chips: directiveType == 'ASK' ? directiveChips : const [],
+        launchTargetOnStart: false,
         backendStatus: _status,
       );
     }
@@ -1039,6 +1267,20 @@ class SaarthiBackendApi {
     AppLanguage lang, {
     String? appName,
   }) {
+    if (status == BackendStatus.connected) {
+      return pickLang(
+        lang,
+        en: appName != null
+            ? 'Opening $appName with quick guide.'
+            : 'Connected — please try asking your request again.',
+        ta: appName != null
+            ? 'விரைவு வழிகாட்டியுடன் $appName திறக்கிறது.'
+            : 'இணைக்கப்பட்டது — உங்கள் கோரிக்கையை மீண்டும் கேட்கவும்.',
+        hi: appName != null
+            ? 'क्विक गाइड के साथ $appName खोल रहा हूँ।'
+            : 'कनेक्टेड है — कृपया अपना अनुरोध फिर से पूछें।',
+      );
+    }
     if (status == BackendStatus.degraded) {
       return pickLang(
         lang,

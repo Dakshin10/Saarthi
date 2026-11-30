@@ -2,6 +2,7 @@ package ai.saarthi.net
 
 import ai.saarthi.memory.MemoryPackStore
 import ai.saarthi.net.model.DirectiveDto
+import ai.saarthi.net.model.NavGraphSubsetDto
 import ai.saarthi.resolve.StepResolver
 import ai.saarthi.screen.RedactedSnapshot
 import kotlinx.coroutines.Dispatchers
@@ -305,5 +306,31 @@ class BackendClient(
             val etag = it.header("ETag")
             return store.savePack(packageName, raw, etag)
         }
+    }
+
+    /** Device-authenticated nav graph subset for local rerouting (`GET /v1/sessions/{id}/nav-graph`). */
+    suspend fun fetchNavGraphSubset(
+        sessionId: String,
+        packageName: String,
+        oem: String? = null,
+        systemLang: String? = null,
+    ): NavGraphSubsetDto? = withContext(Dispatchers.IO) {
+        val encodedSession = java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val encodedPkg = java.net.URLEncoder.encode(packageName, "UTF-8")
+        val sb = StringBuilder("$baseUrl/v1/sessions/$encodedSession/nav-graph?package=$encodedPkg")
+        if (!oem.isNullOrBlank()) {
+            sb.append("&oem=").append(java.net.URLEncoder.encode(oem, "UTF-8"))
+        }
+        if (!systemLang.isNullOrBlank()) {
+            sb.append("&system_lang=").append(java.net.URLEncoder.encode(systemLang, "UTF-8"))
+        }
+        val req = authBuilder(sb.toString()).get().build()
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val raw = resp.body?.string() ?: return@use null
+                NavGraphSubsetDto.fromJson(JSONObject(raw))
+            }
+        }.getOrNull()
     }
 }

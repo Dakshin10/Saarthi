@@ -331,4 +331,79 @@ class GuidanceAdvanceFixTest {
         )
         assertEquals(2, GuidanceStepNavigator.resolveTopRightOverflowFallback(whatsappUi))
     }
+
+    @Test
+    fun wrongScreenDiagnosisClassifiesBacktrackLeftAppDialogAndWrongSubScreen() {
+        val steps = listOf(
+            GuidanceStepNavigator.StepSpec(
+                stepId = "s1",
+                caption = "Open WhatsApp",
+                speechText = "Open WhatsApp",
+                labels = listOf("WhatsApp"),
+                expectedPackage = "com.whatsapp",
+            ),
+            GuidanceStepNavigator.StepSpec(
+                stepId = "s2",
+                caption = "Tap More options",
+                speechText = "Tap More options",
+                labels = listOf("More options"),
+                regionHint = "top_right",
+            ),
+            GuidanceStepNavigator.StepSpec(
+                stepId = "s3",
+                caption = "Tap Settings",
+                speechText = "Tap Settings",
+                labels = listOf("Settings"),
+            ),
+            GuidanceStepNavigator.StepSpec(
+                stepId = "s4",
+                caption = "Tap Chats",
+                speechText = "Tap Chats",
+                labels = listOf("Chats"),
+            ),
+        )
+
+        // 1. User returned to Settings menu while on step s4 -> backtrack to s3 ("Tap Settings")
+        val settingsMenuSnap = snap(
+            "com.whatsapp",
+            listOf(
+                RedactedElement("e0", "Settings", null, null, "text", listOf(0.5f, 0.25f, 0.95f, 0.33f), "top_right", true, true),
+                RedactedElement("e1", "Linked devices", null, null, "text", listOf(0.5f, 0.15f, 0.95f, 0.23f), "top_right", true, true),
+            ),
+        )
+        val backDiag = GuidanceStepNavigator.diagnoseWrongScreen(steps, 3, "com.whatsapp", settingsMenuSnap)
+        assertTrue(backDiag is GuidanceStepNavigator.WrongScreenDiagnosis.BacktrackedToStep)
+        assertEquals(2, (backDiag as GuidanceStepNavigator.WrongScreenDiagnosis.BacktrackedToStep).stepIndex)
+
+        // 2. User tapped wrong sub-screen ("Starred messages") with a Back arrow at top_left
+        val starredSnap = snap(
+            "com.whatsapp",
+            listOf(
+                RedactedElement("e0", null, "Navigate up", null, "image_button", listOf(0.02f, 0.04f, 0.14f, 0.10f), "top_left", true, true),
+                RedactedElement("e1", "Starred messages", null, null, "text", listOf(0.18f, 0.05f, 0.70f, 0.09f), "top_center", false, true),
+            ),
+        )
+        val subDiag = GuidanceStepNavigator.diagnoseWrongScreen(steps, 3, "com.whatsapp", starredSnap)
+        assertTrue(subDiag is GuidanceStepNavigator.WrongScreenDiagnosis.WrongSubScreen)
+        val wrongSub = subDiag as GuidanceStepNavigator.WrongScreenDiagnosis.WrongSubScreen
+        assertEquals("Starred messages", wrongSub.detectedHeader)
+        assertEquals("e0", wrongSub.backElementId)
+
+        // 3. User left WhatsApp to launcher -> LeftTargetApp
+        val launcherSnap = snap("com.sec.android.app.launcher", emptyList())
+        val leftDiag = GuidanceStepNavigator.diagnoseWrongScreen(steps, 3, "com.whatsapp", launcherSnap)
+        assertTrue(leftDiag is GuidanceStepNavigator.WrongScreenDiagnosis.LeftTargetApp)
+        assertEquals("com.whatsapp", (leftDiag as GuidanceStepNavigator.WrongScreenDiagnosis.LeftTargetApp).expectedPackage)
+
+        // 4. Blocking popup dialog -> UnexpectedDialog
+        val dialogSnap = snap(
+            "com.whatsapp",
+            listOf(
+                RedactedElement("e0", "Later", null, null, "button", listOf(0.2f, 0.6f, 0.45f, 0.68f), "bottom_left", true, true),
+            ),
+        )
+        val dialogDiag = GuidanceStepNavigator.diagnoseWrongScreen(steps, 3, "com.whatsapp", dialogSnap)
+        assertTrue(dialogDiag is GuidanceStepNavigator.WrongScreenDiagnosis.UnexpectedDialog)
+        assertEquals("e0", (dialogDiag as GuidanceStepNavigator.WrongScreenDiagnosis.UnexpectedDialog).dismissElementId)
+    }
 }

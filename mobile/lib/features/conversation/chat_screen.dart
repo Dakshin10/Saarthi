@@ -12,11 +12,13 @@ class ChatMessage {
     required this.isUser,
     required this.text,
     this.plan,
+    this.chips = const [],
   });
 
   final bool isUser;
   final String text;
   final GuidancePlan? plan;
+  final List<String> chips;
 }
 
 /// Message Chat + Plan & Confirm screen (Panels 2 & 3 of mockup).
@@ -113,6 +115,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           isUser: false,
           text: plan.replyText,
           plan: plan.steps.isNotEmpty ? plan : null,
+          chips: plan.steps.isEmpty ? plan.chips : const [],
         ),
       );
     });
@@ -169,6 +172,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           isUser: false,
           text: plan.replyText,
           plan: plan.steps.isNotEmpty ? plan : null,
+          chips: plan.steps.isEmpty ? plan.chips : const [],
         ),
       );
     });
@@ -188,6 +192,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       sessionId: _api.sessionId,
       deviceJwt: _api.deviceJwt,
       eventSeq: _api.eventSeq,
+      goalPost: plan.goalPost,
     );
     if (!mounted) return started;
     if (!started) {
@@ -393,6 +398,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             msg: msg,
                             lang: lang,
                             onStartGuidance: _startFloatingGuidance,
+                            onSelectChip: _sendMessage,
                             onCancelPlan: () {
                               setState(() {
                                 _messages[index] = ChatMessage(
@@ -479,12 +485,14 @@ class _MessageBubble extends StatelessWidget {
     required this.msg,
     required this.lang,
     required this.onStartGuidance,
+    this.onSelectChip,
     this.onCancelPlan,
   });
 
   final ChatMessage msg;
   final AppLanguage lang;
   final ValueChanged<GuidancePlan> onStartGuidance;
+  final ValueChanged<String>? onSelectChip;
   final VoidCallback? onCancelPlan;
 
   @override
@@ -508,6 +516,23 @@ class _MessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(msg.text, style: TextStyle(color: fg, fontSize: 17)),
+            if (msg.plan == null && msg.chips.isNotEmpty && onSelectChip != null) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: msg.chips
+                    .map(
+                      (chip) => ActionChip(
+                        label: Text(chip, style: const TextStyle(fontSize: 15)),
+                        backgroundColor: SaarthiColors.peachSoft,
+                        side: const BorderSide(color: SaarthiColors.peachBorder),
+                        onPressed: () => onSelectChip!(chip),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
             if (msg.plan != null) ...[
               const Divider(height: 20),
               Text(

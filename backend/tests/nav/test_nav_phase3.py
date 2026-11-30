@@ -472,7 +472,7 @@ async def test_plan_node_kb_fast_path_skips_llm_and_preserves_h3_fallback() -> N
         intent_class="task",
         app="MusicApp",
         goal="play classical radio",
-        transcript="play music in Spotify",
+        transcript="play music in MusicApp",
         gemini_calls=1,
     )
     with (

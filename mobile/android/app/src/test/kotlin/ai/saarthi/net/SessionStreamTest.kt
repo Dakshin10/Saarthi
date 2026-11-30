@@ -124,4 +124,48 @@ class SessionStreamTest {
         assertTrue(err.retryable)
         assertEquals("SNAPSHOT_RESYNC_REQUIRED", err.code)
     }
+
+    @Test
+    fun stream_client_initializes_from_event_seq_and_syncs_on_server_ack() {
+        val sentFrames = mutableListOf<JSONObject>()
+        var capturedListener: okhttp3.WebSocketListener? = null
+        val fakeWebSocket = object : okhttp3.WebSocket {
+            override fun request(): okhttp3.Request = okhttp3.Request.Builder().url("http://localhost:8010").build()
+            override fun queueSize(): Long = 0L
+            override fun send(text: String): Boolean {
+                sentFrames.add(JSONObject(text))
+                return true
+            }
+            override fun send(bytes: okio.ByteString): Boolean = true
+            override fun close(code: Int, reason: String?): Boolean = true
+            override fun cancel() {}
+        }
+        val fakeOkHttp = object : okhttp3.OkHttpClient() {
+            override fun newWebSocket(request: okhttp3.Request, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
+                capturedListener = listener
+                return fakeWebSocket
+            }
+        }
+
+        val stream = SessionStreamClient(
+            baseUrl = "http://localhost:8010",
+            sessionId = "sess_seq",
+            jwtProvider = { "jwt" },
+            onMessage = {},
+            client = fakeOkHttp,
+            initialSeq = 3,
+        )
+        stream.connect()
+        stream.sendScreenUpdate(sampleSnap("snap_a"))
+        assertEquals(4, sentFrames.last().getInt("seq"))
+
+        // Server hello ack reports higher seq -> counter jumps past it
+        capturedListener!!.onMessage(
+            fakeWebSocket,
+            """{"type":"ack","seq":0,"ack_seq":7,"resumed":true,"session_id":"sess_seq"}""",
+        )
+        stream.sendScreenUpdate(sampleSnap("snap_b", sig = "sig_other"))
+        assertEquals(8, sentFrames.last().getInt("seq"))
+        stream.close()
+    }
 }

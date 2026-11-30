@@ -1,0 +1,175 @@
+{
+  "recipe_id": "settings.wifi.v1",
+  "version": "2.0",
+  "plan_version": 2,
+  "app_package": "com.android.settings",
+  "app_version_range": "*",
+  "nav_graph_ref": "com.android.settings",
+  "intent_keywords": [
+    "turn on wifi",
+    "enable wifi",
+    "wi-fi on",
+    "connect wifi",
+    "வைஃபை ஆன்",
+    "वाई-फाई चालू"
+  ],
+  "steps": [
+    {
+      "step_id": "w1",
+      "instruction_key": "open_settings",
+      "instructions": {
+        "en": "Tap Settings to open phone settings.",
+        "ta": "அமைப்புகள் (Settings) செயலியைத் திறக்கவும்.",
+        "hi": "फ़ोन सेटिंग्स खोलने के लिए Settings दबाएँ।"
+      },
+      "pre": {
+        "package": "com.android.launcher",
+        "window_kind": "APPLICATION",
+        "title_any": [],
+        "must_have": [{ "text_any": ["Settings", "அமைப்புகள்", "सेटिंग्स"] }],
+        "must_not_have": []
+      },
+      "target_spec": {
+        "labels": ["Settings", "அமைப்புகள்", "सेटिंग्स"],
+        "text_any": ["Settings", "அமைப்புகள்", "सेटिंग्स"],
+        "view_id_hints": [],
+        "roles": ["link_or_row", "image_button"],
+        "region_hint": null,
+        "package": "com.android.launcher"
+      },
+      "action": "TAP",
+      "expected_after": {
+        "package": "com.android.settings"
+      },
+      "timeouts": { "settle_ms": 400, "slow_ms": 3000 },
+      "speech_text": "Settings-ai thiravum.",
+      "caption_text": "Open Settings",
+      "risk": "none",
+      "assist": {
+        "type": "OPEN_APP",
+        "package": "com.android.settings"
+      }
+    },
+    {
+      "step_id": "w2",
+      "instruction_key": "tap_network_and_internet",
+      "instructions": {
+        "en": "Tap Network & internet or Connections.",
+        "ta": "Network & internet அல்லது Connections என்பதைத் தட்டவும்.",
+        "hi": "Network & internet या Connections दबाएँ।"
+      },
+      "pre": {
+        "package": "com.android.settings",
+        "window_kind": "APPLICATION",
+        "title_any": ["Settings", "அமைப்புகள்", "सेटिंग्स"],
+        "must_have": [{ "text_any": ["Network & internet", "Connections", "Wi-Fi", "இணைப்புகள்", "नेटवर्क और इंटरनेट"] }],
+        "must_not_have": []
+      },
+      "target_spec": {
+        "labels": ["Network & internet", "Connections", "Wi-Fi", "இணைப்புகள்", "नेटवर्क और इंटरनेट"],
+        "text_any": ["Network & internet", "Connections", "Wi-Fi"],
+        "view_id_hints": ["network", "connections", "wifi"],
+        "roles": ["text", "list_item"],
+        "region_hint": "top_center",
+        "package": "com.android.settings"
+      },
+      "action": "TAP",
+      "expected_after": {
+        "any_of_labels": ["Internet", "Wi-Fi", "Use Wi-Fi", "வைஃபை", "वाई-फ़ाई"],
+        "package": "com.android.settings"
+      },
+      "timeouts": { "settle_ms": 400, "slow_ms": 3000 },
+      "speech_text": "Network and internet alladhu Connections-ai thodunga.",
+      "caption_text": "Network & internet",
+      "risk": "none"
+    },
+    {
+      "step_id": "w3",
+      "instruction_key": "tap_wifi_entry",
+      "instructions": {
+        "en": "Tap Internet or Wi-Fi.",
+        "ta": "Wi-Fi அல்லது Internet என்பதைத் தட்டவும்.",
+        "hi": "Wi-Fi या Internet दबाएँ।"
+      },
+      "pre": {
+        "package": "com.android.settings",
+        "window_kind": "APPLICATION",
+        "title_any": ["Network & internet", "Connections"],
+        "must_have": [{ "text_any": ["Internet", "Wi-Fi", "வைஃபை", "वाई-फ़ाई"] }],
+        "must_not_have": []
+      },
+      "target_spec": {
+        "labels": ["Internet", "Wi-Fi", "வைஃபை", "वाई-फ़ाई"],
+        "text_any": ["Internet", "Wi-Fi", "வைஃபை", "वाई-फ़ाई"],
+        "view_id_hints": ["wifi", "internet"],
+        "roles": ["text", "list_item"],
+        "region_hint": null,
+        "package": "com.android.settings"
+      },
+      "action": "TAP",
+      "expected_after": {
+        "any_of_labels": ["Use Wi-Fi", "Wi-Fi", "Available networks", "Add network"],
+        "package": "com.android.settings"
+      },
+      "timeouts": { "settle_ms": 400, "slow_ms": 3000 },
+      "optional": true,
+      "speech_text": "Wi-Fi-ai thodunga.",
+      "caption_text": "Wi-Fi",
+      "risk": "none"
+    },
+    {
+      "step_id": "w4",
+      "instruction_key": "toggle_wifi_on",
+      "instructions": {
+        "en": "Tap the Wi-Fi switch to turn it on.",
+        "ta": "Wi-Fi-ஐ இயக்க சுவிட்சைத் தட்டவும்.",
+        "hi": "Wi-Fi चालू करने के लिए स्विच दबाएँ।"
+      },
+      "pre": {
+        "package": "com.android.settings",
+        "window_kind": "APPLICATION",
+        "title_any": ["Internet", "Wi-Fi", "வைஃபை", "वाई-फ़ाई"],
+        "must_have": [{ "text_any": ["Use Wi-Fi", "Wi-Fi"], "role": "switch" }],
+        "must_not_have": []
+      },
+      "target_spec": {
+        "labels": ["Use Wi-Fi", "Wi-Fi"],
+        "text_any": ["Use Wi-Fi", "Wi-Fi"],
+        "view_id_hints": ["switch_widget", "switch_bar"],
+        "roles": ["switch"],
+        "role": "switch",
+        "region_hint": "top_right",
+        "package": "com.android.settings"
+      },
+      "action": "TOGGLE",
+      "expected_after": {
+        "element_state": {
+          "label_any": ["Use Wi-Fi", "Wi-Fi"],
+          "role": "switch",
+          "checked": true
+        },
+        "package": "com.android.settings"
+      },
+      "timeouts": { "settle_ms": 350, "slow_ms": 3000 },
+      "speech_text": "Wi-Fi switch-ai on pannunga.",
+      "caption_text": "Turn on Wi-Fi",
+      "risk": "none"
+    }
+  ],
+  "completion_check": {
+    "element_state": {
+      "label_any": ["Use Wi-Fi", "Wi-Fi"],
+      "role": "switch",
+      "checked": true
+    },
+    "package": "com.android.settings"
+  },
+  "goal_post": {
+    "element_state": {
+      "label_any": ["Use Wi-Fi", "Wi-Fi"],
+      "role": "switch",
+      "checked": true
+    },
+    "package": "com.android.settings"
+  }
+}

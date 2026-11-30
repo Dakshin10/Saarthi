@@ -35,7 +35,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ElementRole(StrEnum):
@@ -88,6 +88,7 @@ class LiveAgentDecision(BaseModel):
 
     action: Literal["tap", "scroll_down", "scroll_up", "user_types", "done", "ask_user"]
     element_id: str | None = None
+    second_candidate_id: str | None = None
     instruction: str
     expected_change: str = ""
     step_estimate: str = ""
@@ -107,7 +108,72 @@ class ScreenSnapshot(BaseModel):
     keyboard_visible: bool = False
     sensitive: bool = False
     truncated: bool = False
+    can_scroll_down: bool = False
     elements: list[Element] = Field(default_factory=list, max_length=60)
+
+
+class WindowKind(StrEnum):
+    APPLICATION = "APPLICATION"
+    DIALOG = "DIALOG"
+    POPUP_MENU = "POPUP_MENU"
+    BOTTOM_SHEET = "BOTTOM_SHEET"
+    SYSTEM = "SYSTEM"
+    ANY = "ANY"
+
+
+class StepAction(StrEnum):
+    TAP = "TAP"
+    LONG_PRESS = "LONG_PRESS"
+    SCROLL_TO_FIND = "SCROLL_TO_FIND"
+    TYPE_TEXT = "TYPE_TEXT"
+    TOGGLE = "TOGGLE"
+    SWIPE = "SWIPE"
+
+
+class ScrollHint(StrEnum):
+    UP = "UP"
+    DOWN = "DOWN"
+    NONE = "NONE"
+
+
+class NodeMatcher(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resource_id: str | None = None
+    text_any: list[str] = Field(default_factory=list)
+    desc_any: list[str] = Field(default_factory=list)
+    class_any: list[str] = Field(default_factory=list)
+    role: str | None = None
+    checked: bool | None = None
+    enabled: bool | None = None
+
+
+class ScreenSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str | None = None
+    window_kind: WindowKind = WindowKind.ANY
+    activity_hint: str | None = None
+    title_any: list[str] = Field(default_factory=list)
+    must_have: list[NodeMatcher] = Field(default_factory=list)
+    must_not_have: list[NodeMatcher] = Field(default_factory=list)
+    fingerprint: list[str] = Field(default_factory=list)
+    min_score: float | None = None
+
+
+class TargetContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ancestor_resource_id: str | None = None
+    ancestor_class: str | None = None
+    sibling_text_any: list[str] = Field(default_factory=list)
+
+
+class StepTimeouts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    settle_ms: int | None = None
+    slow_ms: int | None = None
 
 
 class TargetSpec(BaseModel):
@@ -118,6 +184,16 @@ class TargetSpec(BaseModel):
     roles: list[str] = Field(default_factory=list)
     region_hint: str | None = None
     package: str | None = None
+    resource_id: str | None = None
+    text_any: list[str] = Field(default_factory=list)
+    desc_any: list[str] = Field(default_factory=list)
+    class_any: list[str] = Field(default_factory=list)
+    role: str | None = None
+    checked: bool | None = None
+    enabled: bool | None = None
+    position_prior: str | None = None
+    context: TargetContext | None = None
+    scroll_hint: ScrollHint = ScrollHint.NONE
 
 
 class PostconditionAnyOfLabels(BaseModel):
@@ -162,11 +238,51 @@ class PostconditionPackage(BaseModel):
     package: str
 
 
+class PostconditionScreen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["SCREEN"] = "SCREEN"
+    screen: ScreenSpec
+
+
+class PostconditionInPlace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["IN_PLACE"] = "IN_PLACE"
+    node_state: NodeMatcher | None = None
+
+
+class PostconditionDialog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["DIALOG"] = "DIALOG"
+    screen: ScreenSpec
+
+
+class PostconditionTextEntered(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["TEXT_ENTERED"] = "TEXT_ENTERED"
+    target: NodeMatcher | None = None
+
+
+class PostconditionAnyOf(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ANY_OF"] = "ANY_OF"
+    any_of: list[Postcondition] = Field(min_length=1)
+
+
 Postcondition = (
     PostconditionAnyOfLabels
     | PostconditionElementState
     | PostconditionRowSubtitle
     | PostconditionPackage
+    | PostconditionScreen
+    | PostconditionInPlace
+    | PostconditionDialog
+    | PostconditionTextEntered
+    | PostconditionAnyOf
 )
 
 
@@ -184,14 +300,41 @@ class StepSpec(BaseModel):
     instruction_key: str
     speech_text: str
     caption_text: str
+    instructions: dict[str, str] = Field(default_factory=dict)
+    pre: ScreenSpec | None = None
     target_spec: TargetSpec
+    action: StepAction = StepAction.TAP
     expected_after: Postcondition
+    expected_dialogs: list[ScreenSpec] = Field(default_factory=list)
+    timeouts: StepTimeouts | None = None
+    optional: bool = False
     risk: Literal["none", "low", "medium", "high"] = "none"
     target_selector: NavElement | None = None
     instructions_by_lang: dict[str, str] = Field(default_factory=dict)
     tts_audio_url: str | None = None
     expected_after_signature: str | None = None
     assist: AssistSpec | None = None
+    disabled_hint: dict[str, str] = Field(default_factory=dict)
+    loading_markers: list[NodeMatcher] = Field(default_factory=list)
+
+
+class AppVersionRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min: str | None = None
+    max: str | None = None
+
+    @classmethod
+    def from_legacy(cls, value: object) -> AppVersionRange | None:
+        """Legacy string form: "*" or "" means any version; any other string is a minimum."""
+        if value is None or isinstance(value, AppVersionRange):
+            return value
+        if isinstance(value, dict):
+            return cls.model_validate(value)
+        cleaned = str(value).strip()
+        if cleaned in ("", "*"):
+            return None
+        return cls(min=cleaned, max=None)
 
 
 class Plan(BaseModel):
@@ -202,8 +345,29 @@ class Plan(BaseModel):
     plan_version: int = Field(default=1, ge=1)
     goal: str
     app_package: str
+    app_version_range: AppVersionRange | None = None
     steps: list[StepSpec] = Field(min_length=1)
     completion_check: Postcondition
+    goal_post: Postcondition | None = None
+    nav_graph_ref: str | None = None
+    interstitials: list[ScreenSpec] = Field(default_factory=list)
+
+    @field_validator("app_version_range", mode="before")
+    @classmethod
+    def _coerce_legacy_version_range(cls, value: object) -> object:
+        return AppVersionRange.from_legacy(value) if isinstance(value, str) else value
+
+
+GuidancePlan = Plan
+
+
+class DeviceAppItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    label: str
+    package_name: str = Field(
+        validation_alias=AliasChoices("package_name", "packageName")
+    )
 
 
 class UtterancePayload(BaseModel):
@@ -214,6 +378,8 @@ class UtterancePayload(BaseModel):
     stt_provider: str | None = None
     stt_latency_ms: int | None = None
     audio_seconds: float = 0.0
+    device_apps: list[DeviceAppItem] = Field(default_factory=list)
+    target_app_version_code: int | None = None
 
 
 class ScreenChangedPayload(BaseModel):
@@ -390,6 +556,8 @@ class EventResponse(BaseModel):
     plan: Plan | None = None
     app_package: str | None = None
     high_level_plan: list[str] = Field(default_factory=list)
+    live_agent_active: bool = False
+    settings_action: str | None = None
 
 
 class ErrorDetail(BaseModel):
@@ -465,6 +633,8 @@ class NavSource(StrEnum):
     recipe = "recipe"
     crawl = "crawl"
     live_trace = "live_trace"
+    web_seed = "web_seed"
+    human = "human"
 
 
 class NavAction(StrEnum):
@@ -476,6 +646,7 @@ class NavEdgeStatus(StrEnum):
     active = "active"
     stale = "stale"
     candidate = "candidate"
+    seed = "seed"
 
 
 class NavApp(BaseModel):
@@ -590,6 +761,7 @@ class NavEdge(BaseModel):
     status: NavEdgeStatus = NavEdgeStatus.active
     step_caption: str | None = None
     speech_text: str | None = None
+    locale_independent: bool = False
 
 
 class NavDescriptions(BaseModel):
@@ -598,6 +770,8 @@ class NavDescriptions(BaseModel):
     en: list[str] = Field(default_factory=list)
     ta: list[str] = Field(default_factory=list)
     hi: list[str] = Field(default_factory=list)
+    ta_roman: list[str] = Field(default_factory=list)
+    hi_roman: list[str] = Field(default_factory=list)
 
 
 class NavDestination(BaseModel):
@@ -612,6 +786,37 @@ class NavDestination(BaseModel):
     sensitive: bool = False
     source: NavSource = NavSource.recipe
     needs_review: bool = False
+    status: str = "active"
+    evidence: str = "recipe"
+
+
+class NavGraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signature: str
+    screen_spec: ScreenSpec
+    breadcrumb: str | None = None
+    is_terminal: bool = False
+
+
+class NavGraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_signature: str
+    to_signature: str
+    target: TargetSpec
+    action: StepAction = StepAction.TAP
+    instructions: dict[str, str] = Field(default_factory=dict)
+    cost: float = 1.0
+
+
+class NavGraphSubset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str
+    version_range: str = "*"
+    nodes: list[NavGraphNode] = Field(default_factory=list)
+    edges: list[NavGraphEdge] = Field(default_factory=list)
 
 
 class ScreenDiff(BaseModel):
@@ -747,6 +952,7 @@ StreamServerMessage = (
 )
 
 
+PostconditionAnyOf.model_rebuild()
 StepSpec.model_rebuild()
 Plan.model_rebuild()
 StreamPlanMsg.model_rebuild()
@@ -758,6 +964,17 @@ package ai.saarthi.net.model
 
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * Returns the string at [key], or null when the key is absent, JSON null, or blank.
+ * Android's org.json returns the literal "null" from optString() for JSON null,
+ * unlike the reference org.json used in JVM unit tests, so never use optString() for nullable fields.
+ */
+fun JSONObject.optStringOrNull(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val value = optString(key, "")
+    return value.takeIf { it.isNotEmpty() && it != "null" }
+}
 
 data class ElementDto(
     val id: String,
@@ -799,6 +1016,7 @@ data class ScreenSnapshotDto(
     val keyboardVisible: Boolean = false,
     val sensitive: Boolean = false,
     val truncated: Boolean = false,
+    val canScrollDown: Boolean = false,
     val elements: List<ElementDto> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -811,7 +1029,128 @@ data class ScreenSnapshotDto(
         put("keyboard_visible", keyboardVisible)
         put("sensitive", sensitive)
         put("truncated", truncated)
+        put("can_scroll_down", canScrollDown)
         put("elements", JSONArray(elements.map { it.toJson() }))
+    }
+}
+
+enum class WindowKind {
+    APPLICATION, DIALOG, POPUP_MENU, BOTTOM_SHEET, SYSTEM, ANY;
+
+    companion object {
+        fun fromString(raw: String?): WindowKind =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: ANY
+    }
+}
+
+enum class StepAction {
+    TAP, LONG_PRESS, SCROLL_TO_FIND, TYPE_TEXT, TOGGLE, SWIPE;
+
+    companion object {
+        fun fromString(raw: String?): StepAction =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: TAP
+    }
+}
+
+enum class ScrollHint {
+    UP, DOWN, NONE;
+
+    companion object {
+        fun fromString(raw: String?): ScrollHint =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
+data class NodeMatcherDto(
+    val resourceId: String? = null,
+    val textAny: List<String> = emptyList(),
+    val descAny: List<String> = emptyList(),
+    val classAny: List<String> = emptyList(),
+    val role: String? = null,
+    val checked: Boolean? = null,
+    val enabled: Boolean? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): NodeMatcherDto? {
+            if (obj == null) return null
+            return NodeMatcherDto(
+                resourceId = obj.optStringOrNull("resource_id"),
+                textAny = jsonStrList(obj.optJSONArray("text_any")),
+                descAny = jsonStrList(obj.optJSONArray("desc_any")),
+                classAny = jsonStrList(obj.optJSONArray("class_any")),
+                role = obj.optStringOrNull("role"),
+                checked = if (obj.has("checked") && !obj.isNull("checked")) obj.optBoolean("checked") else null,
+                enabled = if (obj.has("enabled") && !obj.isNull("enabled")) obj.optBoolean("enabled") else null,
+            )
+        }
+
+        private fun jsonStrList(arr: JSONArray?): List<String> =
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+    }
+}
+
+data class ScreenSpecDto(
+    val packageName: String? = null,
+    val windowKind: WindowKind = WindowKind.ANY,
+    val activityHint: String? = null,
+    val titleAny: List<String> = emptyList(),
+    val mustHave: List<NodeMatcherDto> = emptyList(),
+    val mustNotHave: List<NodeMatcherDto> = emptyList(),
+    val fingerprint: List<String> = emptyList(),
+    val minScore: Float? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): ScreenSpecDto? {
+            if (obj == null) return null
+            val mustHaveArr = obj.optJSONArray("must_have")
+            val mustNotHaveArr = obj.optJSONArray("must_not_have")
+            return ScreenSpecDto(
+                packageName = obj.optStringOrNull("package"),
+                windowKind = WindowKind.fromString(obj.optString("window_kind", "ANY")),
+                activityHint = obj.optStringOrNull("activity_hint"),
+                titleAny = jsonStrList(obj.optJSONArray("title_any")),
+                mustHave = if (mustHaveArr == null) emptyList() else (0 until mustHaveArr.length()).mapNotNull { NodeMatcherDto.fromJson(mustHaveArr.optJSONObject(it)) },
+                mustNotHave = if (mustNotHaveArr == null) emptyList() else (0 until mustNotHaveArr.length()).mapNotNull { NodeMatcherDto.fromJson(mustNotHaveArr.optJSONObject(it)) },
+                fingerprint = jsonStrList(obj.optJSONArray("fingerprint")),
+                minScore = if (obj.has("min_score") && !obj.isNull("min_score")) obj.optDouble("min_score").toFloat() else null,
+            )
+        }
+
+        private fun jsonStrList(arr: JSONArray?): List<String> =
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+    }
+}
+
+data class TargetContextDto(
+    val ancestorResourceId: String? = null,
+    val ancestorClass: String? = null,
+    val siblingTextAny: List<String> = emptyList(),
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): TargetContextDto? {
+            if (obj == null) return null
+            val sibArr = obj.optJSONArray("sibling_text_any")
+            return TargetContextDto(
+                ancestorResourceId = obj.optStringOrNull("ancestor_resource_id"),
+                ancestorClass = obj.optStringOrNull("ancestor_class"),
+                siblingTextAny = if (sibArr == null) emptyList() else (0 until sibArr.length()).mapNotNull { sibArr.optString(it, "").takeIf { s -> s.isNotEmpty() } },
+            )
+        }
+    }
+}
+
+data class StepTimeoutsDto(
+    val settleMs: Long? = null,
+    val slowMs: Long? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): StepTimeoutsDto? {
+            if (obj == null) return null
+            return StepTimeoutsDto(
+                settleMs = if (obj.has("settle_ms") && !obj.isNull("settle_ms")) obj.optLong("settle_ms") else null,
+                slowMs = if (obj.has("slow_ms") && !obj.isNull("slow_ms")) obj.optLong("slow_ms") else null,
+            )
+        }
     }
 }
 
@@ -821,7 +1160,115 @@ data class TargetSpecDto(
     val roles: List<String> = emptyList(),
     val regionHint: String? = null,
     val packageName: String? = null,
+    val resourceId: String? = null,
+    val textAny: List<String> = emptyList(),
+    val descAny: List<String> = emptyList(),
+    val classAny: List<String> = emptyList(),
+    val role: String? = null,
+    val checked: Boolean? = null,
+    val enabled: Boolean? = null,
+    val positionPrior: String? = null,
+    val context: TargetContextDto? = null,
+    val scrollHint: ScrollHint = ScrollHint.NONE,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): TargetSpecDto {
+            if (obj == null) return TargetSpecDto()
+            val labels = jsonStrList(obj.optJSONArray("labels"))
+            val textAny = jsonStrList(obj.optJSONArray("text_any"))
+            val descAny = jsonStrList(obj.optJSONArray("desc_any"))
+            val resourceId = obj.optStringOrNull("resource_id")
+            val viewIdHints = jsonStrList(obj.optJSONArray("view_id_hints"))
+            val mergedLabels = (labels + textAny + descAny).distinct()
+            val mergedHints = (if (resourceId != null) listOf(resourceId) else emptyList()) + viewIdHints
+            val roleSingle = obj.optStringOrNull("role")
+            val roles = jsonStrList(obj.optJSONArray("roles"))
+            val mergedRoles = (roles + listOfNotNull(roleSingle)).distinct()
+            val regionHint = obj.optStringOrNull("region_hint")
+                ?: obj.optStringOrNull("position_prior")
+            return TargetSpecDto(
+                labels = mergedLabels,
+                viewIdHints = mergedHints.distinct(),
+                roles = mergedRoles,
+                regionHint = regionHint,
+                packageName = obj.optStringOrNull("package"),
+                resourceId = resourceId,
+                textAny = textAny,
+                descAny = descAny,
+                classAny = jsonStrList(obj.optJSONArray("class_any")),
+                role = roleSingle,
+                checked = if (obj.has("checked") && !obj.isNull("checked")) obj.optBoolean("checked") else null,
+                enabled = if (obj.has("enabled") && !obj.isNull("enabled")) obj.optBoolean("enabled") else null,
+                positionPrior = obj.optStringOrNull("position_prior"),
+                context = TargetContextDto.fromJson(obj.optJSONObject("context")),
+                scrollHint = ScrollHint.fromString(obj.optString("scroll_hint", "NONE")),
+            )
+        }
+
+        private fun jsonStrList(arr: JSONArray?): List<String> =
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+    }
+}
+
+data class NavGraphNodeDto(
+    val signature: String,
+    val screenSpec: ScreenSpecDto,
+    val breadcrumb: String? = null,
+    val isTerminal: Boolean = false,
 )
+
+data class NavGraphEdgeDto(
+    val fromSignature: String,
+    val toSignature: String,
+    val target: TargetSpecDto,
+    val action: StepAction = StepAction.TAP,
+    val instructions: Map<String, String> = emptyMap(),
+    val cost: Double = 1.0,
+)
+
+data class NavGraphSubsetDto(
+    val packageName: String,
+    val versionRange: String = "*",
+    val nodes: List<NavGraphNodeDto> = emptyList(),
+    val edges: List<NavGraphEdgeDto> = emptyList(),
+) {
+    companion object {
+        fun fromJson(obj: JSONObject): NavGraphSubsetDto {
+            val nodesArr = obj.optJSONArray("nodes")
+            val edgesArr = obj.optJSONArray("edges")
+            val nodes = if (nodesArr == null) emptyList() else (0 until nodesArr.length()).mapNotNull { i ->
+                val n = nodesArr.optJSONObject(i) ?: return@mapNotNull null
+                val spec = ScreenSpecDto.fromJson(n.optJSONObject("screen_spec")) ?: ScreenSpecDto()
+                NavGraphNodeDto(
+                    signature = n.optString("signature", ""),
+                    screenSpec = spec,
+                    breadcrumb = n.optStringOrNull("breadcrumb"),
+                    isTerminal = n.optBoolean("is_terminal", false),
+                )
+            }
+            val edges = if (edgesArr == null) emptyList() else (0 until edgesArr.length()).mapNotNull { i ->
+                val e = edgesArr.optJSONObject(i) ?: return@mapNotNull null
+                val instrObj = e.optJSONObject("instructions")
+                val instrMap = mutableMapOf<String, String>()
+                instrObj?.keys()?.forEach { k -> instrMap[k] = instrObj.optString(k, "") }
+                NavGraphEdgeDto(
+                    fromSignature = e.optString("from_signature", ""),
+                    toSignature = e.optString("to_signature", ""),
+                    target = TargetSpecDto.fromJson(e.optJSONObject("target")),
+                    action = StepAction.fromString(e.optString("action", "TAP")),
+                    instructions = instrMap,
+                    cost = e.optDouble("cost", 1.0),
+                )
+            }
+            return NavGraphSubsetDto(
+                packageName = obj.optString("package", ""),
+                versionRange = obj.optString("version_range", "*"),
+                nodes = nodes,
+                edges = edges,
+            )
+        }
+    }
+}
 
 data class AssistSpecDto(
     val type: String = "OPEN_APP",

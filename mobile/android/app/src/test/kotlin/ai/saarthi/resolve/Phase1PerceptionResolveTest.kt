@@ -118,4 +118,55 @@ class Phase1PerceptionResolveTest {
         assertEquals(StepResolver.Status.RESOLVED, res.status)
         assertEquals("e0", res.elementId)
     }
+
+    @Test
+    fun rejectsNonInteractiveContainerWithMatchingViewIdAndResolvesBackAndDismissTargets() {
+        val containerOnly = snap(
+            RedactedElement(
+                id = "e0",
+                text = null,
+                contentDesc = null,
+                viewId = "com.example:id/search_container",
+                role = "other",
+                boundsNorm = listOf(0f, 0f, 1f, 1f),
+                region = "middle_center",
+                clickable = false,
+                visible = true,
+            ),
+        )
+        val res = StepResolver.resolve(
+            TargetSpecDto(labels = listOf("Search"), viewIdHints = listOf("search")),
+            containerOnly,
+        )
+        assertEquals(StepResolver.Status.NOT_FOUND, res.status)
+
+        val wrongScreenSnap = snap(
+            RedactedElement(
+                id = "e0",
+                text = null,
+                contentDesc = "Navigate up",
+                viewId = "com.example:id/toolbar_back",
+                role = "image_button",
+                boundsNorm = listOf(0.02f, 0.04f, 0.14f, 0.10f),
+                region = "top_left",
+                clickable = true,
+                visible = true,
+            ),
+            RedactedElement(
+                id = "e1",
+                text = "Not now",
+                contentDesc = null,
+                viewId = "com.example:id/btn_not_now",
+                role = "button",
+                boundsNorm = listOf(0.1f, 0.7f, 0.45f, 0.78f),
+                region = "bottom_left",
+                clickable = true,
+                visible = true,
+            ),
+        )
+        assertEquals("e0", StepResolver.resolveBackTarget(wrongScreenSnap))
+        val dismiss = StepResolver.resolveDialogDismissTarget(wrongScreenSnap)
+        assertEquals("e1", dismiss?.first)
+        assertEquals("Not now", dismiss?.second)
+    }
 }

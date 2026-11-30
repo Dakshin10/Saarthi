@@ -55,6 +55,7 @@ class SaarthiHostApiImpl(
                     val sessionId = call.argument<String>("sessionId")
                     val deviceJwt = call.argument<String>("deviceJwt")
                     val eventSeq = call.argument<Int>("eventSeq") ?: 0
+                    val goalPostJson = call.argument<Map<String, Any?>>("goalPost")?.let { mapToJson(it).toString() }
 
                     val resolvedIntent = when {
                         !settingsAction.isNullOrBlank() -> resolveSettingsIntent(settingsAction)
@@ -79,6 +80,7 @@ class SaarthiHostApiImpl(
                             targetPackage = effectivePkg,
                             launchTargetOnStart = launched,
                             liveAgentMode = liveAgentMode,
+                            goalPostJson = goalPostJson,
                         )
                         FloatingOverlayService.syncGuidanceNotification(context)
                     } else {
@@ -94,6 +96,7 @@ class SaarthiHostApiImpl(
                             targetPackage = effectivePkg,
                             launchTargetOnStart = launched,
                             liveAgentMode = liveAgentMode,
+                            goalPostJson = goalPostJson,
                         )
                     }
 

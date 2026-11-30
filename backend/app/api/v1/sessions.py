@@ -25,6 +25,7 @@ from app.agent.schemas import (
     Event,
     EventResponse,
     HoldDirective,
+    NavGraphSubset,
     Plan,
     PostconditionPackage,
     Preferences,
@@ -59,6 +60,7 @@ from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, T
 from app.db.models import Session as DbSession
 from app.integrations.groq_client import GroqRateLimitedError, call_groq_structured
 from app.nav.freshness import check_version_staleness, record_consented_field_outcome
+from app.nav.graph import build_nav_graph_subset
 from app.nav.memory import (
     enqueue_explore_page,
     record_completed_task,
@@ -218,6 +220,9 @@ async def _run_agent(
 
     state.event_type = event.type
     state.directive = None
+    if event.type == "UTTERANCE":
+        state.is_sensitive = False
+        state.sensitive_reason = None
     if event.utterance:
         state.transcript = event.utterance.text
         if event.utterance.device_apps:
@@ -230,6 +235,9 @@ async def _run_agent(
     if event.screen:
         state.last_snapshot = state.snapshot
         state.snapshot = event.screen.model_dump()
+        if not event.screen.sensitive:
+            state.is_sensitive = False
+            state.sensitive_reason = None
         if (
             not event.screen.sensitive
             and event.screen.elements
@@ -343,15 +351,21 @@ async def _run_agent(
     directive_adapter: TypeAdapter[Directive] = TypeAdapter(Directive)
     directive = directive_adapter.validate_python(new_state.directive)
     plan = Plan.model_validate(new_state.plan) if new_state.plan else None
-    resolved_pkg = (
-        plan.app_package
-        if plan is not None
-        else _resolve_installed_package(
-            new_state.app,
-            new_state.goal or new_state.transcript,
-            new_state.device_apps,
-        )
-    )
+    directive_type = getattr(directive, "type", "")
+    resolved_pkg: str | None = None
+    if event.type == "UTTERANCE":
+        if plan is not None:
+            resolved_pkg = plan.app_package
+        elif (
+            new_state.intent_class == "task"
+            and directive_type not in ("ASK", "HOLD")
+            and (new_state.live_agent_active or bool(new_state.high_level_plan))
+        ):
+            resolved_pkg = _resolve_installed_package(
+                new_state.app,
+                new_state.goal or new_state.transcript,
+                new_state.device_apps,
+            )
     return EventResponse(
         event_seq=event.event_seq,
         directive=directive,
@@ -457,6 +471,35 @@ async def end_session(
         await get_session_store().delete(session_id)
         log.info("session_ended", session_id=session_id)
         return EndSessionResponse(ended=True, session_id=session_id)
+
+
+@router.get("/{session_id}/nav-graph", response_model=NavGraphSubset)
+async def get_session_nav_graph(
+    session_id: str,
+    package: str,
+    install_id: Annotated[str, Depends(get_current_install_id)],
+    version_range: str | None = None,
+    oem: str | None = None,
+    system_lang: str | None = None,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> NavGraphSubset:
+    """Ship the target app's nav graph subset (ScreenSpec per node) for on-device rerouting."""
+    res = await db.execute(
+        select(DbSession.session_id).where(
+            DbSession.session_id == session_id,
+            DbSession.install_id == install_id,
+        )
+    )
+    if res.scalar_one_or_none() is None:
+        raise session_not_found()
+    subset = await build_nav_graph_subset(
+        db,
+        package=package,
+        version_range=version_range,
+        oem=oem,
+        system_lang=system_lang,
+    )
+    return subset or NavGraphSubset(package=package, nodes=[], edges=[])
 
 
 @router.post("/{session_id}/events", response_model=EventResponse)
@@ -663,6 +706,11 @@ async def _verify_plan_ahead_async(
     store = get_session_store()
     state = await store.get(session_id)
     if state is None or state.plan is None or event.screen is None:
+        return
+    if (
+        event.screen.package == "ai.saarthi"
+        and (state.plan or {}).get("app_package") != "ai.saarthi"
+    ):
         return
 
     state.last_snapshot = state.snapshot

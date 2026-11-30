@@ -36,6 +36,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "8010:8000"
+      - "8000:8000"
     volumes:
       - ./backend:/app
     healthcheck:

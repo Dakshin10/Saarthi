@@ -291,7 +291,17 @@ class GroqLLMClient:
             except httpx.HTTPStatusError as http_exc:
                 # Fallback gracefully to json_object if model rejected strict json_schema (HTTP 400)
                 if use_strict and http_exc.response.status_code == 400:
+                    schema_compact = json.dumps(response_schema, separators=(",", ":"))
+                    fallback_system = (
+                        f"{static_prefix}\n\n"
+                        "Respond with a single valid JSON object matching this schema:\n"
+                        f"{schema_compact}"
+                    )
                     payload["response_format"] = {"type": "json_object"}
+                    payload["messages"] = [
+                        {"role": "system", "content": fallback_system},
+                        {"role": "user", "content": prompt},
+                    ]
                     raw_text = await self._post_chat(payload=payload, timeout_seconds=timeout)
                 else:
                     raise

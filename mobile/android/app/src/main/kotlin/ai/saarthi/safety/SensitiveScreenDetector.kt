@@ -34,6 +34,43 @@ object SensitiveScreenDetector {
         return role == "edit_text" && isNumericPwd
     }
 
+    private val PASSIVE_CHAT_VIEW_ID_HINTS = listOf(
+        "single_msg_tv",
+        "conversations_row",
+        "message_text",
+        "chat_preview",
+        "snippet",
+    )
+
+    private val PIN_SECURITY_CONTEXT = listOf(
+        "enter",
+        "upi",
+        "atm",
+        "passcode",
+        "verify",
+        "two-step",
+        "lock",
+        "security",
+        "mpin",
+        "tpin",
+    )
+
+    private fun isPassivePinAction(lowerText: String, role: String): Boolean {
+        if (role == "edit_text") return false
+        if (lowerText.contains("pin chat") ||
+            lowerText.contains("pin message") ||
+            lowerText.contains("pin to top") ||
+            lowerText.contains("pinned") ||
+            lowerText.contains("unpin")
+        ) {
+            return true
+        }
+        if (lowerText.trim() == "pin" || lowerText.contains("pin conversation")) {
+            return true
+        }
+        return PIN_SECURITY_CONTEXT.none { ctx -> lowerText.contains(ctx) }
+    }
+
     fun hasSensitiveKeyword(text: String, keywords: Set<String> = SafetyConfigCache.sensitiveKeywords): Boolean {
         if (text.isBlank()) return false
         val lower = text.lowercase()
@@ -63,8 +100,31 @@ object SensitiveScreenDetector {
             if (isPasswordInputType(node.role, node.inputType)) {
                 return DetectionResult(true, "numeric_password_input")
             }
+            val viewIdLower = node.viewId.orEmpty().lowercase()
+            if (node.role != "edit_text" &&
+                PASSIVE_CHAT_VIEW_ID_HINTS.any { hint -> viewIdLower.contains(hint) }
+            ) {
+                continue
+            }
             val combined = "${node.text.orEmpty()} ${node.desc.orEmpty()}"
-            if (hasSensitiveKeyword(combined, keywords)) {
+            if (combined.isBlank()) continue
+            val lower = combined.lowercase()
+            val matchedKw = keywords.firstOrNull { kw ->
+                val k = kw.lowercase()
+                val hit = if (k.all { it.isLetter() && it.code < 128 }) {
+                    Regex("""\b${Regex.escape(k)}\b""").containsMatchIn(lower)
+                } else {
+                    k in lower
+                }
+                if (!hit) {
+                    false
+                } else if (k == "pin") {
+                    !isPassivePinAction(lower, node.role)
+                } else {
+                    true
+                }
+            }
+            if (matchedKw != null) {
                 return DetectionResult(true, "sensitive_keyword")
             }
         }

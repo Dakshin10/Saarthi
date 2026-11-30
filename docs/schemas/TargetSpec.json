@@ -5,22 +5,28 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "labels": {
-      "type": "array",
-      "items": { "type": "string" },
-      "default": []
-    },
-    "view_id_hints": {
-      "type": "array",
-      "items": { "type": "string" },
-      "default": []
-    },
-    "roles": {
-      "type": "array",
-      "items": { "type": "string" },
-      "default": []
-    },
+    "labels": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "view_id_hints": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "roles": { "type": "array", "items": { "type": "string" }, "default": [] },
     "region_hint": { "type": ["string", "null"] },
-    "package": { "type": ["string", "null"] }
+    "package": { "type": ["string", "null"] },
+    "resource_id": { "type": ["string", "null"] },
+    "text_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "desc_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "class_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "role": { "type": ["string", "null"] },
+    "checked": { "type": ["boolean", "null"] },
+    "enabled": { "type": ["boolean", "null"] },
+    "position_prior": { "type": ["string", "null"] },
+    "context": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "ancestor_resource_id": { "type": ["string", "null"] },
+        "ancestor_class": { "type": ["string", "null"] },
+        "sibling_text_any": { "type": "array", "items": { "type": "string" }, "default": [] }
+      }
+    },
+    "scroll_hint": { "type": "string", "enum": ["UP", "DOWN", "NONE"], "default": "NONE" }
   }
 }
