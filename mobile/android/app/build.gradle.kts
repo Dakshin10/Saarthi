@@ -89,6 +89,10 @@ tasks.register("verifyNoTeachModeInRelease") {
             "ai.saarthi.teach",
             "TeachRecorder",
             "TeachBroadcastReceiver",
+            // Debug-only KB crawler drives other apps' UI; it must never reach release.
+            "ai.saarthi.crawl",
+            "ScreenCrawler",
+            "CrawlBroadcastReceiver",
         )
         val roots = listOf(
             file("src/main"),

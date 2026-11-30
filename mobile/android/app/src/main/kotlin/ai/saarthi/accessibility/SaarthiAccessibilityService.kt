@@ -1726,13 +1726,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 recoveryCallout = backChip
                 recoveryNotice = msg
                 recoveryActionChips = listOf(backChip)
+                // Guide-only: never press Back for the user. Re-explain and keep the
+                // highlight on the resolved Back control; the user's own press is
+                // picked up by the normal event pipeline.
                 recoveryChipHandler = {
-                    performGlobalAction(GLOBAL_ACTION_BACK)
-                    mainHandler.postDelayed({
-                        if (sessionActive && !isTransitioningStep) {
-                            updateOverlayFromLiveTree(allowSkipAhead = true)
-                        }
-                    }, 350L)
+                    val hint = GuidedStrings.pressBackHint(language, hasVisibleBack = rect != null)
+                    recoveryNotice = hint
+                    speakInLanguage(hint)
+                    if (sessionActive && !isTransitioningStep) {
+                        updateOverlayFromLiveTree(allowSkipAhead = false)
+                    }
                 }
                 speakInLanguage(msg)
                 updateOverlayFromLiveTree(allowSkipAhead = false)

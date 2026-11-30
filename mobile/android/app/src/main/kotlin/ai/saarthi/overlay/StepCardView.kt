@@ -166,6 +166,28 @@ object GuidedStrings {
         else -> "Back on previous screen — let's do: $stepCaption"
     }
 
+    /**
+     * Spoken when the user taps the "Go Back" chip. Saarthi is guide-only, so it explains
+     * how to go back instead of pressing Back itself.
+     */
+    fun pressBackHint(lang: String, hasVisibleBack: Boolean): String = when (normalizeLang(lang)) {
+        "ta" -> if (hasVisibleBack) {
+            "மஞ்சள் பெட்டியில் உள்ள Back (←) பொத்தானைத் தட்டவும்."
+        } else {
+            "உங்கள் ஃபோனின் Back பொத்தானை அழுத்தவும், அல்லது திரையின் இடது ஓரத்திலிருந்து உள்ளே ஸ்வைப் செய்யவும்."
+        }
+        "hi" -> if (hasVisibleBack) {
+            "पीले बॉक्स में दिखे Back (←) बटन को दबाएँ।"
+        } else {
+            "अपने फ़ोन का Back बटन दबाएँ, या स्क्रीन के बाएँ किनारे से अंदर की ओर स्वाइप करें।"
+        }
+        else -> if (hasVisibleBack) {
+            "Tap the Back (←) button in the yellow box."
+        } else {
+            "Press your phone's Back button, or swipe in from the left edge of the screen."
+        }
+    }
+
     fun goBackChip(lang: String): String = when (normalizeLang(lang)) {
         "ta" -> "← பின்செல்"
         "hi" -> "← वापस जाएँ"
