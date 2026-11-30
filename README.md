@@ -1,6 +1,6 @@
-# Saarthi AI
+# Saarthi 
 
-**A patient, voice-first guide that teaches anyone to use their phone, one tap at a time, in English, Tamil/Tanglish and Hindi/Hinglish.**
+**Saarthi AI helps first-time and elderly smartphone users navigate apps independently through simple voice instructions and visual guidance. Just tell Saarthi what you want to do in English, Tamil, or Hindi, and it will guide you step by step, highlighting the exact button to tap with a gold spotlight and explaining each action aloud. You stay in control of your phone, tapping each button yourself, while Saarthi makes everyday smartphone tasks simpler, safer, and more accessible.**
 
 ---
 
