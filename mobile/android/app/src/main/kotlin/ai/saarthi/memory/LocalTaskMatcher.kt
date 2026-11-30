@@ -68,6 +68,22 @@ object LocalTaskMatcher {
         return best.coerceIn(0f, 1f)
     }
 
+    private val QUESTION_OR_CHAT_RE = Regex(
+        "(^\\s*(is|are|what|why|how\\s+does|how\\s+do|should|hello|hi|vanakkam|namaste|thank|thanks)\\b|\\bvs\\b|\\bsafe-?aa\\b|\\bkya\\b|\\?$|என்றால் என்ன|பாதுகாப்பானதா|सुरक्षित|नमस्ते|வணக்கம்)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    internal fun extractDirection(text: String): String? {
+        val l = text.lowercase()
+        return when {
+            Regex("\\b(turn off|switch off|disable|off|bandh?|nirutth\\w*)\\b|अணை|நிறுத்து|बंद").containsMatchIn(l) -> "off"
+            Regex("\\b(turn on|switch on|enable|chalu|aana|on)\\b|ஆன்|இயக்க|चालू").containsMatchIn(l) -> "on"
+            Regex("\\b(decrease|smaller|reduce|chota|kammi|kam|chinna)\\b|சிறித|कम|छोटा").containsMatchIn(l) -> "decrease"
+            Regex("\\b(increase|larger|bigger|bada|perusa)\\b|பெரித|बड़ा").containsMatchIn(l) -> "increase"
+            else -> null
+        }
+    }
+
     fun match(
         query: String,
         packs: List<OfflineMemoryPack>,
@@ -77,6 +93,8 @@ object LocalTaskMatcher {
         minScore: Float = 0.40f,
     ): MatchedOfflineTask? {
         if (query.isBlank() || packs.isEmpty()) return null
+        if (QUESTION_OR_CHAT_RE.containsMatchIn(query.trim())) return null
+        val reqDir = extractDirection(query)
         val filtered = if (!targetPackage.isNullOrBlank()) {
             packs.filter { it.packageName == targetPackage }
         } else {
@@ -91,6 +109,8 @@ object LocalTaskMatcher {
         var bestMatch: MatchedOfflineTask? = null
         for (pack in filtered) {
             for (task in pack.tasks) {
+                val candDir = extractDirection("${task.taskId} ${task.goal}")
+                if (reqDir != null && candDir != null && reqDir != candDir) continue
                 val primary = task.descriptionsByLang[langKey].orEmpty()
                 val romanTa = task.descriptionsByLang["ta_roman"].orEmpty()
                 val romanHi = task.descriptionsByLang["hi_roman"].orEmpty()

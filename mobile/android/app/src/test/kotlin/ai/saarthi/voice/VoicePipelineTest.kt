@@ -129,5 +129,8 @@ class VoicePipelineTest {
         assertEquals(ControlGrammar.Command.NO, ControlGrammar.match("no"))
         assertEquals(ControlGrammar.Command.REPEAT, ControlGrammar.match("repeat"))
         assertEquals(ControlGrammar.Command.STOP, ControlGrammar.match("stop"))
+        assertNull(ControlGrammar.match("open WhatsApp again"))
+        assertNull(ControlGrammar.match("no, turn off Wi-Fi"))
+        assertNull(ControlGrammar.match("turn off bluetooth"))
     }
 }

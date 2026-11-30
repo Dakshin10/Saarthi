@@ -412,5 +412,92 @@ void main() {
 
     expect(calls.where((c) => c.method == 'handleVoiceCommand'), isEmpty);
   });
+
+  testWidgets('Questions about an app never launch the app or start guidance', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      calls.add(call);
+      return true;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: ChatScreen(connectivityChecker: () async => true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Is WhatsApp safe?');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    expect(calls.where((c) => c.method == 'startGuidance'), isEmpty);
+    expect(calls.where((c) => c.method == 'launchApp'), isEmpty);
+  });
+
+  testWidgets('Opposite direction request Turn off Wi-Fi does not run Wi-Fi enable pack', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      calls.add(call);
+      if (call.method == 'matchOfflineTask') {
+        return {
+          'packageName': 'com.android.settings',
+          'goal': 'Turn on Wi-Fi',
+          'score': 0.9,
+          'steps': [
+            {'caption': 'Turn on Wi-Fi', 'speech': 'Tap Wi-Fi to turn on', 'targetLabel': 'Wi-Fi'}
+          ],
+        };
+      }
+      return true;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: ChatScreen(connectivityChecker: () async => true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Turn off Wi-Fi');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    final startCalls = calls.where((c) => c.method == 'startGuidance').toList();
+    if (startCalls.isNotEmpty) {
+      final args = startCalls.single.arguments as Map<dynamic, dynamic>;
+      final stepsStr = (args['steps'] ?? '').toString().toLowerCase();
+      expect(stepsStr, isNot(contains('turn on wi-fi')));
+    }
+  });
+
+  test('Look-alike apps resolve longest match cleanly (WhatsApp Business & YouTube Music)', () {
+    expect(
+      SaarthiBackendApi.inferAppPackage('Open WhatsApp Business'),
+      'com.whatsapp.w4b',
+    );
+    expect(
+      SaarthiBackendApi.inferAppPackage('Play songs in YouTube Music'),
+      'com.google.android.apps.youtube.music',
+    );
+  });
+
+  test('parseEventResponse never auto-launches on SPEAK or bare app questions', () {
+    final speakPlan = SaarthiBackendApi().parseEventResponse(
+      {
+        'event_seq': 4,
+        'directive': {
+          'type': 'SPEAK',
+          'speech_text': 'WhatsApp is encrypted.',
+          'caption_text': 'WhatsApp uses end-to-end encryption.',
+        },
+      },
+      'Is WhatsApp safe?',
+      AppLanguage.en,
+    );
+    expect(speakPlan, isNotNull);
+    expect(speakPlan!.launchTargetOnStart, isFalse);
+    expect(speakPlan.steps, isEmpty);
+  });
 }
 

@@ -97,5 +97,25 @@ class MemoryPackTest {
 
         val cos = LocalTaskMatcher.cosineInt8(intArrayOf(120, 40, 0, 0), intArrayOf(120, 40, 0, 0))
         assertTrue(abs(1.0f - cos) < 0.01f)
+
+        // Literal intent fidelity: opposite direction & questions never match offline packs.
+        assertEquals(
+            null,
+            LocalTaskMatcher.match(
+                query = "Make WhatsApp font smaller",
+                packs = listOf(pack),
+                targetPackage = "com.whatsapp",
+                language = "en",
+            ),
+        )
+        assertEquals(
+            null,
+            LocalTaskMatcher.match(
+                query = "Is WhatsApp safe?",
+                packs = listOf(pack),
+                targetPackage = "com.whatsapp",
+                language = "en",
+            ),
+        )
     }
 }

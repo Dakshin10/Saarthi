@@ -544,6 +544,17 @@ class SaarthiBackendApi {
     Map<String, String>? matchedDeviceApp,
     BackendStatus status = BackendStatus.unreachable,
   }) async {
+    if (_isInformationalQuestion(message) ||
+        _isChitchat(message) ||
+        _isBareOrUnclear(message)) {
+      return GuidancePlan(
+        replyText: _statusMessage(status, lang),
+        appPackage: null,
+        launchTargetOnStart: false,
+        backendStatus: status,
+        steps: const [],
+      );
+    }
     final pkgHint = matchedDeviceApp?['packageName'] ??
         inferAppPackage(message, installedApps: _installedApps);
     final matcher = offlinePackMatcher ?? SaarthiBridge.matchOfflineTask;
@@ -570,7 +581,10 @@ class SaarthiBackendApi {
             );
           })
           .toList();
-      if (steps.isNotEmpty && packPkg.isNotEmpty) {
+      final compatible =
+          !_hasDirectionConflict(message, goal, steps) &&
+          (pkgHint == null || packPkg.isEmpty || pkgHint == packPkg);
+      if (compatible && steps.isNotEmpty && packPkg.isNotEmpty) {
         return GuidancePlan(
           replyText: goal,
           appPackage: packPkg,
@@ -657,6 +671,14 @@ class SaarthiBackendApi {
   }
 
   static const Map<String, String> _knownAppPackages = {
+    'whatsapp business': 'com.whatsapp.w4b',
+    'wa business': 'com.whatsapp.w4b',
+    'youtube music': 'com.google.android.apps.youtube.music',
+    'yt music': 'com.google.android.apps.youtube.music',
+    'phone settings': 'com.android.settings',
+    'display settings': 'com.android.settings',
+    'display font': 'com.android.settings',
+    'phone display': 'com.android.settings',
     'whatsapp': 'com.whatsapp',
     'instagram': 'com.instagram.android',
     'threads': 'com.instagram.barcelona',
@@ -685,8 +707,9 @@ class SaarthiBackendApi {
     'camera': 'com.android.camera2',
     'photos': 'com.google.android.apps.photos',
     'gallery': 'com.google.android.apps.photos',
-    'phone': 'com.google.android.dialer',
+    'phone app': 'com.google.android.dialer',
     'dialer': 'com.google.android.dialer',
+    'phone': 'com.google.android.dialer',
     'messages': 'com.google.android.apps.messaging',
     'sms': 'com.google.android.apps.messaging',
     'clock': 'com.google.android.deskclock',
@@ -698,11 +721,30 @@ class SaarthiBackendApi {
     'settings': 'com.android.settings',
   };
 
+  static final RegExp _settingsPhrasePattern = RegExp(
+    r'(\bwi-?fi\b|\bbluetooth\b|\bhotspot\b|\bairplane\b)',
+    caseSensitive: false,
+  );
+
   static String? inferAppPackage(
     String query, {
     List<Map<String, String>> installedApps = const [],
   }) {
     final lower = query.toLowerCase();
+    final knownEntries = _knownAppPackages.entries.toList()
+      ..sort((a, b) => b.key.length.compareTo(a.key.length));
+    for (final entry in knownEntries) {
+      if (entry.key == 'phone') continue;
+      final keyword = entry.key;
+      final pattern =
+          RegExp('(^|[^a-z0-9])${RegExp.escape(keyword)}([^a-z0-9]|\$)');
+      if (pattern.hasMatch(lower)) {
+        return entry.value;
+      }
+    }
+    if (_settingsPhrasePattern.hasMatch(lower)) {
+      return 'com.android.settings';
+    }
     if (installedApps.isNotEmpty) {
       final sorted = List<Map<String, String>>.from(installedApps)
         ..sort((a, b) =>
@@ -718,16 +760,97 @@ class SaarthiBackendApi {
         }
       }
     }
-    for (final entry in _knownAppPackages.entries) {
-      final keyword = entry.key;
-      final pattern =
-          RegExp('(^|[^a-z0-9])${RegExp.escape(keyword)}([^a-z0-9]|\$)');
-      if (pattern.hasMatch(lower)) {
-        return entry.value;
-      }
+    if (RegExp(r'(^|[^a-z0-9])phone([^a-z0-9]|$)').hasMatch(lower)) {
+      return 'com.google.android.dialer';
     }
     if (lower.contains('wa ')) return 'com.whatsapp';
     return null;
+  }
+
+  static bool _isInformationalQuestion(String query) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (RegExp(
+      r'^(\s*(is|are|what|why|how\s+does|how\s+do|when|where|which|who|should|could|would|does|do)\b|\bvs\b|\bbetter than\b|\bsafe-?aa\b|\billaaya\b|\bepdi\b|\benna seiyum\b|\bkaise kaam\b|\bkya\b)',
+      caseSensitive: false,
+    ).hasMatch(lower)) {
+      return !RegExp(r'^\s*(open|turn|switch|enable|disable|increase|decrease)\b')
+          .hasMatch(lower);
+    }
+    if (trimmed.endsWith('?') ||
+        trimmed.endsWith('？') ||
+        trimmed.contains('என்றால் என்ன') ||
+        trimmed.contains('பாதுகாப்பானதா') ||
+        trimmed.contains('सुरक्षित') ||
+        trimmed.contains('क्या होता है')) {
+      return !RegExp(r'^\s*(open|turn|switch|enable|disable|increase|decrease)\b')
+          .hasMatch(lower);
+    }
+    return false;
+  }
+
+  static bool _isChitchat(String query) => RegExp(
+        r'^\s*(hello|hi|hey|good morning|good afternoon|good evening|thank you|thanks|vanakkam|nandri|namaste|dhanyavaad|shukriya|வணக்கம்|நன்றி.*|नमस्ते|धन्यवाद.*)[!.,?]*\s*$',
+        caseSensitive: false,
+      ).hasMatch(query.trim());
+
+  static bool _isBareOrUnclear(String query) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || _isInformationalQuestion(trimmed) || _isChitchat(trimmed)) {
+      return false;
+    }
+    final words = trimmed.split(RegExp(r'\s+'));
+    final hasAction = RegExp(
+      r'(\b(open|launch|start|turn|switch|enable|disable|increase|decrease|make|change|set|adjust|show|play|send|call|mute|unmute|kholo?|kholein|chalu|bandh?|bada|chota|kammi|kam|perusa|chinna|pannu|pannunga|seiyavum|aana|nirutthu|off|on)\b|திற|மாற்று|பெரித|சிறித|ஆன்|அணை|இயக்க|நிறுத்து|खोल|बंद|चालू|बड़ा|छोटा|कम|बदल)',
+      caseSensitive: false,
+    ).hasMatch(trimmed);
+    final hasSetting = RegExp(
+      r'(\b(wi-?fi|bluetooth|dark mode|captions?|font size|text size|font|notifications?|hotspot|airplane|battery|brightness|wallpaper|theme)\b|எழுத்து\s*அளவு|கேப்ஷன்|फ़ॉन्ट|कैप्शन)',
+      caseSensitive: false,
+    ).hasMatch(trimmed);
+    final hasApp = inferAppPackage(trimmed) != null;
+    if (hasApp && !hasAction && !hasSetting && words.length <= 3) {
+      return true;
+    }
+    if (!hasApp && !hasSetting) {
+      return true;
+    }
+    return false;
+  }
+
+  static String? _extractDirection(String text) {
+    final lower = text.toLowerCase();
+    if (RegExp(r'\b(turn off|switch off|disable|off|bandh?|nirutth\w*)\b|अணை|நிறுத்து|बंद')
+        .hasMatch(lower)) {
+      return 'off';
+    }
+    if (RegExp(r'\b(turn on|switch on|enable|chalu|aana|on)\b|ஆன்|இயக்க|चालू')
+        .hasMatch(lower)) {
+      return 'on';
+    }
+    if (RegExp(r'\b(decrease|smaller|reduce|chota|kammi|kam|chinna)\b|சிறித|कम|छोटा')
+        .hasMatch(lower)) {
+      return 'decrease';
+    }
+    if (RegExp(r'\b(increase|larger|bigger|bada|perusa)\b|பெரித|बड़ा')
+        .hasMatch(lower)) {
+      return 'increase';
+    }
+    return null;
+  }
+
+  static bool _hasDirectionConflict(
+    String message,
+    String candidateGoal,
+    List<GuidanceStepItem> steps,
+  ) {
+    final reqDir = _extractDirection(message);
+    if (reqDir == null) return false;
+    final candText = '$candidateGoal ${steps.map((s) => s.caption).join(' ')}';
+    final candDir = _extractDirection(candText);
+    if (candDir == null) return false;
+    return candDir != reqDir;
   }
 
   static const Set<String> _genericPackageSegments = {
@@ -1029,6 +1152,8 @@ class SaarthiBackendApi {
 
     if (directiveType == 'ASK' ||
         directiveType == 'HOLD' ||
+        _isInformationalQuestion(message) ||
+        (directiveType == 'SPEAK' && data['app_package'] == null) ||
         (!serverLiveActive && data['app_package'] == null)) {
       return GuidancePlan(
         replyText: reply,
@@ -1336,6 +1461,17 @@ class SaarthiBackendApi {
     Map<String, String>? matchedDeviceApp,
     BackendStatus status = BackendStatus.unreachable,
   }) {
+    if (_isInformationalQuestion(message) ||
+        _isChitchat(message) ||
+        _isBareOrUnclear(message)) {
+      return GuidancePlan(
+        replyText: _statusMessage(status, lang),
+        appPackage: null,
+        launchTargetOnStart: false,
+        backendStatus: status,
+        steps: const [],
+      );
+    }
     final pkg = matchedDeviceApp?['packageName'] ??
         inferAppPackage(message, installedApps: _installedApps);
     final settingsAction = matchedDeviceApp?['settingsAction'];

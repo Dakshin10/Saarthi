@@ -41,19 +41,26 @@ object ControlGrammar {
         Command.HELP to listOf("help", "உதவி", "udhavi"),
     )
 
+    private val taskOrAppNouns = Regex(
+        "(\\b(whatsapp|youtube|settings|wifi|wi-fi|bluetooth|font|caption|open|turn|switch|enable|disable|increase|decrease|make|change|dark|hotspot)\\b|திற|ஆன்|அணை|खोल|बंद|चालू)",
+        RegexOption.IGNORE_CASE,
+    )
+
     /**
      * Match a transcript to a control command.
-     * Returns null if no confident match (or utterance > 4 words).
+     * Returns null if no confident match, utterance > 4 words, or it contains task/app nouns.
      */
     fun match(transcript: String): Command? {
         val cleaned = transcript.trim().lowercase().replace(Regex("[.,!?।]+$"), "").trim()
         if (cleaned.isEmpty()) return null
         val words = cleaned.split("\\s+".toRegex())
         if (words.size > 4) return null
+        if (taskOrAppNouns.containsMatchIn(cleaned)) return null
 
         for ((command, candidates) in phrases) {
             for (candidate in candidates) {
-                if (tokenRatio(cleaned, candidate) >= 0.85f) {
+                val threshold = if (command in setOf(Command.YES, Command.NO, Command.REPEAT, Command.STOP, Command.BACK, Command.HELP)) 1.0f else 0.85f
+                if (tokenRatio(cleaned, candidate) >= threshold) {
                     return command
                 }
             }
