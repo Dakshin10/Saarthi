@@ -2,8 +2,17 @@
 
 **A patient, voice-first guide that teaches anyone to use their phone, one tap at a time, in English, Tamil/Tanglish and Hindi/Hinglish.**
 
-**Team HARRINGTON** · Scaler × Wispr Flow — Build for Bharat (Round 2) · Track: *Everyday access for all*
-P Dakshin Raj · SH Nihil Mukkesh · SHRERAAM P J
+---
+
+## Team HARRINGTON
+
+**Scaler × Wispr Flow: Build for Bharat (Round 2)**<br>
+Track: *Everyday Access for All*
+
+**Team Members**
+- P Dakshin Raj
+- SH Nihil Mukkesh
+- Shreraam P J
 
 ---
 
