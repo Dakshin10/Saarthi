@@ -50,6 +50,8 @@ object GuidanceStepNavigator {
         val instructions: Map<String, String> = emptyMap(),
         val disabledHint: Map<String, String> = emptyMap(),
         val loadingMarkers: List<NodeMatcherDto> = emptyList(),
+        /** v2 postcondition (SCREEN / IN_PLACE / DIALOG / TEXT_ENTERED / ANY_OF or legacy). */
+        val post: PostSpec? = null,
     )
 
     sealed class AdvanceAction {

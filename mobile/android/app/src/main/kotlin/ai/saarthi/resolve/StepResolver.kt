@@ -118,6 +118,127 @@ object StepResolver {
         return score
     }
 
+    enum class Confidence { HIGH, LOW }
+
+    /**
+     * Guidance Engine v2 resolution (Phase 8). Unlike [resolve], a close tie is not a dead end:
+     * it is broken with `context` (ancestor id/class, sibling text) and `position_prior`; if it is
+     * still tied, the best candidate is returned with [Confidence.LOW] so the overlay can show a
+     * softer ring and speak a position cue.
+     */
+    data class Resolution(
+        val status: Status,
+        /** Matched node id. */
+        val elementId: String? = null,
+        /** Node to highlight: nearest reasonable clickable ancestor of the match, else the match. */
+        val highlightId: String? = null,
+        val score: Float = 0f,
+        val confidence: Confidence = Confidence.HIGH,
+        val disabled: Boolean = false,
+    ) {
+        val isFound: Boolean get() = status == Status.RESOLVED && highlightId != null
+    }
+
+    private const val CONTEXT_BONUS = 0.10f
+    private const val POSITION_PRIOR_BONUS = 0.05f
+
+    fun resolveOnSnapshot(spec: TargetSpecDto, snap: ai.saarthi.screen.ScreenSnapshot): Resolution {
+        if (spec.packageName != null && snap.packageName != spec.packageName) {
+            return Resolution(Status.NOT_FOUND)
+        }
+        val redacted = snap.toResolverSnapshot()
+        val scored = redacted.elements
+            .filter { it.visible }
+            .map { el -> ScoredCandidate(el, scoreElement(spec, el)) }
+            .filter { it.score > 0f }
+            .map { c -> ScoredCandidate(c.element, c.score + tieBreakBonus(spec, c.element, snap)) }
+            .sortedWith(
+                compareByDescending<ScoredCandidate> { it.score }
+                    .thenByDescending { it.element.clickable || it.element.clickableAncestorId != null }
+                    .thenBy { boundsArea(it.element.boundsNorm) }
+            )
+        val best = scored.firstOrNull() ?: return Resolution(Status.NOT_FOUND)
+        if (best.score < GuidanceConfig.RESOLVE_THRESHOLD) return Resolution(Status.NOT_FOUND, score = best.score)
+        val tied = scored.drop(1).any { cand ->
+            (best.score - cand.score) < GuidanceConfig.AMBIGUITY_GAP &&
+                !boundsOverlap(best.element.boundsNorm, cand.element.boundsNorm)
+        }
+        val node = snap.node(best.element.id)
+        val highlight = node?.clickableAncestorId ?: best.element.id
+        val disabled = node != null && (!node.enabled || snap.node(node.clickableAncestorId)?.enabled == false)
+        return Resolution(
+            status = Status.RESOLVED,
+            elementId = best.element.id,
+            highlightId = highlight,
+            score = best.score,
+            confidence = if (tied) Confidence.LOW else Confidence.HIGH,
+            disabled = disabled,
+        )
+    }
+
+    private fun tieBreakBonus(spec: TargetSpecDto, el: RedactedElement, snap: ai.saarthi.screen.ScreenSnapshot): Float {
+        var bonus = 0f
+        val ctx = spec.context
+        if (ctx != null) {
+            val ancestors = ancestorsOf(el.id, snap)
+            ctx.ancestorResourceId?.let { rid -> if (ancestors.any { it.resourceId == rid }) bonus += CONTEXT_BONUS }
+            ctx.ancestorClass?.let { cls -> if (ancestors.any { it.className.orEmpty().endsWith(cls) }) bonus += CONTEXT_BONUS }
+            if (ctx.siblingTextAny.isNotEmpty()) {
+                val parent = snap.node(el.id)?.parentId
+                val siblingTexts = snap.nodes.filter { it.parentId == parent && it.id != el.id }.mapNotNull { it.text ?: it.desc }
+                if (ai.saarthi.screen.SignatureScorer.labelMatches(ctx.siblingTextAny, siblingTexts)) bonus += CONTEXT_BONUS
+            }
+        }
+        val prior = spec.positionPrior
+        if (prior != null && positionMatches(prior, el.boundsNorm)) bonus += POSITION_PRIOR_BONUS
+        return bonus
+    }
+
+    private fun ancestorsOf(id: String, snap: ai.saarthi.screen.ScreenSnapshot): List<ai.saarthi.screen.SnapNode> {
+        val out = ArrayList<ai.saarthi.screen.SnapNode>()
+        var cur = snap.node(id)?.parentId
+        var guard = 0
+        while (cur != null && guard++ < MAX_ANCESTOR_DEPTH) {
+            val n = snap.node(cur) ?: break
+            out.add(n)
+            cur = n.parentId
+        }
+        return out
+    }
+
+    private const val MAX_ANCESTOR_DEPTH = 32
+
+    /** `top_right`, `bottom_bar`, `top_right_region`, or any 3x3 region name. */
+    fun positionMatches(prior: String, b: List<Float>): Boolean {
+        if (b.size < 4) return false
+        val p = prior.lowercase().removeSuffix("_region")
+        val cx = (b[0] + b[2]) / 2f
+        val cy = (b[1] + b[3]) / 2f
+        return when (p) {
+            "bottom_bar" -> cy >= BOTTOM_BAR_MIN_Y
+            "top_bar" -> cy <= TOP_BAR_MAX_Y
+            else -> ai.saarthi.screen.ScreenSnapshot.regionOf(b) == p ||
+                (p == "top_right" && cx >= TOP_RIGHT_MIN_X && cy <= TOP_BAR_MAX_Y)
+        }
+    }
+
+    private const val BOTTOM_BAR_MIN_Y = 0.85f
+    private const val TOP_BAR_MAX_Y = 0.16f
+    private const val TOP_RIGHT_MIN_X = 0.65f
+
+    /**
+     * True when less than [GuidanceConfig.MIN_VISIBLE_FRACTION] of the target's height lies inside the
+     * visible band (below the toolbar/status bar, above the nav bar): guide a scroll instead of
+     * highlighting a sliver.
+     */
+    fun isClipped(boundsNorm: List<Float>, visibleTop: Float, visibleBottom: Float): Boolean {
+        if (boundsNorm.size < 4) return false
+        val h = boundsNorm[3] - boundsNorm[1]
+        if (h <= 0f) return true
+        val visible = (minOf(boundsNorm[3], visibleBottom) - maxOf(boundsNorm[1], visibleTop)).coerceAtLeast(0f)
+        return visible / h < GuidanceConfig.MIN_VISIBLE_FRACTION
+    }
+
     private val BACK_LABEL_KEYWORDS = setOf(
         "navigate up",
         "back",

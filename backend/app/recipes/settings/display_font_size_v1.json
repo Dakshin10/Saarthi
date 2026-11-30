@@ -121,11 +121,11 @@
     }
   ],
   "completion_check": {
-    "any_of_labels": ["Font size", "Reset settings", "Bold text", "எழுத்து அளவு"],
+    "any_of_labels": ["Reset settings", "Bold text", "தடித்த எழுத்து", "அமைப்புகளை மீட்டமை", "बोल्ड टेक्स्ट", "सेटिंग रीसेट करें"],
     "package": "com.android.settings"
   },
   "goal_post": {
-    "any_of_labels": ["Font size", "Reset settings", "Bold text", "எழுத்து அளவு"],
+    "any_of_labels": ["Reset settings", "Bold text", "தடித்த எழுத்து", "அமைப்புகளை மீட்டமை", "बोल्ड टेक्स्ट", "सेटिंग रीसेट करें"],
     "package": "com.android.settings"
   }
 }

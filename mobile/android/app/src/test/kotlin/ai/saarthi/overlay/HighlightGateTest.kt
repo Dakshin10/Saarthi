@@ -1,0 +1,61 @@
+package ai.saarthi.overlay
+
+import ai.saarthi.overlay.HighlightGate.Box
+import ai.saarthi.resolve.StepResolver
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HighlightGateTest {
+
+    private val density = 3f
+    private val visible = Box(0f, 0f, 1080f, 2200f)
+
+    @Test
+    fun `stale highlight is never drawn`() {
+        assertTrue(HighlightGate.canDraw(7, 7))
+        assertFalse(HighlightGate.canDraw(6, 7))
+        assertFalse(HighlightGate.canDraw(null, 7))
+        assertFalse(HighlightGate.canDraw(7, null))
+    }
+
+    @Test
+    fun `small targets are padded to at least 48dp`() {
+        val box = HighlightGate.ringBox(Box(500f, 500f, 530f, 520f), 0f, 0f, density, visible)!!
+        assertEquals(144f, box.width, 0.01f)
+        assertEquals(144f, box.height, 0.01f)
+        assertEquals(515f, (box.left + box.right) / 2f, 0.01f)
+    }
+
+    @Test
+    fun `screen bounds are mapped by subtracting the overlay origin (cutout or status bar offset)`() {
+        val box = HighlightGate.ringBox(Box(100f, 400f, 400f, 600f), 0f, 96f, density, visible)!!
+        assertEquals(304f, box.top, 0.01f)
+        assertEquals(504f, box.bottom, 0.01f)
+    }
+
+    @Test
+    fun `ring is clipped to the visible band and dropped when nothing is visible`() {
+        val clipped = HighlightGate.ringBox(Box(0f, 2100f, 1080f, 2400f), 0f, 0f, density, visible)!!
+        assertEquals(2200f, clipped.bottom, 0.01f)
+        assertNull(HighlightGate.ringBox(Box(0f, 2300f, 1080f, 2400f), 0f, 0f, density, visible))
+    }
+
+    @Test
+    fun `low confidence gets the soft ring and a localized position cue`() {
+        assertEquals(HighlightGate.RingStyle.SOFT, HighlightGate.styleFor(StepResolver.Confidence.LOW))
+        assertEquals(HighlightGate.RingStyle.SOLID, HighlightGate.styleFor(StepResolver.Confidence.HIGH))
+        val b = listOf(0.85f, 0.03f, 0.97f, 0.09f)
+        assertEquals("at the top right of the screen", HighlightGate.positionCue(b, "en"))
+        assertTrue(HighlightGate.positionCue(b, "ta").contains("வலது"))
+        assertTrue(HighlightGate.positionCue(b, "hi").contains("दाएँ"))
+    }
+
+    @Test
+    fun `clipped targets are detected so a scroll hint is shown instead of a sliver`() {
+        assertTrue(StepResolver.isClipped(listOf(0f, 0.9f, 1f, 1.0f), 0.08f, 0.93f))
+        assertFalse(StepResolver.isClipped(listOf(0f, 0.5f, 1f, 0.56f), 0.08f, 0.93f))
+    }
+}

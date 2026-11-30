@@ -51,7 +51,7 @@ object SignatureScorer {
             add("title", GuidanceConfig.WEIGHT_TITLE, if (titleMatches(spec.titleAny, snap)) 1f else 0f)
         }
         if (spec.mustHave.isNotEmpty()) {
-            val hit = spec.mustHave.count { m -> snap.nodes.any { nodeMatches(m, it) } }
+            val hit = spec.mustHave.count { m -> matcherSatisfied(m, snap) }
             add("must_have", GuidanceConfig.WEIGHT_MUST_HAVE, hit.toFloat() / spec.mustHave.size)
         }
         if (spec.fingerprint.isNotEmpty()) {
@@ -66,7 +66,7 @@ object SignatureScorer {
         val discriminative = breakdown.keys.any { it != "window_kind" }
         var score = if (totalWeight > 0f) weighted / totalWeight else 1f
         if (spec.mustNotHave.isNotEmpty()) {
-            val bad = spec.mustNotHave.count { m -> snap.nodes.any { nodeMatches(m, it) } }
+            val bad = spec.mustNotHave.count { m -> snap.appNodes().any { nodeMatches(m, it) } }
             val penalty = GuidanceConfig.PENALTY_MUST_NOT_HAVE * bad / spec.mustNotHave.size
             breakdown["must_not_have"] = penalty
             score -= penalty
@@ -76,14 +76,51 @@ object SignatureScorer {
         return ScoreResult(score, bandOf(score, matchAt), breakdown, informative = discriminative || spec.mustNotHave.isNotEmpty())
     }
 
+    /**
+     * A matcher is satisfied by one node, or (for toggles) by a label node plus a checkable node in
+     * the same row: real Settings rows put the text on a TextView and the state on an unlabeled Switch.
+     */
+    fun matcherSatisfied(m: NodeMatcherDto, snap: ScreenSnapshot): Boolean {
+        val nodes = snap.appNodes()
+        if (nodes.any { nodeMatches(m, it) }) return true
+        val wantsState = m.role != null || m.checked != null
+        val hasLabel = m.textAny.isNotEmpty() || m.descAny.isNotEmpty()
+        if (!wantsState || !hasLabel) return false
+        val labelPart = m.copy(role = null, checked = null, classAny = emptyList(), enabled = null)
+        val statePart = NodeMatcherDto(role = m.role, checked = m.checked, classAny = m.classAny, enabled = m.enabled)
+        val labels = nodes.filter { nodeMatches(labelPart, it) }
+        val states = nodes.filter { it.checked != null && nodeMatches(statePart, it) }
+        return labels.any { l -> states.any { t -> sameRow(l, t) } }
+    }
+
+    /** Same list row: shared clickable ancestor or parent, or vertically overlapping bounds. */
+    fun sameRow(a: SnapNode, b: SnapNode): Boolean =
+        (a.clickableAncestorId != null && a.clickableAncestorId == b.clickableAncestorId) ||
+            (a.parentId != null && a.parentId == b.parentId) ||
+            a.clickableAncestorId == b.id || b.clickableAncestorId == a.id ||
+            (a.boundsNorm.size >= 4 && b.boundsNorm.size >= 4 && a.boundsNorm[1] < b.boundsNorm[3] && b.boundsNorm[1] < a.boundsNorm[3])
+
     fun bandOf(score: Float, matchAt: Float = GuidanceConfig.SIGNATURE_MATCH_THRESHOLD): Band = when {
         score >= matchAt -> Band.MATCH
         score >= GuidanceConfig.SIGNATURE_AMBIGUOUS_THRESHOLD -> Band.AMBIGUOUS
         else -> Band.MISMATCH
     }
 
-    fun packageMatches(actual: String, expected: String): Boolean =
-        actual == expected || (expected.isNotEmpty() && actual.startsWith("$expected."))
+    /** Recipe placeholder for "the home screen", whatever launcher the phone uses. */
+    const val LAUNCHER_PLACEHOLDER = "com.android.launcher"
+
+    /** The device's real home/launcher packages (resolved from the HOME intent by the service). */
+    @Volatile
+    var launcherPackages: Set<String> = emptySet()
+
+    fun packageMatches(actual: String, expected: String): Boolean {
+        if (actual == expected || (expected.isNotEmpty() && actual.startsWith("$expected."))) return true
+        if (ai.saarthi.resolve.PostconditionEvaluator.matchesPackage(actual, expected)) return true
+        if (expected == LAUNCHER_PLACEHOLDER) {
+            return actual in launcherPackages || "launcher" in actual || actual.endsWith(".home")
+        }
+        return false
+    }
 
     fun nodeMatches(m: NodeMatcherDto, n: SnapNode): Boolean {
         if (!n.visible) return false

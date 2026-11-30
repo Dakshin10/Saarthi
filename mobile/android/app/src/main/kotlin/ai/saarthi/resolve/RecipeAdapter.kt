@@ -41,6 +41,7 @@ object RecipeAdapter {
         val completionPackage: String?,
         val disabledHint: Map<String, String>,
         val loadingMarkers: List<NodeMatcherDto>,
+        val post: PostSpec? = null,
     )
 
     fun parseStepsJson(stepsJson: String, defaultPackage: String? = null): List<ParsedStep> {
@@ -96,6 +97,7 @@ object RecipeAdapter {
             completionPackage = completionPkg,
             disabledHint = stringMap(obj.optJSONObject("disabled_hint")),
             loadingMarkers = nodeMatchers(obj.optJSONArray("loading_markers")),
+            post = PostSpec.fromJson(postObj),
         )
     }
 
@@ -123,6 +125,7 @@ object RecipeAdapter {
             instructions = step.instructions,
             disabledHint = step.disabledHint,
             loadingMarkers = step.loadingMarkers,
+            post = step.post,
         )
 
     fun parseNavigatorSteps(stepsJson: String, language: String, defaultPackage: String? = null): List<GuidanceStepNavigator.StepSpec> =
