@@ -1,0 +1,48 @@
+{
+  "schema": "saarthi.kb_retrieval_eval",
+  "tasks_evaluated": 35,
+  "synthetic_per_bucket": 10,
+  "zero_leakage_held_out": true,
+  "buckets": {
+    "en": {
+      "queries": 49,
+      "top1_hits": 43,
+      "top3_hits": 46,
+      "top1_accuracy": 0.8776,
+      "top3_accuracy": 0.9388
+    },
+    "ta": {
+      "queries": 36,
+      "top1_hits": 20,
+      "top3_hits": 26,
+      "top1_accuracy": 0.5556,
+      "top3_accuracy": 0.7222
+    },
+    "hi": {
+      "queries": 36,
+      "top1_hits": 30,
+      "top3_hits": 35,
+      "top1_accuracy": 0.8333,
+      "top3_accuracy": 0.9722
+    },
+    "tanglish": {
+      "queries": 36,
+      "top1_hits": 30,
+      "top3_hits": 35,
+      "top1_accuracy": 0.8333,
+      "top3_accuracy": 0.9722
+    },
+    "hinglish": {
+      "queries": 36,
+      "top1_hits": 32,
+      "top3_hits": 34,
+      "top1_accuracy": 0.8889,
+      "top3_accuracy": 0.9444
+    }
+  },
+  "overall": {
+    "queries": 193,
+    "top1_accuracy": 0.8031,
+    "top3_accuracy": 0.9119
+  }
+}

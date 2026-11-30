@@ -11,7 +11,7 @@ from app.agent.nodes.intent import answer_node, clarify_node, intent_node
 from app.agent.nodes.plan import confirm_node, plan_node
 from app.agent.schemas import Plan, Preferences
 from app.agent.state import SessionState
-from app.integrations.gemini import call_gemini_structured
+from app.integrations.groq_client import call_groq_structured
 from app.recipes.loader import load_all_recipes
 
 
@@ -53,7 +53,7 @@ async def test_intent_routing_classes(
         "chips": [],
     }
     with patch(
-        "app.agent.nodes.intent.call_gemini_structured",
+        "app.agent.nodes.intent.call_groq_structured",
         new=AsyncMock(return_value=mock_resp),
     ):
         out = await intent_node(state)
@@ -84,7 +84,7 @@ async def test_ambiguous_app_asks_with_chips_j7() -> None:
         "chips": ["WhatsApp", "Phone Settings"],
     }
     with patch(
-        "app.agent.nodes.intent.call_gemini_structured",
+        "app.agent.nodes.intent.call_groq_structured",
         new=AsyncMock(return_value=mock_resp),
     ):
         out = await intent_node(state)
@@ -93,28 +93,47 @@ async def test_ambiguous_app_asks_with_chips_j7() -> None:
 
 
 @pytest.mark.asyncio
-async def test_invalid_json_retries_once_then_safe_ask_h4() -> None:
-    """Invalid JSON from mocked Gemini -> one retry with error -> safe ASK if still invalid (H4)."""
-    bad_resp_1 = MagicMock(text="NOT JSON {{{")
-    bad_resp_2 = MagicMock(text="STILL NOT JSON")
-    mock_model = MagicMock()
-    mock_model.generate_content = MagicMock(side_effect=[bad_resp_1, bad_resp_2])
+async def test_invalid_json_retries_once_then_safe_ask_h4(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invalid JSON from mocked Groq -> one retry with error -> safe ASK if still invalid (H4)."""
+    from app.core import config as app_config
 
-    with patch("google.generativeai.configure"), patch(
-        "google.generativeai.GenerativeModel", return_value=mock_model
-    ), patch("google.generativeai.GenerationConfig"):
-        res = await call_gemini_structured("test prompt", {})
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    old_settings = app_config._settings
+    app_config._settings = None
+
+    bad_resp_1 = MagicMock(status_code=200)
+    bad_resp_1.json = MagicMock(
+        return_value={"choices": [{"message": {"content": "NOT JSON {{{"}}]}
+    )
+    bad_resp_2 = MagicMock(status_code=200)
+    bad_resp_2.json = MagicMock(
+        return_value={"choices": [{"message": {"content": "STILL NOT JSON"}}]}
+    )
+    post_mock = AsyncMock(side_effect=[bad_resp_1, bad_resp_2])
+    mock_client = MagicMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = post_mock
+
+    try:
+        with patch("app.llm.groq.httpx.AsyncClient", return_value=mock_client):
+            res = await call_groq_structured("test prompt", {})
+    finally:
+        app_config._settings = old_settings
 
     assert res is None
-    assert mock_model.generate_content.call_count == 2
+    assert post_mock.call_count == 2
     # Retry prompt includes the error
-    second_call_prompt = mock_model.generate_content.call_args_list[1][0][0]
-    assert "not valid JSON" in second_call_prompt
+    second_call_kwargs = post_mock.call_args_list[1].kwargs
+    messages = second_call_kwargs["json"]["messages"]
+    assert "not valid JSON" in messages[-1]["content"]
 
     # When intent_node receives None, it returns a safe ASK
     state = SessionState(transcript="help me")
     with patch(
-        "app.agent.nodes.intent.call_gemini_structured",
+        "app.agent.nodes.intent.call_groq_structured",
         new=AsyncMock(return_value=None),
     ):
         out = await intent_node(state)
@@ -123,24 +142,24 @@ async def test_invalid_json_retries_once_then_safe_ask_h4() -> None:
 
 @pytest.mark.asyncio
 async def test_timeout_preserves_state_and_returns_graceful_speak_h3() -> None:
-    """Timeout from mocked Gemini -> graceful SPEAK; task state preserved (H3)."""
+    """Timeout from mocked Groq -> graceful SPEAK; task state preserved (H3)."""
     state = SessionState(
         session_id="sess_1",
-        transcript="WhatsApp-la font size perusa maathanum",
-        app="WhatsApp",
-        goal="increase font size",
+        transcript="Open some custom unindexed app",
+        app="UnindexedApp",
+        goal="do custom task",
         current_step=2,
     )
-    with patch(
-        "app.agent.nodes.plan.call_gemini_structured",
-        new=AsyncMock(return_value=None),
+    with (
+        patch("app.agent.nodes.plan.plan_from_nav_kb", new=AsyncMock(return_value=None)),
+        patch("app.agent.nodes.plan.call_groq_structured", new=AsyncMock(return_value=None)),
     ):
         out = await plan_node(state)
 
     assert out["directive"]["type"] == "SPEAK"
     # Existing task state fields are untouched
     assert state.current_step == 2
-    assert state.app == "WhatsApp"
+    assert state.app == "UnindexedApp"
 
 
 @pytest.mark.asyncio

@@ -34,7 +34,9 @@ from app.db.models import (
     NavElementRow,
     NavScreenRow,
 )
-from app.integrations.gemini import GeminiRateLimitedError, embed_text
+from app.integrations.embedder import get_embedder
+from app.integrations.groq_client import GroqRateLimitedError, embed_text
+from app.nav.fingerprint import compute_fuzzy_fingerprint
 from app.nav.search import destination_embedding_text
 from app.recipes.loader import load_all_recipes
 
@@ -61,10 +63,87 @@ _RECIPE_META: dict[str, dict[str, Any]] = {
                 "WhatsApp फ़ॉन्ट का आकार बढ़ाएँ",
                 "WhatsApp में लिखावट बड़ी करें",
                 "चैट का टेक्स्ट बड़ा करना है",
+                "अक्षर बड़े करें",
                 "फ़ॉन्ट साइज़ बदलें",
+            ],
+            "ta_roman": [
+                "WhatsApp-la font size perusa maathanum",
+                "ezhuthu perusa pannanum",
+                "chat text size perusa vai",
+            ],
+            "hi_roman": [
+                "WhatsApp me font bada karna hai",
+                "akshar bade karo",
+                "likhawat badi karni hai",
             ],
         },
         "target_control_step_id": "s6",
+    },
+    "whatsapp.notifications.v1": {
+        "display_name": "WhatsApp",
+        "destination_id": "wa.settings.notifications",
+        "breadcrumb": "WhatsApp > Settings > Notifications",
+        "descriptions": {
+            "en": [
+                "turn off WhatsApp notifications",
+                "stop WhatsApp message alert sounds",
+                "change WhatsApp notification settings",
+            ],
+            "ta": [
+                "WhatsApp அறிவிப்புகளை நிறுத்து",
+                "WhatsApp நோட்டிபிகேஷன் சத்தம் நிறுத்து",
+                "செய்தி ஒலி அமைப்பு மாற்று",
+            ],
+            "hi": [
+                "WhatsApp नोटिफिकेशन बंद करें",
+                "WhatsApp संदेश आवाज़ बंद करें",
+                "अलर्ट टोन बदलें",
+            ],
+            "ta_roman": [
+                "notification off pannanum",
+                "WhatsApp alert satham niruthu",
+                "message sound maaththu",
+            ],
+            "hi_roman": [
+                "notification band karo",
+                "WhatsApp message awaaz band karo",
+                "alert tone badlo",
+            ],
+        },
+        "target_control_step_id": "n5",
+    },
+    "whatsapp.wallpaper.v1": {
+        "display_name": "WhatsApp",
+        "destination_id": "wa.settings.chats.wallpaper",
+        "breadcrumb": "WhatsApp > Settings > Chats > Wallpaper",
+        "descriptions": {
+            "en": [
+                "change wallpaper in WhatsApp",
+                "change WhatsApp chat background",
+                "set new background picture in WhatsApp",
+            ],
+            "ta": [
+                "WhatsApp வால்பேப்பர் மாற்று",
+                "WhatsApp பின்னணி படம் மாற்று",
+                "அரட்டை பின்னணி மாற்று",
+            ],
+            "hi": [
+                "WhatsApp में वॉलपेपर बदलें",
+                "WhatsApp चैट का बैकग्राउंड बदलें",
+                "चैट स्क्रीन की तस्वीर बदलें",
+            ],
+            "ta_roman": [
+                "wallpaper maaththanum",
+                "WhatsApp background photo maaththu",
+                "chat wallpaper vai",
+            ],
+            "hi_roman": [
+                "wallpaper badalna hai",
+                "WhatsApp chat background badlo",
+                "naya wallpaper lagao",
+            ],
+        },
+        "target_control_step_id": "w6",
     },
     "settings.display_font_size.v1": {
         "display_name": "Settings",
@@ -87,8 +166,29 @@ _RECIPE_META: dict[str, dict[str, Any]] = {
                 "स्क्रीन पर अक्षर बड़े करने हैं",
                 "फ़ॉन्ट का आकार बढ़ाएँ",
             ],
+            "ta_roman": [
+                "phone ezhuthu perusa pannanum",
+                "screen text size perusa maaththu",
+            ],
+            "hi_roman": [
+                "phone ka font bada karo",
+                "screen ke akshar bade karne hain",
+            ],
         },
         "target_control_step_id": None,
+    },
+    "settings.wifi.v1": {
+        "display_name": "Settings",
+        "destination_id": "settings.network.wifi",
+        "breadcrumb": "Settings > Network & internet > Wi-Fi",
+        "descriptions": {
+            "en": ["turn on Wi-Fi", "enable Wi-Fi", "connect to Wi-Fi"],
+            "ta": ["Wi-Fi ஆன் செய்", "வைஃபை இயக்கு"],
+            "hi": ["Wi-Fi चालू करें", "वाई-फाई ऑन करें"],
+            "ta_roman": ["wifi on pannanum", "wifi podu"],
+            "hi_roman": ["wifi chalu karo", "wifi on karo"],
+        },
+        "target_control_step_id": "w4",
     },
 }
 
@@ -217,6 +317,7 @@ async def upsert_nav_screen(
         )
     )
     now = datetime.now(tz=UTC)
+    fuzzy_fp = compute_fuzzy_fingerprint(screen.elements) if screen.elements else None
     row = res.scalar_one_or_none()
     if row is None:
         row = NavScreenRow(
@@ -226,6 +327,7 @@ async def upsert_nav_screen(
             oem=app_row.oem,
             system_lang=app_row.system_lang,
             signature=screen.signature,
+            fuzzy_fingerprint=fuzzy_fp,
             breadcrumb=screen.breadcrumb,
             window_class=screen.window_class,
             is_sensitive=screen.is_sensitive,
@@ -236,6 +338,8 @@ async def upsert_nav_screen(
         db.add(row)
         await db.flush()
     else:
+        if fuzzy_fp:
+            row.fuzzy_fingerprint = fuzzy_fp
         if screen.breadcrumb:
             row.breadcrumb = screen.breadcrumb
         row.is_sensitive = row.is_sensitive or screen.is_sensitive
@@ -324,6 +428,7 @@ async def upsert_nav_edge(
             status=edge.status.value,
             step_caption=edge.step_caption,
             speech_text=edge.speech_text,
+            locale_independent=edge.locale_independent,
         )
         db.add(row)
         await db.flush()
@@ -335,6 +440,8 @@ async def upsert_nav_edge(
             row.step_caption = edge.step_caption
         if edge.speech_text:
             row.speech_text = edge.speech_text
+        if edge.locale_independent:
+            row.locale_independent = True
         row.last_verified = now
     return row
 
@@ -343,7 +450,10 @@ async def upsert_nav_destination(
     db: AsyncSession,
     app_row: NavAppRow,
     dest: NavDestination,
-    embedding: list[float] | None,
+    embedding: list[float] | None = None,
+    *,
+    embedding_model: str | None = None,
+    embedding_version: str | None = None,
 ) -> NavDestinationRow:
     res = await db.execute(
         select(NavDestinationRow).where(
@@ -355,6 +465,9 @@ async def upsert_nav_destination(
     row = res.scalar_one_or_none()
     ctrl_json = dest.target_control.model_dump_json() if dest.target_control else None
     desc_json = dest.descriptions.model_dump_json()
+    embedder = get_embedder()
+    resolved_model = embedding_model or embedder.model_name if embedding is not None else None
+    resolved_version = embedding_version or embedder.version if embedding is not None else None
     if row is None:
         row = NavDestinationRow(
             id=dest.id,
@@ -368,6 +481,8 @@ async def upsert_nav_destination(
             breadcrumb=dest.breadcrumb,
             descriptions_json=desc_json,
             embedding=embedding,
+            embedding_model=resolved_model,
+            embedding_version=resolved_version,
             sensitive=dest.sensitive,
             source=dest.source.value,
             needs_review=dest.needs_review,
@@ -383,6 +498,8 @@ async def upsert_nav_destination(
         row.descriptions_json = desc_json
         if embedding is not None:
             row.embedding = embedding
+            row.embedding_model = resolved_model
+            row.embedding_version = resolved_version
         row.sensitive = dest.sensitive
         row.needs_review = dest.needs_review
         row.updated_at = now
@@ -416,7 +533,7 @@ async def import_all_recipes(
         app = NavApp(
             package=pkg,
             display_name=display_name,
-            version_range=str(recipe.get("version", "*")),
+            version_range="*",
             oem="generic",
             system_lang="en",
         )
@@ -522,7 +639,7 @@ async def import_all_recipes(
                 embedding = await embed_text(
                     destination_embedding_text(dest), task_type="RETRIEVAL_DOCUMENT"
                 )
-            except GeminiRateLimitedError:
+            except GroqRateLimitedError:
                 embedding = None
 
         await upsert_nav_destination(db, app_row, dest, embedding)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -28,9 +29,11 @@ class TtsSpeaker(
     private var lastLocale: Locale = Locale("ta", "IN")
     private var pendingText: String? = null
     private var pendingLocale: Locale = lastLocale
+    var onSpeakingStateChanged: ((Boolean) -> Unit)? = null
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    private var mediaPlayer: MediaPlayer? = null
 
     fun init(onReady: (Boolean) -> Unit = {}) {
         tts = TextToSpeech(context) { status ->
@@ -38,10 +41,18 @@ class TtsSpeaker(
             if (ready) {
                 tts?.setSpeechRate(speechRate)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) { abandonFocus() }
+                    override fun onStart(utteranceId: String?) {
+                        onSpeakingStateChanged?.invoke(true)
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        abandonFocus()
+                        onSpeakingStateChanged?.invoke(false)
+                    }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { abandonFocus() }
+                    override fun onError(utteranceId: String?) {
+                        abandonFocus()
+                        onSpeakingStateChanged?.invoke(false)
+                    }
                 })
                 val queued = pendingText
                 val queuedLocale = pendingLocale
@@ -63,19 +74,65 @@ class TtsSpeaker(
 
     fun isHindiAvailable(): Boolean = isLocaleAvailable(Locale("hi", "IN"))
 
-    fun speak(text: String, locale: Locale = lastLocale) {
+    fun speak(text: String, locale: Locale = lastLocale, audioUrl: String? = null) {
         if (text.isBlank()) return
         lastSpokenText = text
         lastLocale = locale
         if (isListeningCheck()) return
+
+        if (!audioUrl.isNullOrBlank() && tryPlayCachedAudio(audioUrl)) {
+            return
+        }
+        speakViaAndroidTts(text, locale)
+    }
+
+    private fun tryPlayCachedAudio(audioUrl: String): Boolean {
+        return try {
+            stopMediaPlayer()
+            requestDuckFocus()
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                setDataSource(audioUrl)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener { abandonFocus() }
+                setOnErrorListener { _, _, _ ->
+                    abandonFocus()
+                    lastSpokenText?.let { speakViaAndroidTts(it, lastLocale) }
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = player
+            true
+        } catch (_: Exception) {
+            stopMediaPlayer()
+            false
+        }
+    }
+
+    private fun stopMediaPlayer() {
+        runCatching {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+        }
+        mediaPlayer = null
+    }
+
+    private fun speakViaAndroidTts(text: String, locale: Locale) {
         if (!ready) {
             pendingText = text
             pendingLocale = locale
             return
         }
+        val scriptSafeLocale = IndianLanguageScript.safeTtsLocale(text, locale)
         val targetLocale = when {
-            isLocaleAvailable(locale) -> locale
-            locale.language == "en" -> Locale.ENGLISH
+            isLocaleAvailable(scriptSafeLocale) -> scriptSafeLocale
+            scriptSafeLocale.language == "en" -> Locale.ENGLISH
             else -> Locale("en", "IN")
         }
         tts?.language = targetLocale
@@ -89,6 +146,11 @@ class TtsSpeaker(
         }
     }
 
+    /** True while Android TTS or cached audio is still playing. */
+    fun isSpeaking(): Boolean =
+        tts?.isSpeaking == true || runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false) ||
+            pendingText != null
+
     fun repeat() {
         lastSpokenText?.let { speak(it, lastLocale) }
     }
@@ -100,8 +162,10 @@ class TtsSpeaker(
 
     fun stop() {
         pendingText = null
+        stopMediaPlayer()
         tts?.stop()
         abandonFocus()
+        onSpeakingStateChanged?.invoke(false)
     }
 
     fun shutdown() {

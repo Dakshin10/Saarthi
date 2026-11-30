@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/ScreenSpec.json",
+  "title": "ScreenSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "package": { "type": ["string", "null"] },
+    "window_kind": {
+      "type": "string",
+      "enum": ["APPLICATION", "DIALOG", "POPUP_MENU", "BOTTOM_SHEET", "SYSTEM", "ANY"],
+      "default": "ANY"
+    },
+    "activity_hint": { "type": ["string", "null"] },
+    "title_any": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "must_have": {
+      "type": "array",
+      "items": { "$ref": "NodeMatcher.json" },
+      "default": []
+    },
+    "must_not_have": {
+      "type": "array",
+      "items": { "$ref": "NodeMatcher.json" },
+      "default": []
+    },
+    "fingerprint": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "min_score": { "type": ["number", "null"] }
+  }
+}

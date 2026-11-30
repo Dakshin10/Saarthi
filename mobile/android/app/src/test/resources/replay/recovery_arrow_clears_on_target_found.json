@@ -1,0 +1,48 @@
+{
+  "format": "saarthi.replay.v1",
+  "description": "Part A1.6: User goes to an unknown screen (triggers ShowBack + recovery notice), then returns to step 1 screen -> Effect.ClearRecovery must fire so arrows/notices clear.",
+  "recipe": "settings/display_font_size_v1.json",
+  "start_index": 1,
+  "lang": "en",
+  "snapshots": [
+    {
+      "snapshot_id": 501,
+      "package": "com.android.settings",
+      "activity": "UnknownSubActivity",
+      "ime": false,
+      "windows": [
+        { "kind": "APPLICATION", "package": "com.android.settings", "layer": 0, "bounds": [0, 0, 1, 1], "ime": false }
+      ],
+      "nodes": [
+        { "id": "t", "rid": "com.android.settings:id/toolbar_title", "cls": "android.widget.TextView", "role": "text", "text": "Privacy", "desc": null, "bounds": [0.15, 0.04, 0.7, 0.09], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": true, "loading": false, "window": "APPLICATION" },
+        { "id": "b", "rid": null, "cls": "android.widget.ImageButton", "role": "image_button", "text": null, "desc": "Navigate up", "bounds": [0.02, 0.04, 0.12, 0.09], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    },
+    {
+      "snapshot_id": 502,
+      "package": "com.android.settings",
+      "activity": "SettingsHomepageActivity",
+      "ime": false,
+      "windows": [
+        { "kind": "APPLICATION", "package": "com.android.settings", "layer": 0, "bounds": [0, 0, 1, 1], "ime": false }
+      ],
+      "nodes": [
+        { "id": "t2", "rid": "com.android.settings:id/toolbar_title", "cls": "android.widget.TextView", "role": "text", "text": "Settings", "desc": null, "bounds": [0.15, 0.04, 0.7, 0.09], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": true, "loading": false, "window": "APPLICATION" },
+        { "id": "fs", "rid": "android:id/title", "cls": "android.widget.LinearLayout", "role": "list_item", "text": "Display", "desc": null, "bounds": [0.05, 0.3, 0.95, 0.38], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    }
+  ],
+  "timeline": [
+    { "t_ms": 0, "event": "screen", "snapshot": 1 },
+    { "t_ms": 600, "event": "tap", "attribution": "TAP_OTHER", "summary": "Privacy" },
+    { "t_ms": 620, "event": "screen", "snapshot": 0 },
+    { "t_ms": 1400, "event": "screen", "snapshot": 1 },
+    { "t_ms": 2000, "event": "end" }
+  ],
+  "expect": {
+    "completed": false,
+    "final_index": 1,
+    "max_wrong_verdicts": 1,
+    "cleared_recovery": true
+  }
+}

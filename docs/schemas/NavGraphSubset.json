@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saarthi.ai/schemas/NavGraphSubset.json",
+  "title": "NavGraphSubset",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["package", "nodes", "edges"],
+  "properties": {
+    "package": { "type": "string" },
+    "version_range": { "type": "string", "default": "*" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["signature", "screen_spec"],
+        "properties": {
+          "signature": { "type": "string" },
+          "screen_spec": { "$ref": "ScreenSpec.json" },
+          "breadcrumb": { "type": ["string", "null"] },
+          "is_terminal": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from_signature", "to_signature", "target"],
+        "properties": {
+          "from_signature": { "type": "string" },
+          "to_signature": { "type": "string" },
+          "target": { "$ref": "TargetSpec.json" },
+          "action": { "type": "string", "default": "TAP" },
+          "instructions": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} },
+          "cost": { "type": "number", "default": 1.0 }
+        }
+      }
+    }
+  }
+}

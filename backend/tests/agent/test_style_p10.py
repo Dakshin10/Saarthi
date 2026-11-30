@@ -103,15 +103,15 @@ async def test_usage_anomaly_revokes_tokens_and_forces_reregistration() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_429_returns_fast_path_only_message_h5() -> None:
-    """Gemini 429 raises GeminiRateLimitedError -> fast_path_only SpeakDirective."""
+async def test_groq_429_returns_fast_path_only_message_h5() -> None:
+    """Groq 429 raises GroqRateLimitedError -> fast_path_only SpeakDirective."""
     from app.core.config import get_settings
-    from app.integrations.gemini import GeminiRateLimitedError
+    from app.integrations.groq_client import GroqRateLimitedError
 
     await init_db()
     settings = get_settings()
-    orig_key = settings.gemini_api_key
-    settings.gemini_api_key = "live-test-mocked"
+    orig_key = settings.groq_api_key
+    settings.groq_api_key = "live-test-mocked"
     try:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
@@ -122,8 +122,8 @@ async def test_gemini_429_returns_fast_path_only_message_h5() -> None:
             session_id = sess.json()["session_id"]
 
             with patch(
-                "app.agent.nodes.intent.call_gemini_structured",
-                new=AsyncMock(side_effect=GeminiRateLimitedError("429")),
+                "app.agent.nodes.intent.call_groq_structured",
+                new=AsyncMock(side_effect=GroqRateLimitedError("429")),
             ):
                 resp = await client.post(
                     f"/v1/sessions/{session_id}/events",
@@ -138,5 +138,5 @@ async def test_gemini_429_returns_fast_path_only_message_h5() -> None:
             assert resp.json()["directive"]["type"] == "SPEAK"
             assert "quick guide mode" in resp.json()["directive"]["caption_text"].lower()
     finally:
-        settings.gemini_api_key = orig_key
+        settings.groq_api_key = orig_key
 

@@ -18,6 +18,11 @@ void main() {
     expect(find.text('हिन्दी'), findsOneWidget);
     expect(find.text('Visual fallback (opt-in)'), findsOneWidget);
     expect(find.text('Share contact names'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Simple Home Screen'), 150);
+    expect(find.text('Simple Home Screen'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Live AI Server URL'), 150);
+    expect(find.text('Live AI Server URL'), findsOneWidget);
+    expect(find.byKey(const Key('server_url_field')), findsOneWidget);
   });
 
   testWidgets('HistoryScreen shows outcomes only', (tester) async {
@@ -45,6 +50,7 @@ void main() {
     expect(find.text('Accessibility is turned off'), findsOneWidget);
     expect(find.text('Ask Saarthi'), findsOneWidget);
     expect(find.text('Message Chat'), findsOneWidget);
+    expect(find.text('Common tasks'), findsNothing);
     expect(find.text('சாரதியிடம் கேளுங்கள்'), findsNothing);
 
     await tester.tap(find.text('हिन्दी'));

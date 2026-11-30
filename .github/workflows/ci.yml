@@ -32,7 +32,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+asyncpg://saarthi:saarthi_dev@localhost:5432/saarthi
       WISPR_ORG_KEY: ci-placeholder
-      GEMINI_API_KEY: ci-placeholder
+      GROQ_API_KEY: ci-placeholder
       JWT_SECRET: ci-test-secret
       APP_ENV: test
 
@@ -56,10 +56,14 @@ jobs:
         run: ruff check .
 
       - name: Mypy type check
-        run: mypy app || true   # non-blocking until P2 stubs land
+        run: mypy --strict app
 
       - name: Pytest
         run: pytest --tb=short -q
+
+      - name: Offline Eval Regression Gate
+        working-directory: .
+        run: python eval/report.py --mode offline --gate
 
   secrets-scan:
     name: Secrets scan (G1)
@@ -68,6 +72,40 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run check_secrets.sh
         run: bash scripts/check_secrets.sh
+
+  guide-only:
+    name: Guide-only gate (no performAction / dispatchGesture / performGlobalAction)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run check_guide_only.sh
+        run: bash scripts/check_guide_only.sh
+
+  android:
+    name: Android — unit tests + release Teach/crawler check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.x"
+          channel: stable
+      # Writes mobile/android/local.properties (flutter.sdk), which settings.gradle needs.
+      - name: Flutter pub get
+        working-directory: mobile
+        run: flutter pub get
+      - name: Gradle unit tests
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --console=plain
+      - name: Verify no Teach Mode / crawler in release
+        working-directory: mobile/android
+        run: ./gradlew :app:verifyNoTeachModeInRelease --console=plain
 
   flutter:
     name: Flutter — analyze + test

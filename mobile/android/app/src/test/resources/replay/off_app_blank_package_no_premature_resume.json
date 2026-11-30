@@ -1,0 +1,42 @@
+{
+  "format": "saarthi.replay.v1",
+  "description": "Part A1.7: After PausedOffApp (user went home or back into Saarthi where own package is filtered to ''), empty-package snapshot must Hold paused and never emit ResumeFromPause until returning to target app.",
+  "recipe": "settings/wifi_enable_v1.json",
+  "start_index": 1,
+  "lang": "en",
+  "snapshots": [
+    {
+      "snapshot_id": 601,
+      "package": "com.other.unrelatedapp",
+      "activity": "OtherActivity",
+      "ime": false,
+      "windows": [
+        { "kind": "APPLICATION", "package": "com.other.unrelatedapp", "layer": 0, "bounds": [0, 0, 1, 1], "ime": false }
+      ],
+      "nodes": [
+        { "id": "x", "rid": null, "cls": "android.widget.TextView", "role": "text", "text": "Unrelated", "desc": null, "bounds": [0.1, 0.2, 0.8, 0.3], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    },
+    {
+      "snapshot_id": 602,
+      "package": "",
+      "activity": "ai.saarthi.MainActivity",
+      "ime": false,
+      "windows": [
+        { "kind": "SYSTEM", "package": "com.android.systemui", "layer": 1, "bounds": [0, 0, 1, 0.04], "ime": false }
+      ],
+      "nodes": []
+    }
+  ],
+  "timeline": [
+    { "t_ms": 0, "event": "screen", "snapshot": 0 },
+    { "t_ms": 4800, "event": "screen", "snapshot": 1 },
+    { "t_ms": 6000, "event": "end" }
+  ],
+  "expect": {
+    "completed": false,
+    "final_index": 1,
+    "max_wrong_verdicts": 1,
+    "stays_paused": true
+  }
+}

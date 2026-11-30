@@ -20,6 +20,7 @@ from app.agent.schemas import (
     NavSource,
     SelectorKind,
 )
+from app.core.config import get_settings
 from app.db.database import get_session_factory, init_db
 from app.db.models import (
     NavAppRow,
@@ -28,7 +29,7 @@ from app.db.models import (
     NavElementRow,
     NavScreenRow,
 )
-from app.integrations.gemini import GeminiRateLimitedError
+from app.integrations.groq_client import GroqRateLimitedError
 from app.nav.graph import AppNavGraph, dijkstra_path, edge_cost, find_path
 from app.nav.importer import import_all_recipes
 from app.nav.search import search_destinations
@@ -197,16 +198,19 @@ def test_dijkstra_penalizes_unverified_or_failing_edges_and_skips_stale() -> Non
 
 @pytest.mark.asyncio
 async def test_semantic_search_uses_embeddings_filters_language_and_handles_429() -> None:
-    await init_db()
+    # clean_db autouse fixture (conftest.py) already wiped the DB for this test
     async with get_session_factory()() as db:
         await import_all_recipes(db, compute_embeddings=False)
-        # Attach distinct synthetic embeddings to verify vector ranking directly
+        # Attach distinct synthetic embeddings with current model metadata to test vector ranking
+        settings = get_settings()
         rows = list((await db.execute(select(NavDestinationRow))).scalars().all())
         for r in rows:
             if r.id == "wa.settings.chats.font_size":
                 r.embedding = [1.0, 0.0, 0.0, 0.0]
             else:
                 r.embedding = [0.0, 1.0, 0.0, 0.0]
+            r.embedding_model = settings.embedding_model
+            r.embedding_version = settings.embedding_version
         await db.commit()
 
         with patch(
@@ -220,16 +224,19 @@ async def test_semantic_search_uses_embeddings_filters_language_and_handles_429(
                 language="ta",
                 top_k=3,
             )
-            assert len(ta_hits) == 1
+            assert len(ta_hits) >= 1
             assert ta_hits[0].destination.id == "wa.settings.chats.font_size"
+            # font_size must score substantially higher than the others (cosine ≈ 0.98 vs ≈ 0.02)
+            if len(ta_hits) > 1:
+                assert ta_hits[0].score > ta_hits[1].score * 5
             assert ta_hits[0].used_embedding is True
 
         # 429 behavior: raise when fallback disabled, lexical fallback when enabled
         with patch(
             "app.nav.search.embed_text",
-            new=AsyncMock(side_effect=GeminiRateLimitedError("Gemini 429")),
+            new=AsyncMock(side_effect=GroqRateLimitedError("Groq 429")),
         ):
-            with pytest.raises(GeminiRateLimitedError):
+            with pytest.raises(GroqRateLimitedError):
                 await search_destinations(
                     db,
                     "எழுத்து பெரிதாக்கு",

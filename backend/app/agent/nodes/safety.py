@@ -5,7 +5,13 @@ from typing import Any
 
 from app.agent.schemas import AskDirective, HoldDirective, SpeakDirective
 from app.agent.state import SessionState
-from app.safety.policy import RiskTier, compute_risk_tier, is_refused_intent
+from app.safety.policy import (
+    RiskTier,
+    blocks_irreversible_jump,
+    compute_risk_tier,
+    is_refused_intent,
+    veto_step_reason,
+)
 
 _EMERGENCY_KEYWORDS = frozenset(["ambulance", "police", "fire", "emergency", "112", "108"])
 
@@ -97,14 +103,47 @@ async def safety_node(state: SessionState) -> dict[str, Any]:
         target_label = (
             (target_el.get("text") or target_el.get("desc")) if target_el else None
         )
-        # Also check current plan step's model risk
+        # Check current plan step against server-side safety veto list
         model_risk: RiskTier = "none"
+        step_veto: str | None = None
         if state.plan:
             steps = state.plan.get("steps") or []
             if 0 <= state.current_step < len(steps):
-                raw_risk = steps[state.current_step].get("risk", "none")
+                cur_step = steps[state.current_step]
+                raw_risk = cur_step.get("risk", "none")
                 if raw_risk in ("none", "low", "medium", "high"):
                     model_risk = raw_risk
+                filled_texts = {
+                    str(e.get("view_id") or ""): str(e.get("text") or "")
+                    for e in elements
+                    if e.get("view_id")
+                }
+                if blocks_irreversible_jump(steps, state.current_step, filled_texts):
+                    return {
+                        "directive": HoldDirective(
+                            reason="irreversible_jump_blocked",
+                            speech_text=(
+                                "Mundhaiya thagavalgalai nirappiyadhum idhai thodungal."
+                            ),
+                            caption_text="Please fill the earlier fields before tapping this.",
+                        ).model_dump()
+                    }
+                step_veto = veto_step_reason(
+                    labels=list((cur_step.get("target_spec") or {}).get("labels") or []),
+                    caption_text=cur_step.get("caption_text"),
+                    instruction_key=cur_step.get("instruction_key"),
+                    package=state.snapshot.get("package"),
+                )
+        if step_veto is not None:
+            return {
+                "directive": HoldDirective(
+                    reason=step_veto,
+                    speech_text=(
+                        "Idhu mukkiyamana seyal. Neenga dhaan paathu thodanum."
+                    ),
+                    caption_text="Restricted action — please review and tap yourself.",
+                ).model_dump()
+            }
 
         effective_risk = compute_risk_tier(
             target_label,

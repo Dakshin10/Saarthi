@@ -26,6 +26,9 @@ class SessionState(BaseModel):
     goal: str | None = None
     plan: dict[str, Any] | None = None
     plan_version: int = 1
+    plan_ahead: bool = False
+    plan_confidence: float = 0.0
+    plan_layer: str = ""
     current_step: int = 0
     failures_this_step: int = 0
     replans: int = 0
@@ -38,3 +41,23 @@ class SessionState(BaseModel):
     directive: dict[str, Any] | None = None
     turns: list[dict[str, str]] = Field(default_factory=list)
     recipe_stale: bool = False
+    oem: str | None = None
+    device_model: str | None = None
+    os_skin: str | None = None
+    os_build: str | None = None
+    ui_locale: str | None = None
+    android_sdk: int = 0
+    app_version: str = "*"
+    target_app_version_code: int | None = None
+    nav_destination_id: str | None = None
+    live_agent_active: bool = False
+    steps_done: list[str] = Field(default_factory=list)
+    last_step_history: list[str] = Field(default_factory=list)
+    last_guided_page_key: str | None = None
+    last_second_candidate_id: str | None = None
+    high_level_plan: list[str] = Field(default_factory=list)
+    grounding_source_urls: list[str] = Field(default_factory=list)
+    device_apps: list[dict[str, str]] = Field(default_factory=list)
+    answer_speech: str | None = None
+    answer_caption: str | None = None
+    visual_image_bytes: bytes | None = Field(default=None, exclude=True)

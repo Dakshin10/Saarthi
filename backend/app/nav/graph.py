@@ -4,6 +4,7 @@ from __future__ import annotations
 import heapq
 import json
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,10 +17,19 @@ from app.agent.schemas import (
     NavEdge,
     NavEdgeStatus,
     NavElement,
+    NavGraphEdge,
+    NavGraphNode,
+    NavGraphSubset,
     NavScreen,
     NavSource,
+    ScreenSpec,
+    StepAction,
+    TargetSpec,
+    WindowKind,
 )
+from app.core.config import get_settings
 from app.db.models import NavAppRow, NavDestinationRow, NavEdgeRow, NavScreenRow
+from app.nav.fingerprint import compute_fuzzy_fingerprint, jaccard_similarity
 
 
 @dataclass
@@ -52,6 +62,31 @@ class AppNavGraph:
     screens: dict[str, NavScreen]
     edges_by_from: dict[str, list[NavEdge]]
     destinations: dict[str, NavDestination]
+    screen_fuzzy_fps: dict[str, str] = field(default_factory=dict)
+
+    def match_screen(
+        self,
+        screen_signature: str | None,
+        elements: list[Any],
+        threshold: float | None = None,
+    ) -> str | None:
+        """Match exact screen_signature first, then fuzzy Jaccard >= threshold."""
+        if screen_signature and screen_signature in self.screens:
+            return screen_signature
+        thresh = (
+            threshold if threshold is not None else get_settings().fuzzy_fingerprint_threshold
+        )
+        snap_fp = compute_fuzzy_fingerprint(elements)
+        best_sig: str | None = None
+        best_score = 0.0
+        for sig, stored_fp in self.screen_fuzzy_fps.items():
+            if not stored_fp:
+                continue
+            score = jaccard_similarity(snap_fp, stored_fp)
+            if score >= thresh and score > best_score:
+                best_score = score
+                best_sig = sig
+        return best_sig
 
     def default_entry_signature(self) -> str | None:
         recipe_entry = f"recipe:{self.app.package}:entry"
@@ -180,7 +215,10 @@ async def load_app_graph(
         .order_by(NavScreenRow.id.asc())
     )
     screens: dict[str, NavScreen] = {}
+    screen_fuzzy_fps: dict[str, str] = {}
     for sr in scr_res.scalars().all():
+        if sr.fuzzy_fingerprint:
+            screen_fuzzy_fps[sr.signature] = sr.fuzzy_fingerprint
         screens[sr.signature] = NavScreen(
             signature=sr.signature,
             app=app,
@@ -196,6 +234,8 @@ async def load_app_graph(
     edge_res = await db.execute(select(NavEdgeRow).where(NavEdgeRow.app_id == app_row.id))
     edges_by_from: dict[str, list[NavEdge]] = {}
     for er in edge_res.scalars().all():
+        if er.status == NavEdgeStatus.seed.value or er.source == NavSource.web_seed.value:
+            continue
         edge = NavEdge(
             app=app,
             from_signature=er.from_signature,
@@ -209,6 +249,7 @@ async def load_app_graph(
             status=NavEdgeStatus(er.status),
             step_caption=er.step_caption,
             speech_text=er.speech_text,
+            locale_independent=bool(getattr(er, "locale_independent", False)),
         )
         edges_by_from.setdefault(edge.from_signature, []).append(edge)
 
@@ -241,6 +282,7 @@ async def load_app_graph(
         screens=screens,
         edges_by_from=edges_by_from,
         destinations=destinations,
+        screen_fuzzy_fps=screen_fuzzy_fps,
     )
 
 
@@ -271,7 +313,7 @@ def dijkstra_path(
         if cur_sig == target_sig:
             break
         for edge in graph.edges_by_from.get(cur_sig, ()):
-            if edge.status == NavEdgeStatus.stale:
+            if edge.status in (NavEdgeStatus.stale, NavEdgeStatus.seed):
                 continue
             cand_cost = cur_cost + edge_cost(edge)
             if cand_cost < dist.get(edge.to_signature, float("inf")):
@@ -336,11 +378,12 @@ async def find_path(
     package: str,
     destination_id: str,
     from_signature: str | None = None,
+    elements: list[Any] | None = None,
     version_range: str | None = None,
     oem: str | None = None,
     system_lang: str | None = None,
 ) -> NavPathResult | None:
-    """Load app graph from DB and solve shortest path with Dijkstra."""
+    """Load app graph from DB and solve shortest path with Dijkstra (with fuzzy start match)."""
     graph = await load_app_graph(
         db,
         package,
@@ -351,7 +394,105 @@ async def find_path(
     )
     if graph is None:
         return None
-    start_sig = from_signature or graph.default_entry_signature()
+    matched_start = (
+        graph.match_screen(from_signature, elements or [])
+        if (from_signature or elements)
+        else None
+    )
+    start_sig = matched_start or from_signature or graph.default_entry_signature()
     if start_sig is None:
         return None
     return dijkstra_path(graph, start_sig, destination_id)
+
+
+async def build_nav_graph_subset(
+    db: AsyncSession,
+    *,
+    package: str,
+    version_range: str | None = None,
+    oem: str | None = None,
+    system_lang: str | None = None,
+) -> NavGraphSubset | None:
+    """Export an app's screens and active edges as a compact NavGraphSubset for local rerouting."""
+    graph = await load_app_graph(
+        db,
+        package,
+        version_range=version_range,
+        oem=oem,
+        system_lang=system_lang,
+    )
+    if graph is None:
+        return None
+
+    terminal_sigs = {d.screen_signature for d in graph.destinations.values()}
+    nodes: list[NavGraphNode] = []
+    for sig, scr in graph.screens.items():
+        fp = (
+            graph.screen_fuzzy_fps.get(sig, "").split(",")
+            if graph.screen_fuzzy_fps.get(sig)
+            else []
+        )
+        title_candidates = [scr.breadcrumb.rsplit(">", 1)[-1].strip()] if scr.breadcrumb else []
+        nodes.append(
+            NavGraphNode(
+                signature=sig,
+                screen_spec=ScreenSpec(
+                    package=package,
+                    window_kind=WindowKind.APPLICATION,
+                    activity_hint=scr.window_class,
+                    title_any=title_candidates,
+                    fingerprint=[tok for tok in fp if tok],
+                ),
+                breadcrumb=scr.breadcrumb,
+                is_terminal=sig in terminal_sigs,
+            )
+        )
+
+    edges: list[NavGraphEdge] = []
+    for edge_list in graph.edges_by_from.values():
+        for e in edge_list:
+            if e.status in (NavEdgeStatus.stale, NavEdgeStatus.seed):
+                continue
+            labels = [
+                lbl
+                for lbl in (
+                    e.target.text.en,
+                    e.target.text.ta,
+                    e.target.text.hi,
+                    e.target.content_desc,
+                )
+                if lbl and lbl.strip()
+            ]
+            hints = [e.target.resource_id] if e.target.resource_id else []
+            instr: dict[str, str] = {}
+            if e.step_caption:
+                instr["en"] = e.step_caption
+            elif labels:
+                instr["en"] = f"Tap {labels[0]}"
+            edges.append(
+                NavGraphEdge(
+                    from_signature=e.from_signature,
+                    to_signature=e.to_signature,
+                    target=TargetSpec(
+                        labels=labels,
+                        text_any=labels,
+                        view_id_hints=hints,
+                        resource_id=e.target.resource_id,
+                        package=package,
+                    ),
+                    action=(
+                        StepAction.LONG_PRESS
+                        if e.action == NavAction.long_click
+                        else StepAction.TAP
+                    ),
+                    instructions=instr,
+                    cost=edge_cost(e),
+                )
+            )
+
+    return NavGraphSubset(
+        package=graph.app.package,
+        version_range=graph.app.version_range,
+        nodes=nodes,
+        edges=edges,
+    )

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:saarthi/core/app_language.dart';
 import 'package:saarthi/features/onboarding/onboarding_screen.dart';
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     appLanguage.value = AppLanguage.en;
   });
 
@@ -13,6 +15,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(home: OnboardingScreen()),
       );
+      await tester.pumpAndSettle();
 
       // Only English is rendered initially (no Tamil/Hindi stacked)
       expect(find.text('Welcome to Saarthi'), findsOneWidget);
@@ -36,6 +39,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(home: OnboardingScreen()),
       );
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('I agree, continue'));
       await tester.pumpAndSettle();
@@ -47,6 +51,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(home: OnboardingScreen()),
       );
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();

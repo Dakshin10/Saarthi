@@ -149,11 +149,11 @@ class GuidanceAndOverlayTest {
     }
 
     @Test
-    fun bannerPlacement_starts_top_flips_bottom_on_collision_and_returns_top() {
+    fun bannerPlacement_starts_bottom_flips_top_on_collision_and_returns_bottom() {
         val insets = CardPlacement.Insets(statusBarTop = 80f, gestureBottom = 60f)
 
-        // Step 1: Target sits in middle -> banner stays TOP below status bar
-        val topStep = CardPlacement.computeBannerPlacement(
+        // Step 1: Target sits in middle -> banner stays BOTTOM above gesture bar
+        val bottomStep = CardPlacement.computeBannerPlacement(
             screenWidth = 1080f,
             screenHeight = 2400f,
             targetInScreen = CardPlacement.RectF(100f, 900f, 400f, 1100f),
@@ -161,13 +161,25 @@ class GuidanceAndOverlayTest {
             insets = insets,
             horizontalMarginPx = 36f,
         )
-        assertEquals(CardPlacement.Position.TOP, topStep.position)
-        assertTrue(topStep.cardRect.top >= 80f)
-        assertEquals(36f, topStep.cardRect.left, 0.01f)
-        assertEquals(1044f, topStep.cardRect.right, 0.01f)
+        assertEquals(CardPlacement.Position.BOTTOM, bottomStep.position)
+        assertTrue(bottomStep.cardRect.bottom <= 2340f)
+        assertEquals(36f, bottomStep.cardRect.left, 0.01f)
+        assertEquals(1044f, bottomStep.cardRect.right, 0.01f)
 
-        // Step 2: Target is top-right ⋮ menu colliding with top banner -> flips cleanly to BOTTOM
+        // Step 2: Target sits at the bottom colliding with bottom banner -> flips cleanly to TOP
         val collidingStep = CardPlacement.computeBannerPlacement(
+            screenWidth = 1080f,
+            screenHeight = 2400f,
+            targetInScreen = CardPlacement.RectF(100f, 2050f, 980f, 2240f),
+            bannerHeight = 280f,
+            insets = insets,
+            horizontalMarginPx = 36f,
+        )
+        assertEquals(CardPlacement.Position.TOP, collidingStep.position)
+        assertTrue(collidingStep.cardRect.top >= 80f)
+
+        // Step 3: Next target sits near top -> banner returns to BOTTOM
+        val nextStep = CardPlacement.computeBannerPlacement(
             screenWidth = 1080f,
             screenHeight = 2400f,
             targetInScreen = CardPlacement.RectF(940f, 110f, 1060f, 230f),
@@ -175,19 +187,7 @@ class GuidanceAndOverlayTest {
             insets = insets,
             horizontalMarginPx = 36f,
         )
-        assertEquals(CardPlacement.Position.BOTTOM, collidingStep.position)
-        assertTrue(collidingStep.cardRect.bottom <= 2340f)
-
-        // Step 3: Next target sits lower -> banner returns to TOP
-        val nextStep = CardPlacement.computeBannerPlacement(
-            screenWidth = 1080f,
-            screenHeight = 2400f,
-            targetInScreen = CardPlacement.RectF(100f, 1200f, 900f, 1320f),
-            bannerHeight = 280f,
-            insets = insets,
-            horizontalMarginPx = 36f,
-        )
-        assertEquals(CardPlacement.Position.TOP, nextStep.position)
+        assertEquals(CardPlacement.Position.BOTTOM, nextStep.position)
     }
 
     @Test

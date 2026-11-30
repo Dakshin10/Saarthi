@@ -15,7 +15,7 @@ from app.agent.schemas import (
 )
 from app.agent.state import SessionState
 from app.core.config import get_settings
-from app.integrations.gemini import call_gemini_structured
+from app.integrations.groq_client import call_groq_structured
 
 
 class ResolveOutput(BaseModel):
@@ -59,7 +59,7 @@ def validate_and_rewrite_resolution(
 
 
 async def resolve_node(state: SessionState) -> dict[str, Any]:
-    """Resolve current step against snapshot using Gemini (3 s timeout)."""
+    """Resolve current step against snapshot using Groq (3 s timeout)."""
     if state.directive is not None or state.plan is None or state.snapshot is None:
         return {}
 
@@ -72,17 +72,20 @@ async def resolve_node(state: SessionState) -> dict[str, Any]:
     settings = get_settings()
 
     prompt = (
-        f"{SYSTEM_PROMPT_V1}\n\n"
         f"Pick the exact element id from the snapshot for this step.\n"
         f"Step: {step.model_dump()}\n"
         f"Snapshot: {snap.model_dump()}\n"
         f"Return JSON: target_id, reason, speech_text, caption_text, alt (scroll|back|ask|null)."
     )
 
-    raw = await call_gemini_structured(
+    raw = await call_groq_structured(
         prompt,
         ResolveOutput.model_json_schema(),
-        timeout_seconds=settings.gemini_resolve_timeout_seconds,
+        timeout_seconds=settings.llm_resolve_timeout_seconds,
+        tier="reasoning",
+        reasoning_effort="medium",
+        system_prefix=SYSTEM_PROMPT_V1,
+        schema_name="resolve_output",
     )
     gemini_calls = state.gemini_calls + 1
 

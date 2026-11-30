@@ -35,10 +35,24 @@ from app.agent.schemas import (
     PostconditionRowSubtitle,
     Preferences,
     RowSubtitleSpec,
+    ScreenDiff,
     ScreenRegion,
     ScreenSnapshot,
     SelectorKind,
+    SpeakDirective,
     StepSpec,
+    StreamAckMsg,
+    StreamClientMessage,
+    StreamErrorMsg,
+    StreamHaltMsg,
+    StreamPlanMsg,
+    StreamScreenDiffMsg,
+    StreamScreenSnapshotMsg,
+    StreamServerMessage,
+    StreamSpeakMsg,
+    StreamStepDirectiveMsg,
+    StreamTapObservedMsg,
+    StreamUtteranceMsg,
     TargetSelector,
     TargetSpec,
     VoiceLimits,
@@ -247,3 +261,53 @@ def test_nav_kb_schemas_roundtrip_and_ordered_selectors() -> None:
         sensitive=False,
     )
     assert NavDestination.model_validate_json(dest.model_dump_json()) == dest
+
+
+def test_session_stream_message_contracts() -> None:
+    snap = ScreenSnapshot(snapshot_id="s1", package="com.whatsapp", elements=[])
+    diff = ScreenDiff(
+        base_snapshot_id="s1",
+        snapshot_id="s2",
+        package="com.whatsapp",
+        removed_ids=["e0"],
+    )
+    client_adapter: TypeAdapter[StreamClientMessage] = TypeAdapter(StreamClientMessage)
+    for msg in (
+        StreamUtteranceMsg(seq=1, text="hello", screen=snap),
+        StreamScreenSnapshotMsg(seq=2, screen=snap, step_id="s1"),
+        StreamScreenDiffMsg(seq=3, diff=diff, step_id="s1"),
+        StreamTapObservedMsg(seq=4, step_id="s1", element_id="e1"),
+    ):
+        parsed = client_adapter.validate_json(msg.model_dump_json())
+        assert parsed == msg
+
+    server_adapter: TypeAdapter[StreamServerMessage] = TypeAdapter(StreamServerMessage)
+    plan = Plan(
+        plan_version=1,
+        goal="Test",
+        app_package="com.whatsapp",
+        steps=[
+            StepSpec(
+                step_id="s1",
+                instruction_key="open",
+                speech_text="Tap it.",
+                caption_text="Tap",
+                target_spec=TargetSpec(labels=["OK"]),
+                expected_after=PostconditionPackage(package="com.whatsapp"),
+            )
+        ],
+        completion_check=PostconditionPackage(package="com.whatsapp"),
+    )
+    for smsg in (
+        StreamStepDirectiveMsg(
+            seq=1,
+            directive=SpeakDirective(speech_text="Hi", caption_text="Hi"),
+        ),
+        StreamPlanMsg(seq=2, plan=plan),
+        StreamSpeakMsg(seq=3, speech_text="Ok", caption_text="Ok", chips=["Yes"]),
+        StreamHaltMsg(seq=4, reason="upi", speech_text="Stop", caption_text="Stop"),
+        StreamAckMsg(seq=5, ack_seq=4, resumed=True, session_id="sess_1"),
+        StreamErrorMsg(seq=6, code="ERR", message="Retry", retryable=True),
+    ):
+        parsed_s = server_adapter.validate_json(smsg.model_dump_json())
+        assert parsed_s == smsg

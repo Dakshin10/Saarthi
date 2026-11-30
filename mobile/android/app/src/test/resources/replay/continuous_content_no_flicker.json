@@ -1,0 +1,34 @@
+{
+  "format": "saarthi.replay.v1",
+  "description": "Part A1.2: 10 seconds of continuous CONTENT updates (clocks / network speed / chat ticker) on a settled screen must still settle smoothly without repeated hide flicker or wrong verdicts.",
+  "recipe": "settings/wifi_enable_v1.json",
+  "start_index": 2,
+  "lang": "en",
+  "snapshots": [
+    {
+      "snapshot_id": 401,
+      "package": "com.android.settings",
+      "activity": "SubSettings",
+      "ime": false,
+      "windows": [
+        { "kind": "APPLICATION", "package": "com.android.settings", "layer": 0, "bounds": [0, 0, 1, 1], "ime": false }
+      ],
+      "nodes": [
+        { "id": "t", "rid": "com.android.settings:id/toolbar_title", "cls": "android.widget.TextView", "role": "text", "text": "Connections", "desc": null, "bounds": [0.15, 0.04, 0.7, 0.09], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": true, "loading": false, "window": "APPLICATION" },
+        { "id": "row", "rid": "android:id/title", "cls": "android.widget.LinearLayout", "role": "list_item", "text": "Wi-Fi", "desc": null, "bounds": [0.05, 0.25, 0.95, 0.33], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    }
+  ],
+  "timeline": [
+    { "t_ms": 0, "event": "screen", "snapshot": 0 },
+    { "t_ms": 500, "event": "content_burst", "snapshot": 0, "count": 50, "step_ms": 200 },
+    { "t_ms": 11000, "event": "end" }
+  ],
+  "expect": {
+    "completed": false,
+    "final_index": 2,
+    "max_wrong_verdicts": 0,
+    "max_hides": 1,
+    "min_settled": 1
+  }
+}

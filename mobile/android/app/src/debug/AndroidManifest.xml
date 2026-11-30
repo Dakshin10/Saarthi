@@ -1,12 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/network_security_config">
         <receiver
             android:name="ai.saarthi.crawl.CrawlBroadcastReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="ai.saarthi.debug.ACTION_START_CRAWL" />
                 <action android:name="ai.saarthi.debug.ACTION_STOP_CRAWL" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="ai.saarthi.teach.TeachBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ai.saarthi.teach.START" />
+                <action android:name="ai.saarthi.teach.STOP" />
+                <action android:name="ai.saarthi.teach.UPLOAD" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="ai.saarthi.debug.SnapshotRecorder"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ai.saarthi.debug.SNAPSHOT_RECORD" />
+                <action android:name="ai.saarthi.debug.GUIDANCE_PANEL_ON" />
+                <action android:name="ai.saarthi.debug.GUIDANCE_PANEL_OFF" />
             </intent-filter>
         </receiver>
     </application>

@@ -89,7 +89,7 @@ async def test_resolver_rejects_hallucinated_target_id_g5() -> None:
         "alt": None,
     }
     with patch(
-        "app.agent.nodes.resolve.call_gemini_structured",
+        "app.agent.nodes.resolve.call_groq_structured",
         new=AsyncMock(return_value=bad_output),
     ):
         out = await resolve_node(state)

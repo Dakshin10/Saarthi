@@ -33,6 +33,8 @@
     "desc": { "type": ["string", "null"], "maxLength": 80 },
     "view_id": { "type": ["string", "null"] },
     "clickable": { "type": "boolean" },
+    "scrollable": { "type": "boolean", "default": false },
+    "clickable_ancestor_id": { "type": ["string", "null"], "default": null },
     "checked": { "type": ["boolean", "null"] },
     "visible": { "type": "boolean" },
     "region": {

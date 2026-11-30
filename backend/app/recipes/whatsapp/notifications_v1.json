@@ -1,0 +1,112 @@
+{
+  "recipe_id": "whatsapp.notifications.v1",
+  "version": "1.0",
+  "app_package": "com.whatsapp",
+  "intent_keywords": [
+    "notifications",
+    "turn off notifications",
+    "mute alerts",
+    "sound off",
+    "அறிவிப்பு",
+    "नोटिफिकेशन"
+  ],
+  "steps": [
+    {
+      "step_id": "n1",
+      "instruction_key": "ensure_whatsapp_open",
+      "target_spec": {
+        "labels": ["WhatsApp"],
+        "view_id_hints": [],
+        "roles": ["link_or_row", "image_button"],
+        "region_hint": null,
+        "package": "com.android.launcher"
+      },
+      "expected_after": {
+        "package": "com.whatsapp"
+      },
+      "speech_text": "WhatsApp-ai thiravum.",
+      "caption_text": "Open WhatsApp",
+      "risk": "none",
+      "assist": {
+        "type": "OPEN_APP",
+        "package": "com.whatsapp"
+      }
+    },
+    {
+      "step_id": "n2",
+      "instruction_key": "tap_overflow_menu",
+      "target_spec": {
+        "labels": ["More options", "Menu", "மேலும் விருப்பங்கள்"],
+        "view_id_hints": ["menuitem_overflow", "overflow"],
+        "roles": ["image_button"],
+        "region_hint": "top_right",
+        "package": "com.whatsapp"
+      },
+      "expected_after": {
+        "any_of_labels": ["Settings", "Linked devices", "New group", "அமைப்புகள்"],
+        "package": "com.whatsapp"
+      },
+      "speech_text": "Mela valadhu pakkam moonu pulliya thodunga.",
+      "caption_text": "⋮ → More options",
+      "risk": "none"
+    },
+    {
+      "step_id": "n3",
+      "instruction_key": "tap_settings",
+      "target_spec": {
+        "labels": ["Settings", "அமைப்புகள்"],
+        "view_id_hints": ["settings"],
+        "roles": ["text", "list_item"],
+        "region_hint": null,
+        "package": "com.whatsapp"
+      },
+      "expected_after": {
+        "any_of_labels": ["Account", "Privacy", "Chats", "Notifications"],
+        "package": "com.whatsapp"
+      },
+      "speech_text": "Settings-ai thodunga.",
+      "caption_text": "Settings",
+      "risk": "none"
+    },
+    {
+      "step_id": "n4",
+      "instruction_key": "tap_notifications",
+      "target_spec": {
+        "labels": ["Notifications", "அறிவிப்புகள்", "नोटिफिकेशन"],
+        "view_id_hints": ["notifications", "notifications_settings"],
+        "roles": ["text", "list_item"],
+        "region_hint": null,
+        "package": "com.whatsapp"
+      },
+      "expected_after": {
+        "any_of_labels": ["Conversation tones", "Notification tone", "Vibrate"],
+        "package": "com.whatsapp"
+      },
+      "speech_text": "Notifications-ai thodunga.",
+      "caption_text": "Notifications",
+      "risk": "none"
+    },
+    {
+      "step_id": "n5",
+      "instruction_key": "toggle_conversation_tones",
+      "target_spec": {
+        "labels": ["Conversation tones", "உரையாடல் ஒலிகள்", "बातचीत के टोन"],
+        "view_id_hints": ["conversation_tones", "sound_cb"],
+        "roles": ["switch", "checkbox", "text"],
+        "region_hint": null,
+        "package": "com.whatsapp"
+      },
+      "expected_after": {
+        "any_of_labels": ["Conversation tones", "Notification tone"],
+        "package": "com.whatsapp"
+      },
+      "speech_text": "Conversation tones switch-ai thodunga.",
+      "caption_text": "Conversation tones",
+      "risk": "none"
+    }
+  ],
+  "completion_check": {
+    "any_of_labels": ["Conversation tones", "Notification tone"],
+    "package": "com.whatsapp"
+  }
+}

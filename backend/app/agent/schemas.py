@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ElementRole(StrEnum):
@@ -47,10 +47,25 @@ class Element(BaseModel):
     desc: str | None = Field(default=None, max_length=80)
     view_id: str | None = None
     clickable: bool
+    scrollable: bool = False
+    clickable_ancestor_id: str | None = None
     checked: bool | None = None
     visible: bool
     region: ScreenRegion
     bounds_norm: list[float] = Field(min_length=4, max_length=4)
+
+
+class LiveAgentDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["tap", "scroll_down", "scroll_up", "user_types", "done", "ask_user"]
+    element_id: str | None = None
+    second_candidate_id: str | None = None
+    instruction: str
+    expected_change: str = ""
+    step_estimate: str = ""
+    confidence: float = Field(ge=0.0, le=1.0)
+    options: list[str] = Field(default_factory=list, max_length=3)
 
 
 class ScreenSnapshot(BaseModel):
@@ -65,17 +80,93 @@ class ScreenSnapshot(BaseModel):
     keyboard_visible: bool = False
     sensitive: bool = False
     truncated: bool = False
+    can_scroll_down: bool = False
     elements: list[Element] = Field(default_factory=list, max_length=60)
+
+
+class WindowKind(StrEnum):
+    APPLICATION = "APPLICATION"
+    DIALOG = "DIALOG"
+    POPUP_MENU = "POPUP_MENU"
+    BOTTOM_SHEET = "BOTTOM_SHEET"
+    SYSTEM = "SYSTEM"
+    ANY = "ANY"
+
+
+class StepAction(StrEnum):
+    TAP = "TAP"
+    LONG_PRESS = "LONG_PRESS"
+    SCROLL_TO_FIND = "SCROLL_TO_FIND"
+    TYPE_TEXT = "TYPE_TEXT"
+    TOGGLE = "TOGGLE"
+    SWIPE = "SWIPE"
+
+
+class ScrollHint(StrEnum):
+    UP = "UP"
+    DOWN = "DOWN"
+    NONE = "NONE"
+
+
+class NodeMatcher(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resource_id: str | None = None
+    text_any: list[str] = Field(default_factory=list)
+    desc_any: list[str] = Field(default_factory=list)
+    class_any: list[str] = Field(default_factory=list)
+    role: str | None = None
+    checked: bool | None = None
+    enabled: bool | None = None
+
+
+class ScreenSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str | None = None
+    window_kind: WindowKind = WindowKind.ANY
+    activity_hint: str | None = None
+    title_any: list[str] = Field(default_factory=list)
+    must_have: list[NodeMatcher] = Field(default_factory=list)
+    must_not_have: list[NodeMatcher] = Field(default_factory=list)
+    fingerprint: list[str] = Field(default_factory=list)
+    min_score: float | None = None
+
+
+class TargetContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ancestor_resource_id: str | None = None
+    ancestor_class: str | None = None
+    sibling_text_any: list[str] = Field(default_factory=list)
+
+
+class StepTimeouts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    settle_ms: int | None = None
+    slow_ms: int | None = None
 
 
 class TargetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     labels: list[str] = Field(default_factory=list)
+    oem_labels: dict[str, list[str]] = Field(default_factory=dict)
     view_id_hints: list[str] = Field(default_factory=list)
     roles: list[str] = Field(default_factory=list)
     region_hint: str | None = None
     package: str | None = None
+    resource_id: str | None = None
+    text_any: list[str] = Field(default_factory=list)
+    desc_any: list[str] = Field(default_factory=list)
+    class_any: list[str] = Field(default_factory=list)
+    role: str | None = None
+    checked: bool | None = None
+    enabled: bool | None = None
+    position_prior: str | None = None
+    context: TargetContext | None = None
+    scroll_hint: ScrollHint = ScrollHint.NONE
 
 
 class PostconditionAnyOfLabels(BaseModel):
@@ -120,11 +211,51 @@ class PostconditionPackage(BaseModel):
     package: str
 
 
+class PostconditionScreen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["SCREEN"] = "SCREEN"
+    screen: ScreenSpec
+
+
+class PostconditionInPlace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["IN_PLACE"] = "IN_PLACE"
+    node_state: NodeMatcher | None = None
+
+
+class PostconditionDialog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["DIALOG"] = "DIALOG"
+    screen: ScreenSpec
+
+
+class PostconditionTextEntered(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["TEXT_ENTERED"] = "TEXT_ENTERED"
+    target: NodeMatcher | None = None
+
+
+class PostconditionAnyOf(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ANY_OF"] = "ANY_OF"
+    any_of: list[Postcondition] = Field(min_length=1)
+
+
 Postcondition = (
     PostconditionAnyOfLabels
     | PostconditionElementState
     | PostconditionRowSubtitle
     | PostconditionPackage
+    | PostconditionScreen
+    | PostconditionInPlace
+    | PostconditionDialog
+    | PostconditionTextEntered
+    | PostconditionAnyOf
 )
 
 
@@ -142,10 +273,41 @@ class StepSpec(BaseModel):
     instruction_key: str
     speech_text: str
     caption_text: str
+    instructions: dict[str, str] = Field(default_factory=dict)
+    pre: ScreenSpec | None = None
     target_spec: TargetSpec
+    action: StepAction = StepAction.TAP
     expected_after: Postcondition
+    expected_dialogs: list[ScreenSpec] = Field(default_factory=list)
+    timeouts: StepTimeouts | None = None
+    optional: bool = False
     risk: Literal["none", "low", "medium", "high"] = "none"
+    target_selector: NavElement | None = None
+    instructions_by_lang: dict[str, str] = Field(default_factory=dict)
+    tts_audio_url: str | None = None
+    expected_after_signature: str | None = None
     assist: AssistSpec | None = None
+    disabled_hint: dict[str, str] = Field(default_factory=dict)
+    loading_markers: list[NodeMatcher] = Field(default_factory=list)
+
+
+class AppVersionRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min: str | None = None
+    max: str | None = None
+
+    @classmethod
+    def from_legacy(cls, value: object) -> AppVersionRange | None:
+        """Legacy string form: "*" or "" means any version; any other string is a minimum."""
+        if value is None or isinstance(value, AppVersionRange):
+            return value
+        if isinstance(value, dict):
+            return cls.model_validate(value)
+        cleaned = str(value).strip()
+        if cleaned in ("", "*"):
+            return None
+        return cls(min=cleaned, max=None)
 
 
 class Plan(BaseModel):
@@ -156,8 +318,29 @@ class Plan(BaseModel):
     plan_version: int = Field(default=1, ge=1)
     goal: str
     app_package: str
+    app_version_range: AppVersionRange | None = None
     steps: list[StepSpec] = Field(min_length=1)
     completion_check: Postcondition
+    goal_post: Postcondition | None = None
+    nav_graph_ref: str | None = None
+    interstitials: list[ScreenSpec] = Field(default_factory=list)
+
+    @field_validator("app_version_range", mode="before")
+    @classmethod
+    def _coerce_legacy_version_range(cls, value: object) -> object:
+        return AppVersionRange.from_legacy(value) if isinstance(value, str) else value
+
+
+GuidancePlan = Plan
+
+
+class DeviceAppItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    label: str
+    package_name: str = Field(
+        validation_alias=AliasChoices("package_name", "packageName")
+    )
 
 
 class UtterancePayload(BaseModel):
@@ -168,6 +351,8 @@ class UtterancePayload(BaseModel):
     stt_provider: str | None = None
     stt_latency_ms: int | None = None
     audio_seconds: float = 0.0
+    device_apps: list[DeviceAppItem] = Field(default_factory=list)
+    target_app_version_code: int | None = None
 
 
 class ScreenChangedPayload(BaseModel):
@@ -342,6 +527,10 @@ class EventResponse(BaseModel):
     event_seq: int = Field(ge=1)
     directive: Directive
     plan: Plan | None = None
+    app_package: str | None = None
+    high_level_plan: list[str] = Field(default_factory=list)
+    live_agent_active: bool = False
+    settings_action: str | None = None
 
 
 class ErrorDetail(BaseModel):
@@ -375,6 +564,7 @@ class Preferences(BaseModel):
     echo_enabled: bool = True
     visual_fallback: bool = False
     share_contact_names: bool = False
+    consent_trace: bool = False
 
 
 class VoiceLimits(BaseModel):
@@ -416,6 +606,8 @@ class NavSource(StrEnum):
     recipe = "recipe"
     crawl = "crawl"
     live_trace = "live_trace"
+    web_seed = "web_seed"
+    human = "human"
 
 
 class NavAction(StrEnum):
@@ -427,6 +619,7 @@ class NavEdgeStatus(StrEnum):
     active = "active"
     stale = "stale"
     candidate = "candidate"
+    seed = "seed"
 
 
 class NavApp(BaseModel):
@@ -541,6 +734,7 @@ class NavEdge(BaseModel):
     status: NavEdgeStatus = NavEdgeStatus.active
     step_caption: str | None = None
     speech_text: str | None = None
+    locale_independent: bool = False
 
 
 class NavDescriptions(BaseModel):
@@ -549,6 +743,8 @@ class NavDescriptions(BaseModel):
     en: list[str] = Field(default_factory=list)
     ta: list[str] = Field(default_factory=list)
     hi: list[str] = Field(default_factory=list)
+    ta_roman: list[str] = Field(default_factory=list)
+    hi_roman: list[str] = Field(default_factory=list)
 
 
 class NavDestination(BaseModel):
@@ -563,3 +759,173 @@ class NavDestination(BaseModel):
     sensitive: bool = False
     source: NavSource = NavSource.recipe
     needs_review: bool = False
+    status: str = "active"
+    evidence: str = "recipe"
+
+
+class NavGraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signature: str
+    screen_spec: ScreenSpec
+    breadcrumb: str | None = None
+    is_terminal: bool = False
+
+
+class NavGraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_signature: str
+    to_signature: str
+    target: TargetSpec
+    action: StepAction = StepAction.TAP
+    instructions: dict[str, str] = Field(default_factory=dict)
+    cost: float = 1.0
+
+
+class NavGraphSubset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str
+    version_range: str = "*"
+    nodes: list[NavGraphNode] = Field(default_factory=list)
+    edges: list[NavGraphEdge] = Field(default_factory=list)
+
+
+class ScreenDiff(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_snapshot_id: str = Field(min_length=1)
+    snapshot_id: str = Field(min_length=1)
+    package: str = Field(min_length=1)
+    screen_signature: str | None = None
+    keyboard_visible: bool = False
+    sensitive: bool = False
+    truncated: bool = False
+    added: list[Element] = Field(default_factory=list)
+    updated: list[Element] = Field(default_factory=list)
+    removed_ids: list[str] = Field(default_factory=list)
+
+
+class StreamUtteranceMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["utterance"] = "utterance"
+    seq: int = Field(ge=1)
+    text: str
+    detected_language: str | None = None
+    stt_provider: str | None = None
+    stt_latency_ms: int | None = None
+    audio_seconds: float = 0.0
+    screen: ScreenSnapshot | None = None
+
+
+class StreamScreenSnapshotMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["screen_snapshot"] = "screen_snapshot"
+    seq: int = Field(ge=1)
+    screen: ScreenSnapshot
+    step_id: str | None = None
+    plan_ahead: bool = False
+
+
+class StreamScreenDiffMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["screen_diff"] = "screen_diff"
+    seq: int = Field(ge=1)
+    diff: ScreenDiff
+    step_id: str | None = None
+    plan_ahead: bool = False
+
+
+class StreamTapObservedMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["tap_observed"] = "tap_observed"
+    seq: int = Field(ge=1)
+    step_id: str | None = None
+    element_id: str | None = None
+    screen_signature: str | None = None
+    snapshot_id: str | None = None
+
+
+class StreamStepDirectiveMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["step_directive"] = "step_directive"
+    seq: int = Field(ge=0)
+    directive: Directive
+
+
+class StreamPlanMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["plan"] = "plan"
+    seq: int = Field(ge=0)
+    plan: Plan
+    directive: Directive | None = None
+
+
+class StreamSpeakMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["speak"] = "speak"
+    seq: int = Field(ge=0)
+    speech_text: str
+    caption_text: str
+    chips: list[str] = Field(default_factory=list)
+
+
+class StreamHaltMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["halt"] = "halt"
+    seq: int = Field(ge=0)
+    reason: str
+    speech_text: str
+    caption_text: str
+
+
+class StreamAckMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ack"] = "ack"
+    seq: int = Field(ge=0)
+    ack_seq: int = Field(ge=0)
+    resumed: bool = False
+    session_id: str | None = None
+
+
+class StreamErrorMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["error"] = "error"
+    seq: int = Field(ge=0)
+    code: str
+    message: str
+    retryable: bool = False
+
+
+StreamClientMessage = (
+    StreamUtteranceMsg
+    | StreamScreenSnapshotMsg
+    | StreamScreenDiffMsg
+    | StreamTapObservedMsg
+)
+
+StreamServerMessage = (
+    StreamStepDirectiveMsg
+    | StreamPlanMsg
+    | StreamSpeakMsg
+    | StreamHaltMsg
+    | StreamAckMsg
+    | StreamErrorMsg
+)
+
+
+PostconditionAnyOf.model_rebuild()
+StepSpec.model_rebuild()
+Plan.model_rebuild()
+StreamPlanMsg.model_rebuild()

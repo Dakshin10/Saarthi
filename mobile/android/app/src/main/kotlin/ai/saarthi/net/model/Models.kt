@@ -5,6 +5,17 @@ package ai.saarthi.net.model
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * Returns the string at [key], or null when the key is absent, JSON null, or blank.
+ * Android's org.json returns the literal "null" from optString() for JSON null,
+ * unlike the reference org.json used in JVM unit tests, so never use optString() for nullable fields.
+ */
+fun JSONObject.optStringOrNull(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val value = optString(key, "")
+    return value.takeIf { it.isNotEmpty() && it != "null" }
+}
+
 data class ElementDto(
     val id: String,
     val role: String,
@@ -12,6 +23,8 @@ data class ElementDto(
     val desc: String? = null,
     val viewId: String? = null,
     val clickable: Boolean,
+    val scrollable: Boolean = false,
+    val clickableAncestorId: String? = null,
     val checked: Boolean? = null,
     val visible: Boolean,
     val region: String,
@@ -24,6 +37,8 @@ data class ElementDto(
         put("desc", desc ?: JSONObject.NULL)
         put("view_id", viewId ?: JSONObject.NULL)
         put("clickable", clickable)
+        put("scrollable", scrollable)
+        put("clickable_ancestor_id", clickableAncestorId ?: JSONObject.NULL)
         put("checked", checked ?: JSONObject.NULL)
         put("visible", visible)
         put("region", region)
@@ -41,6 +56,7 @@ data class ScreenSnapshotDto(
     val keyboardVisible: Boolean = false,
     val sensitive: Boolean = false,
     val truncated: Boolean = false,
+    val canScrollDown: Boolean = false,
     val elements: List<ElementDto> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -53,17 +69,263 @@ data class ScreenSnapshotDto(
         put("keyboard_visible", keyboardVisible)
         put("sensitive", sensitive)
         put("truncated", truncated)
+        put("can_scroll_down", canScrollDown)
         put("elements", JSONArray(elements.map { it.toJson() }))
+    }
+}
+
+enum class WindowKind {
+    APPLICATION, DIALOG, POPUP_MENU, BOTTOM_SHEET, SYSTEM, ANY;
+
+    companion object {
+        fun fromString(raw: String?): WindowKind =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: ANY
+    }
+}
+
+enum class StepAction {
+    TAP, LONG_PRESS, SCROLL_TO_FIND, TYPE_TEXT, TOGGLE, SWIPE;
+
+    companion object {
+        fun fromString(raw: String?): StepAction =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: TAP
+    }
+}
+
+enum class ScrollHint {
+    UP, DOWN, NONE;
+
+    companion object {
+        fun fromString(raw: String?): ScrollHint =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
+data class NodeMatcherDto(
+    val resourceId: String? = null,
+    val textAny: List<String> = emptyList(),
+    val descAny: List<String> = emptyList(),
+    val classAny: List<String> = emptyList(),
+    val role: String? = null,
+    val checked: Boolean? = null,
+    val enabled: Boolean? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): NodeMatcherDto? {
+            if (obj == null) return null
+            return NodeMatcherDto(
+                resourceId = obj.optStringOrNull("resource_id"),
+                textAny = jsonStrList(obj.optJSONArray("text_any")),
+                descAny = jsonStrList(obj.optJSONArray("desc_any")),
+                classAny = jsonStrList(obj.optJSONArray("class_any")),
+                role = obj.optStringOrNull("role"),
+                checked = if (obj.has("checked") && !obj.isNull("checked")) obj.optBoolean("checked") else null,
+                enabled = if (obj.has("enabled") && !obj.isNull("enabled")) obj.optBoolean("enabled") else null,
+            )
+        }
+
+        private fun jsonStrList(arr: JSONArray?): List<String> =
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+    }
+}
+
+data class ScreenSpecDto(
+    val packageName: String? = null,
+    val windowKind: WindowKind = WindowKind.ANY,
+    val activityHint: String? = null,
+    val titleAny: List<String> = emptyList(),
+    val mustHave: List<NodeMatcherDto> = emptyList(),
+    val mustNotHave: List<NodeMatcherDto> = emptyList(),
+    val fingerprint: List<String> = emptyList(),
+    val minScore: Float? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): ScreenSpecDto? {
+            if (obj == null) return null
+            val mustHaveArr = obj.optJSONArray("must_have")
+            val mustNotHaveArr = obj.optJSONArray("must_not_have")
+            return ScreenSpecDto(
+                packageName = obj.optStringOrNull("package"),
+                windowKind = WindowKind.fromString(obj.optString("window_kind", "ANY")),
+                activityHint = obj.optStringOrNull("activity_hint"),
+                titleAny = jsonStrList(obj.optJSONArray("title_any")),
+                mustHave = if (mustHaveArr == null) emptyList() else (0 until mustHaveArr.length()).mapNotNull { NodeMatcherDto.fromJson(mustHaveArr.optJSONObject(it)) },
+                mustNotHave = if (mustNotHaveArr == null) emptyList() else (0 until mustNotHaveArr.length()).mapNotNull { NodeMatcherDto.fromJson(mustNotHaveArr.optJSONObject(it)) },
+                fingerprint = jsonStrList(obj.optJSONArray("fingerprint")),
+                minScore = if (obj.has("min_score") && !obj.isNull("min_score")) obj.optDouble("min_score").toFloat() else null,
+            )
+        }
+
+        private fun jsonStrList(arr: JSONArray?): List<String> =
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+    }
+}
+
+data class TargetContextDto(
+    val ancestorResourceId: String? = null,
+    val ancestorClass: String? = null,
+    val siblingTextAny: List<String> = emptyList(),
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): TargetContextDto? {
+            if (obj == null) return null
+            val sibArr = obj.optJSONArray("sibling_text_any")
+            return TargetContextDto(
+                ancestorResourceId = obj.optStringOrNull("ancestor_resource_id"),
+                ancestorClass = obj.optStringOrNull("ancestor_class"),
+                siblingTextAny = if (sibArr == null) emptyList() else (0 until sibArr.length()).mapNotNull { sibArr.optString(it, "").takeIf { s -> s.isNotEmpty() } },
+            )
+        }
+    }
+}
+
+data class StepTimeoutsDto(
+    val settleMs: Long? = null,
+    val slowMs: Long? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): StepTimeoutsDto? {
+            if (obj == null) return null
+            return StepTimeoutsDto(
+                settleMs = if (obj.has("settle_ms") && !obj.isNull("settle_ms")) obj.optLong("settle_ms") else null,
+                slowMs = if (obj.has("slow_ms") && !obj.isNull("slow_ms")) obj.optLong("slow_ms") else null,
+            )
+        }
     }
 }
 
 data class TargetSpecDto(
     val labels: List<String> = emptyList(),
+    val oemLabels: Map<String, List<String>> = emptyMap(),
     val viewIdHints: List<String> = emptyList(),
     val roles: List<String> = emptyList(),
     val regionHint: String? = null,
     val packageName: String? = null,
+    val resourceId: String? = null,
+    val textAny: List<String> = emptyList(),
+    val descAny: List<String> = emptyList(),
+    val classAny: List<String> = emptyList(),
+    val role: String? = null,
+    val checked: Boolean? = null,
+    val enabled: Boolean? = null,
+    val positionPrior: String? = null,
+    val context: TargetContextDto? = null,
+    val scrollHint: ScrollHint = ScrollHint.NONE,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): TargetSpecDto {
+            if (obj == null) return TargetSpecDto()
+            val labels = jsonStrList(obj.optJSONArray("labels"))
+            val oemLabels = jsonStrListMap(obj.optJSONObject("oem_labels"))
+            val textAny = jsonStrList(obj.optJSONArray("text_any"))
+            val descAny = jsonStrList(obj.optJSONArray("desc_any"))
+            val resourceId = obj.optStringOrNull("resource_id")
+            val viewIdHints = jsonStrList(obj.optJSONArray("view_id_hints"))
+            val mergedLabels = (labels + textAny + descAny).distinct()
+            val mergedHints = (if (resourceId != null) listOf(resourceId) else emptyList()) + viewIdHints
+            val roleSingle = obj.optStringOrNull("role")
+            val roles = jsonStrList(obj.optJSONArray("roles"))
+            val mergedRoles = (roles + listOfNotNull(roleSingle)).distinct()
+            val regionHint = obj.optStringOrNull("region_hint")
+                ?: obj.optStringOrNull("position_prior")
+            return TargetSpecDto(
+                labels = mergedLabels,
+                oemLabels = oemLabels,
+                viewIdHints = mergedHints.distinct(),
+                roles = mergedRoles,
+                regionHint = regionHint,
+                packageName = obj.optStringOrNull("package"),
+                resourceId = resourceId,
+                textAny = textAny,
+                descAny = descAny,
+                classAny = jsonStrList(obj.optJSONArray("class_any")),
+                role = roleSingle,
+                checked = if (obj.has("checked") && !obj.isNull("checked")) obj.optBoolean("checked") else null,
+                enabled = if (obj.has("enabled") && !obj.isNull("enabled")) obj.optBoolean("enabled") else null,
+                positionPrior = obj.optStringOrNull("position_prior"),
+                context = TargetContextDto.fromJson(obj.optJSONObject("context")),
+                scrollHint = ScrollHint.fromString(obj.optString("scroll_hint", "NONE")),
+            )
+        }
+
+        private fun jsonStrList(arr: JSONArray?): List<String> =
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+
+        private fun jsonStrListMap(obj: JSONObject?): Map<String, List<String>> {
+            if (obj == null) return emptyMap()
+            val out = LinkedHashMap<String, List<String>>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val vals = jsonStrList(obj.optJSONArray(k))
+                if (k.isNotBlank() && vals.isNotEmpty()) {
+                    out[k.lowercase()] = vals
+                }
+            }
+            return out
+        }
+    }
+}
+
+data class NavGraphNodeDto(
+    val signature: String,
+    val screenSpec: ScreenSpecDto,
+    val breadcrumb: String? = null,
+    val isTerminal: Boolean = false,
 )
+
+data class NavGraphEdgeDto(
+    val fromSignature: String,
+    val toSignature: String,
+    val target: TargetSpecDto,
+    val action: StepAction = StepAction.TAP,
+    val instructions: Map<String, String> = emptyMap(),
+    val cost: Double = 1.0,
+)
+
+data class NavGraphSubsetDto(
+    val packageName: String,
+    val versionRange: String = "*",
+    val nodes: List<NavGraphNodeDto> = emptyList(),
+    val edges: List<NavGraphEdgeDto> = emptyList(),
+) {
+    companion object {
+        fun fromJson(obj: JSONObject): NavGraphSubsetDto {
+            val nodesArr = obj.optJSONArray("nodes")
+            val edgesArr = obj.optJSONArray("edges")
+            val nodes = if (nodesArr == null) emptyList() else (0 until nodesArr.length()).mapNotNull { i ->
+                val n = nodesArr.optJSONObject(i) ?: return@mapNotNull null
+                val spec = ScreenSpecDto.fromJson(n.optJSONObject("screen_spec")) ?: ScreenSpecDto()
+                NavGraphNodeDto(
+                    signature = n.optString("signature", ""),
+                    screenSpec = spec,
+                    breadcrumb = n.optStringOrNull("breadcrumb"),
+                    isTerminal = n.optBoolean("is_terminal", false),
+                )
+            }
+            val edges = if (edgesArr == null) emptyList() else (0 until edgesArr.length()).mapNotNull { i ->
+                val e = edgesArr.optJSONObject(i) ?: return@mapNotNull null
+                val instrObj = e.optJSONObject("instructions")
+                val instrMap = mutableMapOf<String, String>()
+                instrObj?.keys()?.forEach { k -> instrMap[k] = instrObj.optString(k, "") }
+                NavGraphEdgeDto(
+                    fromSignature = e.optString("from_signature", ""),
+                    toSignature = e.optString("to_signature", ""),
+                    target = TargetSpecDto.fromJson(e.optJSONObject("target")),
+                    action = StepAction.fromString(e.optString("action", "TAP")),
+                    instructions = instrMap,
+                    cost = e.optDouble("cost", 1.0),
+                )
+            }
+            return NavGraphSubsetDto(
+                packageName = obj.optString("package", ""),
+                versionRange = obj.optString("version_range", "*"),
+                nodes = nodes,
+                edges = edges,
+            )
+        }
+    }
+}
 
 data class AssistSpecDto(
     val type: String = "OPEN_APP",
@@ -203,6 +465,7 @@ data class PreferencesDto(
     val echoEnabled: Boolean = true,
     val visualFallback: Boolean = false,
     val shareContactNames: Boolean = false,
+    val consentTrace: Boolean = false,
 )
 
 data class VoiceLimitsDto(
@@ -406,5 +669,212 @@ data class NavDestinationDto(
         put("sensitive", sensitive)
         put("source", source)
         put("needs_review", needsReview)
+    }
+}
+
+data class ScreenDiffDto(
+    val baseSnapshotId: String,
+    val snapshotId: String,
+    val packageName: String,
+    val screenSignature: String? = null,
+    val keyboardVisible: Boolean = false,
+    val sensitive: Boolean = false,
+    val truncated: Boolean = false,
+    val added: List<ElementDto> = emptyList(),
+    val updated: List<ElementDto> = emptyList(),
+    val removedIds: List<String> = emptyList(),
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("base_snapshot_id", baseSnapshotId)
+        put("snapshot_id", snapshotId)
+        put("package", packageName)
+        put("screen_signature", screenSignature ?: JSONObject.NULL)
+        put("keyboard_visible", keyboardVisible)
+        put("sensitive", sensitive)
+        put("truncated", truncated)
+        put("added", JSONArray(added.map { it.toJson() }))
+        put("updated", JSONArray(updated.map { it.toJson() }))
+        put("removed_ids", JSONArray(removedIds))
+    }
+}
+
+sealed class StreamMessageDto {
+    abstract val type: String
+    abstract val seq: Int
+
+    data class Utterance(
+        override val seq: Int,
+        val text: String,
+        val detectedLanguage: String? = null,
+        val sttProvider: String? = null,
+        val sttLatencyMs: Int? = null,
+        val audioSeconds: Double = 0.0,
+        val screen: ScreenSnapshotDto? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "utterance"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("text", text)
+            put("detected_language", detectedLanguage ?: JSONObject.NULL)
+            put("stt_provider", sttProvider ?: JSONObject.NULL)
+            put("stt_latency_ms", sttLatencyMs ?: JSONObject.NULL)
+            put("audio_seconds", audioSeconds)
+            put("screen", screen?.toJson() ?: JSONObject.NULL)
+        }
+    }
+
+    data class ScreenSnapshotMsg(
+        override val seq: Int,
+        val screen: ScreenSnapshotDto,
+        val stepId: String? = null,
+        val planAhead: Boolean = false,
+    ) : StreamMessageDto() {
+        override val type: String = "screen_snapshot"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("screen", screen.toJson())
+            put("step_id", stepId ?: JSONObject.NULL)
+            put("plan_ahead", planAhead)
+        }
+    }
+
+    data class ScreenDiffMsg(
+        override val seq: Int,
+        val diff: ScreenDiffDto,
+        val stepId: String? = null,
+        val planAhead: Boolean = false,
+    ) : StreamMessageDto() {
+        override val type: String = "screen_diff"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("diff", diff.toJson())
+            put("step_id", stepId ?: JSONObject.NULL)
+            put("plan_ahead", planAhead)
+        }
+    }
+
+    data class TapObserved(
+        override val seq: Int,
+        val stepId: String? = null,
+        val elementId: String? = null,
+        val screenSignature: String? = null,
+        val snapshotId: String? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "tap_observed"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("type", type)
+            put("seq", seq)
+            put("step_id", stepId ?: JSONObject.NULL)
+            put("element_id", elementId ?: JSONObject.NULL)
+            put("screen_signature", screenSignature ?: JSONObject.NULL)
+            put("snapshot_id", snapshotId ?: JSONObject.NULL)
+        }
+    }
+
+    data class StepDirective(
+        override val seq: Int,
+        val directive: DirectiveDto,
+    ) : StreamMessageDto() {
+        override val type: String = "step_directive"
+    }
+
+    data class PlanMsg(
+        override val seq: Int,
+        val planJson: JSONObject,
+        val directive: DirectiveDto? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "plan"
+    }
+
+    data class Speak(
+        override val seq: Int,
+        val speechText: String,
+        val captionText: String,
+        val chips: List<String> = emptyList(),
+    ) : StreamMessageDto() {
+        override val type: String = "speak"
+    }
+
+    data class Halt(
+        override val seq: Int,
+        val reason: String,
+        val speechText: String,
+        val captionText: String,
+    ) : StreamMessageDto() {
+        override val type: String = "halt"
+    }
+
+    data class Ack(
+        override val seq: Int,
+        val ackSeq: Int,
+        val resumed: Boolean = false,
+        val sessionId: String? = null,
+    ) : StreamMessageDto() {
+        override val type: String = "ack"
+    }
+
+    data class Error(
+        override val seq: Int,
+        val code: String,
+        val message: String,
+        val retryable: Boolean = false,
+    ) : StreamMessageDto() {
+        override val type: String = "error"
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): StreamMessageDto {
+            val seq = obj.optInt("seq", 0)
+            return when (obj.getString("type")) {
+                "step_directive" -> StepDirective(
+                    seq = seq,
+                    directive = DirectiveDto.fromJson(obj.getJSONObject("directive")),
+                )
+                "plan" -> PlanMsg(
+                    seq = seq,
+                    planJson = obj.getJSONObject("plan"),
+                    directive = obj.optJSONObject("directive")?.let { DirectiveDto.fromJson(it) },
+                )
+                "speak" -> {
+                    val chipsArr = obj.optJSONArray("chips")
+                    val chips = if (chipsArr != null) {
+                        (0 until chipsArr.length()).map { chipsArr.getString(it) }
+                    } else emptyList()
+                    Speak(
+                        seq = seq,
+                        speechText = obj.getString("speech_text"),
+                        captionText = obj.getString("caption_text"),
+                        chips = chips,
+                    )
+                }
+                "halt" -> Halt(
+                    seq = seq,
+                    reason = obj.getString("reason"),
+                    speechText = obj.getString("speech_text"),
+                    captionText = obj.getString("caption_text"),
+                )
+                "ack" -> Ack(
+                    seq = seq,
+                    ackSeq = obj.optInt("ack_seq", 0),
+                    resumed = obj.optBoolean("resumed", false),
+                    sessionId = obj.optString("session_id").ifBlank { null },
+                )
+                "error" -> Error(
+                    seq = seq,
+                    code = obj.optString("code", "UNKNOWN"),
+                    message = obj.optString("message", ""),
+                    retryable = obj.optBoolean("retryable", false),
+                )
+                else -> Error(
+                    seq = seq,
+                    code = "UNSUPPORTED_MESSAGE",
+                    message = "Unknown stream message type",
+                    retryable = false,
+                )
+            }
+        }
     }
 }

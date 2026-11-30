@@ -61,5 +61,16 @@ Decisions are recorded here when a spike or check forces a choice that affects t
 
 **Consequence:** Safe debug-only graph collection on emulators/test accounts with double client+server PII filtering and verified release exclusion.
 
+### D5 — Navigation KB Phase 3 LangGraph planner integration, OEM fallback, and Flutter client routing
+
+**Date:** 2026-11-29  
+**Context:** Phase 3 connects the Navigation KB (`search_destinations` + Dijkstra `load_app_graph`/`dijkstra_path`) directly into the LangGraph runtime (`plan_node`) so planned tasks resolve deterministically from stored graphs before invoking Gemini, while supporting device OEM preferences, live mid-screen replanning, and expanded offline WhatsApp recipes.  
+**Decision:**
+1. Extend `SessionState` with `oem`, `device_model`, and `nav_destination_id`, populated before graph execution in `backend/app/api/v1/sessions.py` from `Install.device_model` (`infer_oem_from_device_model`) and `Preference.language` (with optional `ui_locale` mapping on `POST /v1/sessions`).
+2. Run `plan_from_nav_kb` first inside `plan_node` (`backend/app/agent/nodes/plan.py`), skipping Gemini (`gemini_calls` unchanged) when a destination scores `>= 0.45` and Dijkstra yields a valid path from either the live `screen_signature` or the app entry screen; gracefully fall back to the existing recipe + Gemini path on unseeded DBs or low-confidence matches so existing H3 timeout/clarity guarantees remain intact.
+3. Expand WhatsApp offline/KB coverage with `whatsapp.notifications.v1` (`wa.settings.notifications`) and `whatsapp.wallpaper.v1` (`wa.settings.chats.wallpaper`), update `nav_path_to_plan` to generate strict single-language (`en`/`ta`/`hi`/`ta_mixed`) `<= 15`-word steps via `lint_speech_text`, and update `SaarthiBackendApi` (`mobile/lib/core/backend_api.dart`) to forward locale and sync both KB plans and notifications/wallpaper fallback plans.
+
+**Consequence:** Known WhatsApp and Android Settings tasks resolve in single-digit milliseconds with zero LLM planning calls, adapt to mid-task screen context and OEM differences with `"generic"` fallback, and work seamlessly offline in English, Tamil, and Hindi.
+
 
 

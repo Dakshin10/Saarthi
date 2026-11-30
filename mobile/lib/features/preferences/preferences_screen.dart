@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
+import '../../core/backend_api.dart';
+import '../../core/saarthi_bridge.dart';
 
 /// Preferences screen (P4) — language selection (English / Tamil / Hindi),
-/// speech rate, caption script, echo, visual fallback (off), share contact names (off).
+/// speech rate, caption script, echo, visual fallback (off), share contact names (off),
+/// and backend Server URL configuration for live AI navigation on physical phones.
 class PreferencesScreen extends StatefulWidget {
   const PreferencesScreen({super.key});
 
@@ -12,11 +15,63 @@ class PreferencesScreen extends StatefulWidget {
 }
 
 class _PreferencesScreenState extends State<PreferencesScreen> {
+  final TextEditingController _serverController = TextEditingController();
   double _speechRate = 0.85;
   String _captionScript = 'native';
   bool _echoEnabled = true;
   bool _visualFallback = false;
   bool _shareContactNames = false;
+  String? _serverStatus;
+  ConnectionDiagnostics? _diagnostics;
+  bool _testingConnection = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SaarthiBackendApi.shared.loadCustomBaseUrl().then((saved) {
+      if (!mounted) return;
+      if (saved != null) {
+        _serverController.text = saved;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _serverController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveServerUrl(AppLanguage lang) async {
+    await SaarthiBackendApi.shared.setCustomBaseUrl(_serverController.text);
+    await _runConnectionDiagnostics(lang);
+  }
+
+  Future<void> _runConnectionDiagnostics(AppLanguage lang) async {
+    setState(() => _testingConnection = true);
+    final diag = await SaarthiBackendApi.shared.diagnoseConnections(lang);
+    if (!mounted) return;
+    setState(() {
+      _testingConnection = false;
+      _diagnostics = diag;
+      if (diag.activeBase != null) {
+        final modeLabel = switch (diag.status) {
+          BackendStatus.connected => 'Connected',
+          BackendStatus.degraded => 'Connected (quick guide mode — AI degraded)',
+          BackendStatus.rateLimited => 'Connected (rate limited)',
+          BackendStatus.unreachable => 'Unreachable',
+        };
+        _serverStatus = '$modeLabel: ${diag.activeBase}';
+      } else {
+        _serverStatus = pickLang(
+          lang,
+          en: 'Server unreachable on all candidates',
+          ta: 'எந்த முகவரியிலும் சர்வர் கிடைக்கவில்லை',
+          hi: 'किसी भी पते पर सर्वर उपलब्ध नहीं है',
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +180,114 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                 ),
                 value: _shareContactNames,
                 onChanged: (v) => setState(() => _shareContactNames = v),
+              ),
+              const Divider(height: 24),
+              ListTile(
+                leading: const Icon(Icons.home_outlined),
+                title: Text(
+                  pickLang(
+                    lang,
+                    en: 'Simple Home Screen',
+                    ta: 'எளிய முகப்புத் திரை',
+                    hi: 'सरल होम स्क्रीन',
+                  ),
+                ),
+                subtitle: Text(
+                  pickLang(
+                    lang,
+                    en: 'Optional large-icon launcher with Ask Saarthi at the top.',
+                    ta: 'மேலே சாரதியுடன் கூடிய பெரிய ஐகான் முகப்புத் திரை.',
+                    hi: 'ऊपर सारथी बटन के साथ बड़े आइकन वाली होम स्क्रीन।',
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed: () => SaarthiBridge.openSimpleLauncher(),
+                  child: Text(pickLang(lang, en: 'Open', ta: 'திற', hi: 'खोलें')),
+                ),
+                onTap: () => SaarthiBridge.openDefaultHomeSettings(),
+              ),
+              const Divider(height: 24),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pickLang(
+                          lang,
+                          en: 'Live AI Server URL',
+                          ta: 'நேரடி AI சர்வர் URL',
+                          hi: 'लाइव AI सर्वर URL',
+                        ),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('server_url_field'),
+                        controller: _serverController,
+                        keyboardType: TextInputType.url,
+                        decoration: InputDecoration(
+                          hintText: 'http://192.168.1.10:8000',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          FilledButton(
+                            onPressed: () => _saveServerUrl(lang),
+                            child: Text(pickLang(lang, en: 'Save & Test', ta: 'சேமித்து சோதி', hi: 'सहेजें और जाँचें')),
+                          ),
+                          OutlinedButton(
+                            key: const Key('test_connection_button'),
+                            onPressed: _testingConnection
+                                ? null
+                                : () => _runConnectionDiagnostics(lang),
+                            child: Text(pickLang(lang, en: 'Test connection', ta: 'இணைப்பைச் சோதி', hi: 'कनेक्शन जाँचें')),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              _serverController.clear();
+                              await SaarthiBackendApi.shared.setCustomBaseUrl(null);
+                              if (mounted) {
+                                setState(() {
+                                  _serverStatus = null;
+                                  _diagnostics = null;
+                                });
+                              }
+                            },
+                            child: Text(pickLang(lang, en: 'Reset', ta: 'மீட்டமை', hi: 'रीसेट')),
+                          ),
+                        ],
+                      ),
+                      if (_serverStatus != null) ...[
+                        const SizedBox(height: 6),
+                        Text(_serverStatus!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ],
+                      if (_diagnostics != null) ...[
+                        const SizedBox(height: 8),
+                        ..._diagnostics!.candidates.map(
+                          (c) => Text(
+                            '${c.ok ? "OK" : "FAIL"} ${c.url} (${c.latencyMs}ms${c.statusCode != null ? ", HTTP ${c.statusCode}" : ""}${c.error != null ? ", ${c.error}" : ""})',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        if (_diagnostics!.readyPayload?['checks'] is Map) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '/ready: ${(_diagnostics!.readyPayload!['checks'] as Map).entries.map((e) => '${e.key}=${e.value}').join(', ')}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

@@ -4,23 +4,169 @@
   "title": "StepSpec",
   "type": "object",
   "additionalProperties": false,
-  "required": ["step_id", "instruction_key", "speech_text", "caption_text", "target_spec", "expected_after", "risk"],
+  "required": [
+    "step_id",
+    "instruction_key",
+    "speech_text",
+    "caption_text",
+    "target_spec",
+    "expected_after",
+    "risk"
+  ],
   "properties": {
-    "step_id": { "type": "string" },
-    "instruction_key": { "type": "string" },
-    "speech_text": { "type": "string" },
-    "caption_text": { "type": "string" },
-    "target_spec": { "$ref": "TargetSpec.json" },
-    "expected_after": { "$ref": "Postcondition.json" },
-    "risk": { "type": "string", "enum": ["none", "low", "medium", "high"] },
-    "assist": {
-      "type": ["object", "null"],
+    "step_id": {
+      "type": "string"
+    },
+    "instruction_key": {
+      "type": "string"
+    },
+    "speech_text": {
+      "type": "string"
+    },
+    "caption_text": {
+      "type": "string"
+    },
+    "instructions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "pre": {
+      "oneOf": [
+        {
+          "$ref": "ScreenSpec.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "target_spec": {
+      "$ref": "TargetSpec.json"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "TAP",
+        "LONG_PRESS",
+        "SCROLL_TO_FIND",
+        "TYPE_TEXT",
+        "TOGGLE",
+        "SWIPE"
+      ],
+      "default": "TAP"
+    },
+    "expected_after": {
+      "$ref": "Postcondition.json"
+    },
+    "expected_dialogs": {
+      "type": "array",
+      "items": {
+        "$ref": "ScreenSpec.json"
+      },
+      "default": []
+    },
+    "timeouts": {
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": false,
-      "required": ["type", "package"],
       "properties": {
-        "type": { "type": "string", "enum": ["OPEN_APP"] },
-        "package": { "type": "string" }
+        "settle_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "slow_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
       }
+    },
+    "optional": {
+      "type": "boolean",
+      "default": false
+    },
+    "risk": {
+      "type": "string",
+      "enum": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "target_selector": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "instructions_by_lang": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "tts_audio_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "expected_after_signature": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "assist": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "package"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "OPEN_APP"
+          ]
+        },
+        "package": {
+          "type": "string"
+        }
+      }
+    },
+    "disabled_hint": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "Per-language explanation of the prerequisite when the target is disabled (e.g. 'first type a name')."
+    },
+    "loading_markers": {
+      "type": "array",
+      "items": {
+        "$ref": "NodeMatcher.json"
+      },
+      "default": [],
+      "description": "Nodes that mean the screen is still loading; no verdict is issued while any is visible."
     }
   }
 }
