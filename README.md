@@ -16,6 +16,16 @@ Track: *Everyday Access for All*
 
 ---
 
+## 📺 YouTube Demo Video
+
+**Watch our working prototype in action on a real Android device (under 3 mins):**
+
+[![Watch Saarthi AI Demo](https://img.youtube.com/vi/Vfgu36nvVhE/hqdefault.jpg)](https://www.youtube.com/watch?v=Vfgu36nvVhE)
+
+▶️ **YouTube Link:** [https://www.youtube.com/watch?v=Vfgu36nvVhE](https://www.youtube.com/watch?si=IprJKZ_LS4GwGkUM&v=Vfgu36nvVhE&feature=youtu.be)
+
+---
+
 ## The problem
 
 Millions of first-time and elderly smartphone users in India get stuck on everyday tasks: calling
@@ -203,6 +213,8 @@ flowchart LR
 ---
 
 ## Demo script (on the phone)
+
+> 🎥 **Video Walkthrough:** [Watch the demo on YouTube](https://www.youtube.com/watch?v=Vfgu36nvVhE) (`https://www.youtube.com/watch?si=IprJKZ_LS4GwGkUM&v=Vfgu36nvVhE&feature=youtu.be`)
 
 | Ask | Saarthi guides |
 |---|---|
