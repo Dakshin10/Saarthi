@@ -283,6 +283,13 @@ class OverlayManager(private val context: Context) {
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
+    /**
+     * Height (px from the screen bottom) of the host app's bottom navigation bar, refreshed by
+     * the accessibility service each render. The step card stays above it so tabs remain visible.
+     */
+    @Volatile
+    var bottomNavReservePx: Float = 0f
+
     fun showStep(
         stepIndex: Int,
         stepTotal: Int,
@@ -307,6 +314,7 @@ class OverlayManager(private val context: Context) {
         onOptionSelected: ((String) -> Unit)? = null,
         targetRegionHint: String? = null,
         softRing: Boolean = false,
+        bottomReservedPx: Float = bottomNavReservePx,
     ) {
         if (!canDrawOverlays()) return
         if (isHold || isCompletion) {
@@ -476,6 +484,7 @@ class OverlayManager(private val context: Context) {
                     keyboardVisible = keyboardVisible,
                     keyboardTopScreenY = keyboardTopPx ?: screenH,
                     preferBottom = preferBottom,
+                    bottomReservedPx = bottomReservedPx,
                 )
 
                 val targetBannerX = placement.cardRect.left.toInt()

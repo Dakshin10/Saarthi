@@ -93,14 +93,21 @@ object CardPlacement {
         keyboardVisible: Boolean = false,
         keyboardTopScreenY: Float = screenHeight,
         preferBottom: Boolean = true,
+        bottomReservedPx: Float = 0f,
     ): Placement {
         val left = maxOf(0f, insets.cutoutLeft) + horizontalMarginPx
         val right = maxOf(left + 120f, screenWidth - maxOf(0f, insets.cutoutRight) - horizontalMarginPx)
         val topBase = maxOf(insets.statusBarTop, insets.cutoutTop) + topGapPx
-        val usableBottom = if (keyboardVisible) {
+        val baseBottom = if (keyboardVisible) {
             minOf(screenHeight - maxOf(0f, insets.gestureBottom), keyboardTopScreenY)
         } else {
             screenHeight - maxOf(0f, insets.gestureBottom)
+        }
+        // Keep the host app's bottom navigation bar (tabs) visible and tappable.
+        val usableBottom = if (!keyboardVisible && bottomReservedPx > 0f) {
+            maxOf(topBase + bannerHeight, minOf(baseBottom, screenHeight - bottomReservedPx))
+        } else {
+            baseBottom
         }
         val bottomBase = maxOf(topBase, usableBottom - bottomGapPx - bannerHeight)
 

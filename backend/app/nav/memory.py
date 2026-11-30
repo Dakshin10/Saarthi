@@ -742,6 +742,41 @@ async def build_compact_graph_summary(
     return "\n".join(out)
 
 
+_PLACEHOLDER_RE = re.compile(r"[\[\]<>{}]")
+_CHAIN_RE = re.compile(r"(->|→|>>)")
+_OPEN_APP_RE = re.compile(r"^\s*(tap on |tap |open |launch |start )", re.IGNORECASE)
+
+
+def _known_labels_from_summary(summary: str) -> set[str]:
+    """Collect element labels and sub-task titles the app graph has actually observed."""
+    labels: set[str] = set()
+    for line in summary.splitlines():
+        m = re.match(r"^(ELEM|SUBTASK) \[[^\]]*\] (.+)$", line)
+        if not m:
+            continue
+        body = m.group(2)
+        body = body.split(" -> ", 1)[0].split(" (", 1)[0].split(":", 1)[0]
+        norm = body.strip().lower()
+        if norm:
+            labels.add(norm)
+    return labels
+
+
+def _is_open_app_step(caption: str, label: str, package: str) -> bool:
+    app_word = package.rsplit(".", 1)[-1].lower()
+    text = f"{caption} {label}".lower()
+    return app_word in text and bool(_OPEN_APP_RE.match(caption or label))
+
+
+def _is_grounded_step(label: str, caption: str, known: set[str]) -> bool:
+    """A step is grounded only if it targets one real, observed control (no hops/placeholders)."""
+    target = (label or caption).strip()
+    if not target or _PLACEHOLDER_RE.search(target) or _CHAIN_RE.search(caption or ""):
+        return False
+    t = target.lower()
+    return any(t == k or (len(k) >= 3 and (k in t or t in k)) for k in known)
+
+
 async def plan_from_subtask_graph(
     db: AsyncSession,
     *,
@@ -764,9 +799,13 @@ async def plan_from_subtask_graph(
         f"Language: {language}\n"
         f"Current page_key: {current_page_key or 'entry'}\n"
         f"Known app memory:\n{summary}\n\n"
-        "Build a step sequence using ONLY controls and transitions present in Known app memory. "
-        "If any transition is missing, set action='UNKNOWN', status='UNKNOWN', and "
-        "has_unknown_gap=true rather than guessing."
+        "Build the SHORTEST step sequence that does exactly what the user asked, using ONLY "
+        "controls and transitions present in Known app memory. One tap per step; target_label "
+        "must be the exact label of one known control. Do NOT add an 'open app' step. "
+        "Do NOT route through the overflow menu or Settings unless the goal is itself a setting; "
+        "prefer visible tabs (e.g. bottom navigation) and direct controls. Never use placeholders "
+        "like [Contact Name]. If any transition is missing, set action='UNKNOWN', "
+        "status='UNKNOWN', and has_unknown_gap=true rather than guessing."
     )
     raw: dict[str, Any] | None = None
     with contextlib.suppress(GroqRateLimitedError, Exception):
@@ -781,20 +820,45 @@ async def plan_from_subtask_graph(
     if not raw:
         return SubtaskPlanOutcome(plan=None)
 
-    steps_raw = raw.get("steps") or []
-    has_gap = bool(raw.get("has_unknown_gap")) or any(
-        str(s.get("status")) == "UNKNOWN" or str(s.get("action")) == "UNKNOWN"
-        for s in steps_raw
+    known_labels = _known_labels_from_summary(summary)
+    steps_raw = [
+        s
+        for s in (raw.get("steps") or [])
         if isinstance(s, dict)
+        and not _is_open_app_step(
+            str(s.get("caption") or ""), str(s.get("target_label") or ""), package
+        )
+    ]
+    ungrounded = [
+        s
+        for s in steps_raw
+        if not _is_grounded_step(
+            str(s.get("target_label") or ""), str(s.get("caption") or ""), known_labels
+        )
+    ]
+    if ungrounded:
+        log.info(
+            "subtask_plan_ungrounded",
+            package=package,
+            dropped=[str(s.get("caption") or s.get("target_label")) for s in ungrounded][:6],
+        )
+    has_gap = (
+        bool(raw.get("has_unknown_gap"))
+        or bool(ungrounded)
+        or any(
+            str(s.get("status")) == "UNKNOWN" or str(s.get("action")) == "UNKNOWN"
+            for s in steps_raw
+        )
     )
     conf = float(raw.get("confidence") or 0.0)
-    known_hints = [
-        str(s.get("caption") or "").strip()
-        for s in steps_raw
-        if isinstance(s, dict)
-        and s.get("status") != "UNKNOWN"
-        and str(s.get("caption") or "").strip()
-    ]
+    # Only grounded, leading steps become hints; anything after the first gap is a guess.
+    known_hints: list[str] = []
+    for s in steps_raw:
+        if s in ungrounded or s.get("status") == "UNKNOWN":
+            break
+        cap = str(s.get("caption") or "").strip()
+        if cap:
+            known_hints.append(cap)
     if has_gap or not steps_raw:
         return SubtaskPlanOutcome(
             plan=None,

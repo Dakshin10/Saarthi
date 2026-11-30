@@ -12,7 +12,8 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 |---|---|---|---|
 | `DATABASE_URL` | — | Yes | Async SQLAlchemy DSN (`postgresql+asyncpg://...`). Overridden to `sqlite+aiosqlite:///./test.db` when `APP_ENV=test` and URL contains `postgresql`. |
 | `WISPR_ORG_KEY` | — | Yes | Organization-level Wispr Flow API key (Secret Manager in production; never shipped in APK). |
-| `GEMINI_API_KEY` | — | Yes | Google Gemini API key (Secret Manager in production; `ci-placeholder` triggers canned responses in `sessions.py`). |
+| `GROQ_API_KEY` | — | Yes | Groq API key for LLM calls (`ci-placeholder` triggers canned responses in `sessions.py`). |
+| `TTS_API_KEY` | — | No | Optional dedicated Google Cloud TTS API key (falls back when absent). |
 | `JWT_SECRET` | — | Yes | HMAC secret used to sign device JWTs (`HS256`). |
 | `JWT_ALGORITHM` | `HS256` | No | JWT signing algorithm. |
 | `JWT_EXPIRE_DAYS` | `30` | No | Device JWT lifetime in days. |
@@ -26,18 +27,27 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 | `TTS_CACHE_DIR` | `.tts_cache` | No | Local/object cache directory for synthesized TTS audio files. |
 | `TTS_VOICE_EN` / `TA` / `HI` | `en-IN-Neural2-A` / `ta-IN-Neural2-A` / `hi-IN-Neural2-A` | No | Neural voice IDs per language. |
 | `TTS_SPEECH_RATE` | `0.85` | No | Elderly-friendly slower speech rate (`0.5`–`1.5`). |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | No | Gemini Flash-class model ID for structured reasoning (`intent_node`, `plan_node`, `resolve_node`, `live_agent_node`, `labeller.py`). |
-| `LIVE_AGENT_KB_THRESHOLD` | `0.45` | No | Layer 1 KB search score threshold below which `live_agent_node` (Layer 2) takes over. |
+| `LLM_FAST_MODEL` | `openai/gpt-oss-20b` | No | Fast Groq text tier for intent classification and step disambiguation (`intent_node`, `resolve_node`). |
+| `LLM_REASONING_MODEL` | `openai/gpt-oss-120b` | No | Reasoning Groq tier for structured multi-step planning (`plan_node`, `live_agent_node`, `labeller.py`). |
+| `LLM_VISION_MODEL` | `qwen/qwen3.8-27b` | No | Vision Groq tier for Layer 3 / Circle-to-Ask screenshot understanding. |
+| `LLM_FAST_FALLBACKS` / `LLM_REASONING_FALLBACKS` | `openai/gpt-oss-120b,allam-2-7b` / `openai/gpt-oss-20b` | No | Comma-separated fallback model IDs when the primary tier rate-limits or errors. |
+| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | No | Groq OpenAI-compatible API endpoint. |
+| `GROQ_TEMPERATURE` | `0.1` | No | Sampling temperature for structured JSON LLM calls. |
+| `LLM_INTENT_TIMEOUT_SECONDS` | `2.5` | No | Timeout (seconds) for fast-tier intent calls. |
+| `LLM_RESOLVE_TIMEOUT_SECONDS` | `3.0` | No | Timeout (seconds) for step resolution calls. |
+| `LLM_PLAN_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) for planning / labelling calls. |
+| `LIVE_AGENT_KB_THRESHOLD` | `0.40` | No | Layer 1 KB search score threshold below which `live_agent_node` (Layer 2) takes over. |
+| `AUTO_PLAN_THRESHOLD` | `0.65` | No | Confidence threshold above which a grounded KB plan starts without confirmation. |
+| `CONFIRM_THRESHOLD` | `0.40` | No | Minimum KB similarity score to propose a confirmation plan. |
 | `LIVE_AGENT_CONFIDENCE_THRESHOLD` | `0.55` | No | Minimum `LiveAgentDecision.confidence` before falling back to `ask_user`. |
 | `LIVE_AGENT_CACHE_TTL_SECONDS` | `3600` | No | TTL (seconds) for cached `(package, app_version, fingerprint, goal_bucket)` live-agent decisions. |
-| `GEMINI_TEMPERATURE` | `0.1` | No | Sampling temperature for structured JSON Gemini calls. |
-| `GEMINI_PLAN_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) for planning / labelling calls. |
-| `GEMINI_RESOLVE_TIMEOUT_SECONDS` | `3.0` | No | Timeout (seconds) for step resolution calls. |
-| `EMBEDDING_MODEL` | `gemini-embedding-2` | No | Embedding model ID passed to `google-genai` (`GeminiEmbedder`) and recorded on `nav_destinations.embedding_model`. |
+| `EMBEDDING_MODEL` | `embeddinggemma-300m` | No | On-host embedding model ID (`HF` / lexical fallback in offline CI) recorded in `nav_destinations.embedding_model`. |
 | `EMBEDDING_DIM` | `768` | No | Embedding vector output dimensionality (`output_dimensionality`, pgvector `VECTOR(dim)`). |
-| `EMBEDDING_VERSION` | `1` | No | Logical embedding schema/corpus version recorded in `nav_destinations.embedding_version` for idempotent re-embedding. |
-| `EMBEDDING_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) per embedding / batch-embedding API call. |
-| `REDIS_URL` | `redis://localhost:6379/0` | No | Redis DSN for `SessionState` persistence across restarts and reconnects (falls back to in-memory TTL store in `test` env). |
+| `EMBEDDING_VERSION` | `2` | No | Logical embedding schema/corpus version recorded in `nav_destinations.embedding_version` for idempotent re-embedding. |
+| `HF_TOKEN` | — | No | Optional Hugging Face token to download gated `google/embeddinggemma-300m` weights in production. |
+| `EMBEDDING_TIMEOUT_SECONDS` | `5.0` | No | Timeout (seconds) per embedding / batch-embedding call. |
+| `REDIS_ENABLED` | `false` | No | Enables Redis persistence for `SessionState`; defaults `false` (in-memory TTL store fallback). |
+| `REDIS_URL` | `redis://localhost:6379/0` | No | Redis DSN when `REDIS_ENABLED=true`. |
 | `SESSION_STATE_TTL_SECONDS` | `3600` | No | TTL (seconds) for Redis-backed `SessionState` entries, refreshed on every session turn. |
 | `OTEL_ENABLED` | `true` | No | Enables OpenTelemetry tracing on session and WebSocket stream paths (no screen text or transcripts in spans). |
 | `OTEL_SERVICE_NAME` | `saarthi-backend` | No | Service name attached to OpenTelemetry spans. |
@@ -62,7 +72,7 @@ Loaded via `pydantic-settings` (`Settings`) from environment variables or `.env`
 | Backend candidate URLs | `http://10.0.2.2:8000`, `http://localhost:8000` | `mobile/lib/core/backend_api.dart` | Dev endpoints probed in order when registering a device and starting a session. |
 | `minSdk` / `compileSdk` / `targetSdk` | `26` / `flutter.compileSdkVersion` / `flutter.targetSdkVersion` | `mobile/android/app/build.gradle.kts` | Android SDK targets (Java 17, Kotlin 2.2.20). |
 | `android.enableJetifier` / `android.jetifier.ignorelist` | `true` / `bcprov-jdk18on` | `mobile/android/gradle.properties` | Excludes Java-25 multi-release `bcprov-jdk18on` jar from legacy Jetifier so `:app:lintDebug` succeeds. |
-| VAD defaults | `energyThreshold=0.02f`, `noSpeechRepromptMs=6000`, `noSpeechStopMs=12000`, `endSilenceMs=1400`, `maxUtteranceMs=20000`, `minVoicedMs=300` | `mobile/android/app/src/main/kotlin/ai/saarthi/voice/Vad.kt` | Voice endpointing thresholds (not yet wired to live UI). |
-| `EventDebouncer` defaults | `150L` ms in `SaarthiAccessibilityService` (`300L`/`400L` documented) | `SaarthiAccessibilityService.kt`, `EventDebouncer.kt` | Debounce window for accessibility events. |
-| `ScreenNormalizer.MAX_ELEMENTS` / `MAX_TEXT_LEN` | `60` / `80` | `mobile/android/app/src/main/kotlin/ai/saarthi/screen/ScreenNormalizer.kt` | Snapshot element cap and per-field text length cap. |
-| Sensitive package denylist (device) | 4 UPI packages (`nbu.paisa.user`, `phonepe`, `paytm`, `npci.upiapp`) | `SaarthiAccessibilityService.kt`, `ScreenNormalizer.kt` | Hardcoded local sensitive-screen halt list (Phase 4 expands & fetches from server). |
+| `VAD` defaults | `energyThreshold=0.02f`, `noSpeechRepromptMs=6000`, `noSpeechStopMs=12000`, `endSilenceMs=1400`, `maxUtteranceMs=20000`, `minVoicedMs=300` | `mobile/android/app/src/main/kotlin/ai/saarthi/voice/Vad.kt` | Voice endpointing thresholds. |
+| `SettleDetector` / `GuidanceConfig` | `SETTLE_QUIET_MS=350`, `SETTLE_CAP_MS=1500`, `SLOW_LOADING_MS=3000`, scaled by `accessibility_interactive_ui_timeout_ms` | `SettleDetector.kt`, `GuidanceConfig.kt` | On-device screen settle & slow-user grace delays. |
+| `ScreenNormalizer.MAX_ELEMENTS` / `MAX_TEXT_LEN` | `60` / `80` (`GuidanceConfig.MAX_SCAN_NODES=600`) | `ScreenNormalizer.kt`, `GuidanceConfig.kt` | Snapshot element cap and per-field text length cap. |
+| Sensitive package denylist & SafetyConfigCache | Seeded UPI/banking packages + remote `/v1/safety/config` refresh | `SaarthiAccessibilityService.kt`, `SafetyConfigCache.kt` | On-device sensitive screen & scam halt protection. |

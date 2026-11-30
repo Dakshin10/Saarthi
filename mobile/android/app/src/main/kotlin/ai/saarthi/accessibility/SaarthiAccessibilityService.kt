@@ -98,6 +98,9 @@ typealias GuidedStepSpec = GuidanceStepNavigator.StepSpec
 class SaarthiAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val BOTTOM_NAV_BAND_FRACTION = 0.78f
+        private const val BOTTOM_NAV_MAX_TAB_FRACTION = 0.14f
+        private const val BOTTOM_NAV_NODE_BUDGET = 600
         @Volatile
         var instance: SaarthiAccessibilityService? = null
             private set
@@ -1742,6 +1745,38 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }, 280L)
     }
 
+    /**
+     * Detects the foreground app's bottom navigation bar (a row of >= 3 clickable tabs near the
+     * bottom edge) and returns its height from the screen bottom, or 0 when there is none.
+     */
+    private fun detectBottomNavReservePx(screenW: Float, screenH: Float): Float {
+        val bandTop = screenH * BOTTOM_NAV_BAND_FRACTION
+        val maxTabH = screenH * BOTTOM_NAV_MAX_TAB_FRACTION
+        val tabs = mutableListOf<Rect>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        runCatching { activeAppRoots() }.getOrDefault(emptyList()).forEach { queue.add(it) }
+        var visited = 0
+        while (queue.isNotEmpty() && visited < BOTTOM_NAV_NODE_BUDGET) {
+            val n = queue.removeFirst()
+            visited++
+            val r = Rect()
+            n.getBoundsInScreen(r)
+            // The active tab is often selected but not clickable (e.g. WhatsApp "Chats").
+            if (n.isVisibleToUser && (n.isClickable || n.isSelected) && r.top >= bandTop && r.height() in 1..maxTabH.toInt() &&
+                r.width() < screenW * 0.5f
+            ) {
+                tabs.add(r)
+                continue
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        if (tabs.size < 3) return 0f
+        val distinctCols = tabs.map { (it.centerX() / (screenW / 8f)).toInt() }.toSet()
+        if (distinctCols.size < 3) return 0f
+        val navTop = tabs.minOf { it.top }.toFloat()
+        return (screenH - navTop).coerceAtLeast(0f)
+    }
+
     private fun activeAppRoots(): List<AccessibilityNodeInfo> {
         val roots = mutableListOf<AccessibilityNodeInfo>()
         val appWindows = windows
@@ -1911,6 +1946,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
         val safeTopApprox = cachedSafeTopPx.coerceAtLeast(0f)
         val safeBottomApprox = screenH - cachedNavHeightPx.coerceAtLeast(0f)
+        overlayManager.bottomNavReservePx = detectBottomNavReservePx(screenW, screenH)
 
         if (!sensitiveHold && roots.isNotEmpty()) {
             for ((rootIdx, root) in roots.withIndex()) {
