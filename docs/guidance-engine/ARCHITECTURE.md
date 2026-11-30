@@ -94,3 +94,45 @@ On each settled `ScreenSnapshot`:
 - **Not-Found Ladder (`EscalationLadder.kt`):** `RESETTLE` → `SCROLL_HINT` (reverses on `ACTION_SCROLL_FORWARD`/`BACKWARD` exhaustion or overshoot) → `OVERFLOW_MENU` → `REPLAN` → `VISION` (opt-in, non-sensitive only) → `HONEST_FAILURE` + relaunch.
 - **Universal Back (`BackNavigation.kt`):** Priority: 1) in-app Up/Back arrow, 2) SystemUI nav-bar Back node (`3-button`/`2-button` mode), 3) animated left-edge swipe hint (`gesture` mode). Popups/sheets highlight close control or outside scrim region.
 - **Stale-Highlight Invariant (`HighlightGate.kt`):** `HighlightGate.canDraw(highlightSnapshotId, latestSettledSnapshotId)` enforces highlights only draw for the current settled snapshot, mapped by subtracting `getLocationOnScreen()` overlay origin, padded to ≥ `48 dp`, clipped to safe bounds, with the step card placed on the opposite half from target and above the IME.
+
+---
+
+## 5. Utterance Trace & Literal Intent Fidelity (Part B0)
+
+End-to-end path of a typed or spoken utterance (`en` / `ta` / `hi` / Tanglish / Hinglish):
+
+```
+ChatScreen._sendMessage (mobile/lib/features/conversation/chat_screen.dart)
+  │
+  ├─► [1] Active-guide voice control intercept
+  │       SaarthiBridge.handleVoiceCommand -> SaarthiAccessibilityService.handleVoiceControlCommand
+  │       -> ControlGrammar.match(transcript)   (ControlGrammar.kt)
+  │
+  └─► SaarthiBackendApi.sendUtterance (mobile/lib/core/backend_api.dart)
+        │
+        ├─► Online: POST /v1/sessions/{id}/events -> LangGraph create_graph() (backend/app/agent/graph.py)
+        │     ├─► safety_node / is_refused_intent (unsupported sensitive check)
+        │     ├─► intent_node (backend/app/agent/nodes/intent.py)
+        │     │     ├─► [2] match_quick_reply()
+        │     │     ├─► [3] prematched_app / installed app match
+        │     │     ├─► [4] Groq structured intent classifier + intent_fidelity validator
+        │     │     └─► clarify_node / answer_node (non-task -> SPEAK / ASK)
+        │     └─► plan_node (backend/app/agent/nodes/plan.py)
+        │           ├─► [5] _app_to_package (app name -> Android package)
+        │           ├─► [6] Layer 1 _resolve_device_shortcut -> Layer 2 search_task_memory & plan_from_nav_kb
+        │           └─► [7] Layer 3 subtask_graph / get_quick_settings_tile_hints / find_recipe / LLM plan
+        │
+        ├─► Response parsing: parseEventResponse (backend_api.dart)
+        │     └─► [8] SPEAK / ASK vs high_level_plan vs app auto-launch fallback
+        │
+        └─► Offline / fallback: _offlinePlanWithPacks -> LocalTaskMatcher.match (LocalTaskMatcher.kt) -> _dynamicOfflineFallback
+```
+
+### Silent-Default & Override Points Eliminated
+1. `ControlGrammar.kt`: previously matched <= 4-word utterances with 0.85 token overlap (`"ok"`, `"no"`) without verifying absence of task/app nouns or active guide context.
+2. `backend_api.dart` (`inferAppPackage`): previously checked `"whatsapp"` / `"youtube"` before `"whatsapp business"` / `"youtube music"`, misrouting look-alike apps.
+3. `backend_api.dart` (`parseEventResponse`): previously fell through on `SPEAK` / unknown intents to auto-launch an inferred app package.
+4. `backend_api.dart` (`_offlinePlanWithPacks`, `_dynamicOfflineFallback`): previously auto-opened apps or matched offline packs for questions, chitchat, or opposite directions.
+5. `backend/app/agent/nodes/intent.py`: previously ran `match_quick_reply` when idle (no active guide or confirmation) and blindly forced `how_to_question`/`out_of_scope` into `task` whenever an app or setting name appeared (`"Is WhatsApp safe?"` became a task).
+6. `backend/app/agent/nodes/plan.py` (`_app_to_package`, `plan_node`): previously matched `"whatsapp"` / `"youtube"` greedily before `"whatsapp business"` / `"youtube music"`, and accepted Layer 1 shortcuts, Layer 2 memory/KB hits, Quick Settings tile hints, and recipes without validating literal direction (`on` vs `off`, `increase` vs `decrease`), setting, or package compatibility.
+7. `LocalTaskMatcher.kt`: previously ranked offline packs by pure lexical + embedding similarity without rejecting opposite toggle/scale directions or question utterances.

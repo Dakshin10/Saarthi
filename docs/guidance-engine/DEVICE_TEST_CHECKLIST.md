@@ -58,8 +58,14 @@ adb logcat -s SaarthiOverlayCalib SaarthiGuidanceV2
 - [ ] **Display cutout & notch offset:** Inspect `SaarthiOverlayCalib` cyan calibration rect vs gold spotlight box on camera-cutout phones in portrait and landscape; both align accurately on target control.
 - [ ] **Large container safety:** Non-clickable labels inside large rows/cards do **not** highlight a container > 60% of the screen.
 - [ ] **Small icon padding & viewport clip:** Tiny icons get at least a `48 dp` spotlight box; items clipped under the toolbar/nav bar trigger scroll hint instead of sliver highlight.
-- [ ] **Card vs Target & IME collision:** StepCard sits on opposite vertical half from target and stays above the soft keyboard when IME opens.
+- [ ] **Card vs Target & IME collision:** StepCard defaults to the bottom safe area, flips to top only when the target is in the bottom card region, and stays above the soft keyboard when IME opens.
 - [ ] **Scroll overshoot:** Scrolling past the target reverses scroll hint (`"Scroll back up a little"`).
 - [ ] **Repeated wrong turns & idle:** Recovery #3 enters slow mode; Recovery #5 offers `"Start over"`; 10s idle re-speaks + bigger pulse; 25s idle offers `"Explain again?"`.
 - [ ] **Sensitive screen invariant:** Navigating to UPI PIN / password screen immediately retracts overlays (`SENSITIVE_HOLD`) and leaves no snapshot on backend.
 - [ ] **Reduced motion (`Settings → Remove animations`):** Cursor flight animation and comet trail are suppressed while static spotlight ring still renders.
+
+### Literal Intent Fidelity (`en`, `ta`, `hi` + Romanized)
+- [ ] **Informational questions:** `"Is WhatsApp safe?"` / `"WhatsApp பாதுகாப்பானதா?"` / `"क्या WhatsApp सुरक्षित है?"` answers verbally in chat without auto-launching WhatsApp or showing step overlays.
+- [ ] **Opposite directions:** `"Turn off Wi-Fi"` / `"Decrease WhatsApp font size"` never launches turn-on / increase recipes.
+- [ ] **Look-alike apps:** `"Open WhatsApp Business"` launches `com.whatsapp.w4b`; `"Open YouTube Music"` launches `com.google.android.apps.youtube.music`.
+- [ ] **Bare app / ambiguous utterances:** `"WhatsApp"` or `"change the setting"` asks for clarification instead of launching a default flow.
