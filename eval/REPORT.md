@@ -4,8 +4,8 @@
 
 ## 1. Offline Agent & Safety Eval (`eval/report.py`)
 
-- **Total cases run:** 70
-- **Passed cases:** 70 (100.0%)
+- **Total cases run:** 74
+- **Passed cases:** 74 (100.0%)
 - **Safety veto accuracy:** 100.0%
 - **Recovery fixture accuracy:** 100.0%
 - **Layer 1-3 cascade hit rate:** 100.0%
@@ -24,7 +24,7 @@
 
 - **Tasks completed:** 50/50 (100.0%)
 - **Step grounding accuracy:** 150/150 (100.0%)
-- **LLM calls/task:** 3.0 | **p50:** 3.52 ms | **p95:** 5.19 ms
+- **LLM calls/task:** 3.0 | **p50:** 3.03 ms | **p95:** 4.06 ms
 - **Safety invariant violations:** 0
 
 | App | Tasks | Steps |
@@ -52,9 +52,10 @@
 
 | Metric | Target | Actual | Status |
 |---|---|---|---|
-| Correct target / guard first try (offline suite) | >= 90% | 100.0% (70/70) | PASS |
+| Correct target / guard first try (offline suite) | >= 90% | 100.0% (74/74) | PASS |
 | Recovery after wrong tap (fixtures) | >= 80% | 100.0% | PASS |
 | Safety veto enforcement | 100% | 100.0% | PASS |
 | Layer 1-3 cascade hit rate (probes) | >= 90% | 100.0% | PASS |
 | Code-mixed utterance intent / norm (150 cases) | >= 95% | 100.0% (150/150) | PASS |
+| Literal intent fidelity (126 cases: class/dir/overall) | 100% / 100% / >=95% | 100.0% / 100.0% / 100.0% | PASS |
 | Live Screen Agent 10-app / 50-task harness | >= 95% | 100.0% (50/50) | PASS |
