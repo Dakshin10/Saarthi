@@ -167,6 +167,103 @@ object GuidedStrings {
     }
 
     /**
+     * Guidance Engine v2 messages ([GuidanceSessionController.Msg]) in en / ta / hi.
+     * [arg] carries the recipe's disabled-hint text or a spoken position cue.
+     */
+    fun forMsg(lang: String, msg: ai.saarthi.session.GuidanceSessionController.Msg, arg: String? = null): String {
+        val l = normalizeLang(lang)
+        fun t(en: String, ta: String, hi: String) = when (l) { "ta" -> ta; "hi" -> hi; else -> en }
+        return when (msg) {
+            ai.saarthi.session.GuidanceSessionController.Msg.LOADING_WAIT -> t(
+                "Please wait a moment, it's loading.", "சற்று காத்திருங்கள், ஏற்றப்படுகிறது.", "कृपया थोड़ा रुकिए, लोड हो रहा है।")
+            ai.saarthi.session.GuidanceSessionController.Msg.DIFFERENT_BUTTON -> t(
+                "That's a different button. The one we need is in the yellow box.",
+                "அது வேறு பொத்தான். நமக்கு வேண்டியது மஞ்சள் பெட்டியில் உள்ளது.",
+                "वह दूसरा बटन है। हमें जो चाहिए वह पीले बॉक्स में है।")
+            ai.saarthi.session.GuidanceSessionController.Msg.DIFFERENT_SWITCH -> t(
+                "That's a different switch. Please use the one in the yellow box.",
+                "அது வேறு சுவிட்ச். மஞ்சள் பெட்டியில் உள்ளதைப் பயன்படுத்துங்கள்.",
+                "वह दूसरा स्विच है। कृपया पीले बॉक्स वाला स्विच इस्तेमाल करें।")
+            ai.saarthi.session.GuidanceSessionController.Msg.TAP_INSIDE_BOX -> t(
+                "Tap inside the yellow box.", "மஞ்சள் பெட்டிக்குள் தட்டவும்.", "पीले बॉक्स के अंदर दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.UNEXPECTED_DIALOG -> t(
+                "A message popped up. Let's close it: tap the button in the yellow box.",
+                "ஒரு செய்தி தோன்றியது. அதை மூடுவோம்: மஞ்சள் பெட்டியில் உள்ள பொத்தானைத் தட்டவும்.",
+                "एक संदेश आ गया। इसे बंद करते हैं: पीले बॉक्स वाला बटन दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.TAP_OUTSIDE -> t(
+                "Let's close this. Tap outside the box, in the shaded area.",
+                "இதை மூடுவோம். பெட்டிக்கு வெளியே, நிழலான பகுதியில் தட்டவும்.",
+                "इसे बंद करते हैं। बॉक्स के बाहर, धुंधले हिस्से पर दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.OFF_APP_PAUSED -> t(
+                "I've paused the guide. Tap the Saarthi button when you want to continue.",
+                "வழிகாட்டியை நிறுத்தி வைத்துள்ளேன். தொடர Saarthi பொத்தானைத் தட்டவும்.",
+                "मैंने गाइड रोक दी है। जारी रखने के लिए Saarthi बटन दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.RESUMED -> t(
+                "Welcome back. Let's continue.", "மீண்டும் வருக. தொடருவோம்.", "वापसी पर स्वागत है। चलिए जारी रखें।")
+            ai.saarthi.session.GuidanceSessionController.Msg.KEYBOARD_HINT -> t(
+                "The keyboard opened. You can close it with the Back button or by swiping back.",
+                "விசைப்பலகை திறந்தது. Back பொத்தான் அல்லது பின் ஸ்வைப் மூலம் மூடலாம்.",
+                "कीबोर्ड खुल गया। आप इसे Back बटन से या पीछे स्वाइप करके बंद कर सकते हैं।")
+            ai.saarthi.session.GuidanceSessionController.Msg.SCROLL_DOWN -> scrollDown(l)
+            ai.saarthi.session.GuidanceSessionController.Msg.SCROLL_UP -> scrollUp(l)
+            ai.saarthi.session.GuidanceSessionController.Msg.SCROLL_BACK -> t(
+                "You went a little too far. Scroll back a little.",
+                "கொஞ்சம் அதிகமாகச் சென்றுவிட்டீர்கள். சற்று பின்னோக்கி ஸ்க்ரோல் செய்யுங்கள்.",
+                "आप थोड़ा आगे निकल गए। थोड़ा वापस स्क्रॉल करें।")
+            ai.saarthi.session.GuidanceSessionController.Msg.DISABLED_TARGET -> arg?.takeIf { it.isNotBlank() } ?: t(
+                "This button is not ready yet. Something else needs to be done first.",
+                "இந்த பொத்தான் இன்னும் தயாராக இல்லை. முதலில் வேறொன்றைச் செய்ய வேண்டும்.",
+                "यह बटन अभी तैयार नहीं है। पहले कुछ और करना होगा।")
+            ai.saarthi.session.GuidanceSessionController.Msg.POSITION_CUE -> t(
+                "It's ${arg.orEmpty()}.", "அது ${arg.orEmpty()} உள்ளது.", "यह ${arg.orEmpty()} है।")
+            ai.saarthi.session.GuidanceSessionController.Msg.IDLE_REPEAT -> t(
+                "Take your time. Tap inside the yellow box when you are ready.",
+                "நேரம் எடுத்துக்கொள்ளுங்கள். தயாரானதும் மஞ்சள் பெட்டிக்குள் தட்டவும்.",
+                "आराम से कीजिए। तैयार होने पर पीले बॉक्स के अंदर दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.EXPLAIN_AGAIN -> t(
+                "Shall I explain again? Tap Repeat.", "மீண்டும் விளக்கட்டுமா? Repeat-ஐத் தட்டவும்.", "क्या मैं फिर से समझाऊँ? Repeat दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.RESTART_OFFER -> t(
+                "Shall we start again from the beginning?", "தொடக்கத்திலிருந்து மீண்டும் தொடங்கலாமா?", "क्या शुरुआत से फिर से करें?")
+            ai.saarthi.session.GuidanceSessionController.Msg.CANT_FIND -> t(
+                "I can't find it on this screen. Let's start again from the beginning.",
+                "இந்தத் திரையில் அதைக் காணவில்லை. தொடக்கத்திலிருந்து மீண்டும் தொடங்குவோம்.",
+                "मुझे यह इस स्क्रीन पर नहीं मिल रहा। चलिए शुरुआत से फिर करते हैं।")
+            ai.saarthi.session.GuidanceSessionController.Msg.REROUTE -> t(
+                "No problem, we can get there from here too.", "பரவாயில்லை, இங்கிருந்தும் அங்கே செல்லலாம்.", "कोई बात नहीं, यहाँ से भी वहाँ पहुँच सकते हैं।")
+            ai.saarthi.session.GuidanceSessionController.Msg.WRONG_SCREEN_BACK -> t(
+                "This is a different screen. Tap Back in the yellow box to return.",
+                "இது வேறு திரை. திரும்ப மஞ்சள் பெட்டியில் உள்ள Back-ஐத் தட்டவும்.",
+                "यह दूसरी स्क्रीन है। वापस जाने के लिए पीले बॉक्स में Back दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.GESTURE_BACK -> t(
+                "This is a different screen. To go back, swipe in from the left edge of the screen, like the arrow shows.",
+                "இது வேறு திரை. பின் செல்ல, அம்புக்குறி காட்டுவது போல திரையின் இடது ஓரத்திலிருந்து உள்ளே ஸ்வைப் செய்யுங்கள்.",
+                "यह दूसरी स्क्रीन है। वापस जाने के लिए तीर की तरह स्क्रीन के बाएँ किनारे से अंदर स्वाइप करें।")
+            ai.saarthi.session.GuidanceSessionController.Msg.INTERSTITIAL -> t(
+                "The app is showing a welcome or update screen. Please finish it, then I'll continue.",
+                "செயலி வரவேற்பு அல்லது புதுப்பிப்புத் திரையைக் காட்டுகிறது. அதை முடித்ததும் நான் தொடர்கிறேன்.",
+                "ऐप स्वागत या अपडेट स्क्रीन दिखा रहा है। इसे पूरा कर लें, फिर मैं जारी रखूँगा।")
+            ai.saarthi.session.GuidanceSessionController.Msg.SLOW_MODE -> t(
+                "Let's go slowly, one thing at a time.", "மெதுவாக, ஒவ்வொன்றாகச் செய்வோம்.", "धीरे-धीरे, एक-एक करके करते हैं।")
+            ai.saarthi.session.GuidanceSessionController.Msg.OVERFLOW_MENU -> t(
+                "It may be in the menu. Tap the three dots at the top right.",
+                "அது மெனுவில் இருக்கலாம். மேல் வலதில் உள்ள மூன்று புள்ளிகளைத் தட்டவும்.",
+                "यह मेनू में हो सकता है। ऊपर दाईं ओर तीन बिंदु दबाएँ।")
+        }
+    }
+
+    fun restartChip(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "மீண்டும் தொடங்கு"
+        "hi" -> "फिर से शुरू करें"
+        else -> "Start again"
+    }
+
+    fun continueChip(lang: String): String = when (normalizeLang(lang)) {
+        "ta" -> "தொடர்க"
+        "hi" -> "जारी रखें"
+        else -> "Continue"
+    }
+
+    /**
      * Spoken when the user taps the "Go Back" chip. Saarthi is guide-only, so it explains
      * how to go back instead of pressing Back itself.
      */

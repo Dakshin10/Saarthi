@@ -39,7 +39,8 @@ import kotlin.math.abs
  */
 class OverlayManager(private val context: Context) {
 
-    enum class OffScreenDirection { NONE, UP, DOWN }
+    /** SWIPE_BACK: gesture-navigation Back hint (animated swipe from the left edge). */
+    enum class OffScreenDirection { NONE, UP, DOWN, SWIPE_BACK }
 
     companion object {
         fun computeSpotlightBoxSize(
@@ -300,6 +301,7 @@ class OverlayManager(private val context: Context) {
         options: List<String> = emptyList(),
         onOptionSelected: ((String) -> Unit)? = null,
         targetRegionHint: String? = null,
+        softRing: Boolean = false,
     ) {
         if (!canDrawOverlays()) return
         if (isHold || isCompletion) {
@@ -391,7 +393,7 @@ class OverlayManager(private val context: Context) {
             )
             card.setVoiceUiState(currentUiState, currentRmsLevel)
 
-            val animEnabled = !areAnimationsRemoved()
+            val animEnabled = !areAnimationsRemoved() && !ai.saarthi.resolve.GuidanceConfig.reducedMotion
             val candidateKey = BannerLayoutKey(
                 stepIndex = stepIndex,
                 stepTotal = stepTotal,
@@ -443,6 +445,9 @@ class OverlayManager(private val context: Context) {
                 val isTopHint = CardPlacement.inferTopRegionTarget(targetRegionHint, captionText)
                 val preferBottom = if (userManualFlip != null) {
                     userManualFlip == CardPlacement.Position.BOTTOM
+                } else if (targetBoundsPx != null && !isHold && !isCompletion) {
+                    // Guidance v2: card on the opposite half of the screen from the target.
+                    (targetBoundsPx.top + targetBoundsPx.bottom) / 2f < screenH / 2f
                 } else {
                     true
                 }
@@ -570,6 +575,7 @@ class OverlayManager(private val context: Context) {
                     showTick = showTick,
                     keyboardVisible = keyboardVisible,
                     keyboardTopScreenY = keyboardTopPx ?: screenH,
+                    softRing = softRing,
                 )
             } else {
                 removeHighlightNow()
@@ -764,6 +770,8 @@ class OverlayManager(private val context: Context) {
         private var insets: CardPlacement.Insets = CardPlacement.Insets()
         private var bannerInScreen: CardPlacement.RectF? = null
         private var offScreenDirection: OffScreenDirection = OffScreenDirection.NONE
+        /** Low-confidence target: softer ring (Guidance v2); a spoken position cue accompanies it. */
+        private var softRing: Boolean = false
         private var animationsEnabled: Boolean = true
         private var strongPulse: Boolean = false
         private var showTick: Boolean = false
@@ -888,7 +896,9 @@ class OverlayManager(private val context: Context) {
             showTick: Boolean,
             keyboardVisible: Boolean,
             keyboardTopScreenY: Float,
+            softRing: Boolean = false,
         ) {
+            this.softRing = softRing
             val prevTarget = lastTargetForFlight
             val nextTarget = screenTarget?.let { CardPlacement.RectF(it.left, it.top, it.right, it.bottom) }
             val sameTarget = isSameTargetRect(prevTarget, nextTarget)
@@ -1103,7 +1113,8 @@ class OverlayManager(private val context: Context) {
             val radius = 14f * density
 
             // 1. Warm gold highlight fill + dual-contrast espresso/amber glowing border
-            val alphaScale = (0.72f + 0.28f * ringReveal).coerceIn(0f, 1f)
+            val confidenceAlpha = if (softRing) ai.saarthi.resolve.GuidanceConfig.LOW_CONFIDENCE_RING_ALPHA else 1f
+            val alphaScale = ((0.72f + 0.28f * ringReveal) * confidenceAlpha).coerceIn(0f, 1f)
             boxFillPaint.alpha = (24 * alphaScale).toInt()
             canvas.drawRoundRect(pulsedBox, radius, radius, boxFillPaint)
 
@@ -1161,6 +1172,10 @@ class OverlayManager(private val context: Context) {
             val shiftPx = bounceFraction * (7f * density)
             val cx = (safe.left + safe.right) / 2f
             val path = Path()
+            if (offScreenDirection == OffScreenDirection.SWIPE_BACK) {
+                drawSwipeBackHint(canvas, safe, sizePx)
+                return
+            }
             if (offScreenDirection == OffScreenDirection.DOWN) {
                 val baseBottom = safe.bottom - 18f * density + shiftPx
                 val tipY = baseBottom
@@ -1172,6 +1187,30 @@ class OverlayManager(private val context: Context) {
                 val shaftBottom = tipY + sizePx
                 buildFilledArrowPath(path, CardPlacement.ArrowSide.BELOW, cx, tipY, cx, shaftBottom, sizePx)
             }
+            canvas.drawPath(path, arrowOutlinePaint)
+            canvas.drawPath(path, arrowFillPaint)
+        }
+
+        /** Gesture navigation has no Back button: animate an arrow sliding in from the left edge. */
+        private fun drawSwipeBackHint(canvas: Canvas, safe: CardPlacement.RectF, sizePx: Float) {
+            val travel = 36f * density
+            val cy = (safe.top + safe.bottom) / 2f
+            val tailX = safe.left + 6f * density + bounceFraction * travel
+            val tipX = tailX + sizePx * 1.4f
+            val half = sizePx * 0.42f
+            val shaft = sizePx * 0.16f
+            val neckX = tipX - sizePx * 0.5f
+            val path = Path().apply {
+                moveTo(tipX, cy)
+                lineTo(neckX, cy - half)
+                lineTo(neckX, cy - shaft)
+                lineTo(tailX, cy - shaft)
+                lineTo(tailX, cy + shaft)
+                lineTo(neckX, cy + shaft)
+                lineTo(neckX, cy + half)
+                close()
+            }
+            canvas.drawRect(safe.left, cy - sizePx * 1.6f, safe.left + 4f * density, cy + sizePx * 1.6f, arrowFillPaint)
             canvas.drawPath(path, arrowOutlinePaint)
             canvas.drawPath(path, arrowFillPaint)
         }

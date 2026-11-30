@@ -19,6 +19,16 @@ import ai.saarthi.overlay.GuidedStrings
 import ai.saarthi.overlay.MicBubbleView
 import ai.saarthi.overlay.OverlayManager
 import ai.saarthi.resolve.AppLaunchHelper
+import ai.saarthi.resolve.BackNavigation
+import ai.saarthi.resolve.ClickAttributor
+import ai.saarthi.resolve.EscalationLadder
+import ai.saarthi.resolve.GuidanceConfig
+import ai.saarthi.resolve.LocalNavGraph
+import ai.saarthi.resolve.PostContext
+import ai.saarthi.resolve.PostSpec
+import ai.saarthi.resolve.ScrollHintState
+import ai.saarthi.resolve.ScrollTracker
+import ai.saarthi.resolve.TextEntryTracker
 import ai.saarthi.resolve.GuidanceStepNavigator
 import ai.saarthi.resolve.PlanAheadExecutor
 import ai.saarthi.resolve.PostconditionEvaluator
@@ -29,10 +39,14 @@ import ai.saarthi.safety.SafetyConfigCache
 import ai.saarthi.safety.SafetyGuard
 import ai.saarthi.safety.ScamGuard
 import ai.saarthi.safety.SensitiveScreenDetector
+import ai.saarthi.overlay.HighlightGate
 import ai.saarthi.screen.RedactedSnapshot
+import ai.saarthi.screen.ScreenSnapshot
+import ai.saarthi.screen.SignatureScorer
 import ai.saarthi.screen.Redactor
 import ai.saarthi.screen.ScreenNormalizer
 import ai.saarthi.screen.VisionFallbackHelper
+import ai.saarthi.session.GuidanceSessionController
 import ai.saarthi.session.SessionCoordinator
 import ai.saarthi.voice.TtsSpeaker
 import ai.saarthi.voice.VoiceController
@@ -47,6 +61,9 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -87,6 +104,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
         private const val MISSING_TARGET_RECOVERY_MS = 1200L
         private const val IDLE_ESCALATION_MS = 15_000L
         private const val COMPLETION_DISMISS_MS = 4000L
+        private const val TAG_V2 = "SaarthiGuidanceV2"
+        private const val REPULSE_MS = 4000L
+        private const val IDLE_POLL_MS = 1000L
+        private const val LADDER_STEP_MIN_INTERVAL_MS = 1200L
         const val MAX_SCAN_NODES = 600
 
         /**
@@ -187,6 +208,34 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var navGraph: NavGraphSubsetDto? = null
     /** Raw v2 plan goal_post JSON. Completion is verified against it from Phase 5 onward. */
     private var goalPostJson: String? = null
+
+    // ---- Guidance Engine v2: on-device verification (local/recipe plans; live-agent mode keeps the legacy path) ----
+    private val settleDetector = SettleDetector()
+    private var snapshotSource: AndroidSnapshotSource? = null
+    private var guidance: GuidanceSessionController? = null
+    private var lastClickRecord: ClickAttributor.ClickRecord? = null
+    private val textTracker = TextEntryTracker()
+    private val scrollTracker = ScrollTracker()
+    private val scrollHintState = ScrollHintState()
+    private var latestSettledSnap: ScreenSnapshot? = null
+    private var lastWindowStateClass: String? = null
+    private var lastTargetChecked: Boolean? = null
+    private var lastResolvedNodeId: String? = null
+    private var navMode = BackNavigation.NavMode.UNKNOWN
+    private var v2Rendering = false
+    private var v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+    private var v2SoftRing = false
+    private var v2Paused = false
+    private var v2RecoveryTarget: BackNavigation.BackTarget? = null
+    private var v2RePulseUntilMs = 0L
+    private var v2LastLadderMs = 0L
+    /** Privacy-safe local counters (verdict kinds, recoveries, ladder rungs); never contain screen text. */
+    private val v2Counters = LinkedHashMap<String, Int>()
+    private var debugGuidanceObserver: ((String) -> Unit)? = null
+    private val settleRunnable = Runnable { onSettleDeadline() }
+    private val v2IdleRunnable = Runnable { onV2IdleCheck() }
+    private val v2RecheckRunnable = Runnable { requestV2Evaluation() }
+    private val isV2Active: Boolean get() = guidance != null && !liveAgentMode && sessionActive
     private val circleSession by lazy { CircleSession(cacheDirProvider = { cacheDir }) }
 
     @Volatile
@@ -251,7 +300,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED or
             AccessibilityEvent.TYPE_VIEW_SCROLLED or
-            AccessibilityEvent.TYPE_VIEW_CLICKED
+            AccessibilityEvent.TYPE_VIEW_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         info.flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
             AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
@@ -259,6 +310,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
             AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY
         info.notificationTimeout = 16
         serviceInfo = info
+        snapshotSource = AndroidSnapshotSource(this)
+        refreshReducedMotion()
+        navMode = detectNavMode()
     }
 
     private fun refreshCachedInsets() {
@@ -272,6 +326,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        navMode = detectNavMode()
         super.onConfigurationChanged(newConfig)
         refreshCachedInsets()
         if (!::overlayManager.isInitialized) return
@@ -489,6 +544,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         coordinator.nextTurn()
         coordinator.startGuidedFlow(steps.size)
         coordinator.jumpToGuidedStep(initialIdx)
+        setupV2Guidance(initialIdx)
 
         // Show the bottom bar synchronously BEFORE TTS init, WebSocket connect, or tree scan.
         showImmediateStepCard(initialIdx)
@@ -513,7 +569,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 onMessage = { msg -> handleStreamMessage(msg) },
                 initialSeq = eventSeq,
             ).also { it.connect(resume = false) }
-            planAheadExecutor = if (!liveAgentMode) {
+            planAheadExecutor = if (!liveAgentMode && guidance == null) {
                 PlanAheadExecutor(
                     onBackgroundReportScreen = { snap, stepId ->
                         streamClient?.sendScreenUpdate(snap, stepId)
@@ -563,6 +619,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     private fun clearRecoveryState() {
+        v2RecoveryTarget = null
+        v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
         recoveryNotice = null
         recoveryBoundsPx = null
         recoveryCallout = null
@@ -604,15 +662,522 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private fun prefetchNavGraph(sessionId: String) {
         val pkg = expectedTaskPackage ?: return
         navGraph = navGraphCache.get(pkg)
-        if (navGraph != null) return
+        if (navGraph != null) {
+            guidance?.setNavGraph(navGraph?.let(::LocalNavGraph))
+            return
+        }
         val client = backendClient ?: return
         navGraphJob?.cancel()
         navGraphJob = serviceScope.launch {
             val fetched = runCatching { client.fetchNavGraphSubset(sessionId, pkg) }.getOrNull() ?: return@launch
             navGraphCache.put(pkg, fetched)
-            if (sessionActive && expectedTaskPackage == pkg) navGraph = fetched
+            if (sessionActive && expectedTaskPackage == pkg) {
+                navGraph = fetched
+                guidance?.setNavGraph(LocalNavGraph(fetched))
+            }
         }
     }
+
+
+    // =====================================================================================
+    // Guidance Engine v2 wiring: settle -> snapshot -> verify (on-device) -> effects -> draw.
+    // The user performs every tap; nothing here acts on another app's UI.
+    // =====================================================================================
+
+    private fun now(): Long = SystemClock.uptimeMillis()
+
+    private fun setupV2Guidance(initialIdx: Int) {
+        teardownV2()
+        if (liveAgentMode || steps.isEmpty()) return
+        SignatureScorer.launcherPackages = resolveLauncherPackages()
+        navMode = detectNavMode()
+        refreshReducedMotion()
+        val ctrl = GuidanceSessionController(
+            initialSteps = steps,
+            goalPost = PostSpec.fromJsonString(goalPostJson),
+            planPackage = expectedTaskPackage,
+            navGraph = navGraph?.let(::LocalNavGraph),
+            navMode = { navMode },
+        )
+        ctrl.stateMachine.onTransition = { t ->
+            coordinator.transition(ctrl.stateMachine.state.toCoordinatorState())
+            if (isDebuggable()) {
+                val line = "${t.from}->${t.to} reason=${t.reason} step=${t.stepIndex} top=${t.topScores} click=${t.click}"
+                Log.d(TAG_V2, line)
+                debugGuidanceObserver?.invoke(line)
+            }
+        }
+        ctrl.start(initialIdx, now())
+        guidance = ctrl
+        scrollHintState.start(ctrl.currentStep?.target?.scrollHint ?: ai.saarthi.net.model.ScrollHint.NONE)
+        requestV2Evaluation()
+        scheduleV2Idle()
+    }
+
+    private fun teardownV2() {
+        guidance?.onStop()
+        guidance = null
+        settleDetector.reset()
+        lastClickRecord = null
+        textTracker.reset()
+        scrollTracker.reset()
+        latestSettledSnap = null
+        lastTargetChecked = null
+        lastResolvedNodeId = null
+        v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+        v2SoftRing = false
+        v2Paused = false
+        v2RecoveryTarget = null
+        v2RePulseUntilMs = 0L
+        v2LastLadderMs = 0L
+        mainHandler.removeCallbacks(settleRunnable)
+        mainHandler.removeCallbacks(v2IdleRunnable)
+        mainHandler.removeCallbacks(v2RecheckRunnable)
+    }
+
+    private fun handleV2Event(event: AccessibilityEvent) {
+        val nowMs = now()
+        val kind = when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                handleV2Click(event)
+                return
+            }
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                // Non-empty check only; the text itself is never stored, and password fields are ignored.
+                val nonEmpty = event.text.any { !it.isNullOrBlank() }
+                textTracker.onTextChanged(nonEmpty, event.isPassword, nowMs)
+                SettleDetector.EventKind.TEXT
+            }
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                val dy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) event.scrollDeltaY else 0
+                scrollTracker.onScrolled(dy)
+                SettleDetector.EventKind.SCROLL
+            }
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                event.className?.toString()?.let { lastWindowStateClass = it }
+                SettleDetector.EventKind.WINDOW_STATE
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> SettleDetector.EventKind.WINDOWS
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> SettleDetector.EventKind.CONTENT
+            else -> return
+        }
+        onV2Activity(kind, nowMs)
+    }
+
+    private fun onV2Activity(kind: SettleDetector.EventKind, nowMs: Long) {
+        if (settleDetector.onEvent(kind, nowMs).hideHighlight && ::overlayManager.isInitialized) {
+            // Same frame: never leave a highlight on a screen that is changing.
+            overlayManager.clearHighlightInstant()
+            lastMatchedBounds = null
+        }
+        guidance?.onEventActivity(nowMs)
+        scheduleSettle()
+    }
+
+    private fun scheduleSettle() {
+        mainHandler.removeCallbacks(settleRunnable)
+        val due = settleDetector.nextDeadline() ?: return
+        mainHandler.postDelayed(settleRunnable, (due - now()).coerceAtLeast(0L))
+    }
+
+    private fun requestV2Evaluation() {
+        settleDetector.requestEvaluation(now())
+        scheduleSettle()
+    }
+
+    private fun onSettleDeadline() {
+        if (!isV2Active) return
+        val ctrl = guidance ?: return
+        val nowMs = now()
+        val snap = snapshotSource?.capture(lastWindowStateClass, nowMs)
+        if (snap == null) {
+            scheduleSettle()
+            return
+        }
+        val step = ctrl.currentStep
+        settleDetector.setSlowOverride(step?.timeouts?.slowMs)
+        val loading = snap.isLoading || step?.loadingMarkers.orEmpty().any { m -> snap.appNodes().any { SignatureScorer.nodeMatches(m, it) } }
+        when (val c = settleDetector.onDeadline(nowMs, loading)) {
+            SettleDetector.Candidate.NotDue -> scheduleSettle()
+            SettleDetector.Candidate.StillLoading, SettleDetector.Candidate.SlowLoading -> {
+                applyV2Effects(ctrl.onLoading(slow = c == SettleDetector.Candidate.SlowLoading).effects, snap)
+                scheduleSettle()
+            }
+            is SettleDetector.Candidate.Settled -> onScreenSettled(ctrl, snap, nowMs)
+        }
+    }
+
+    private fun onScreenSettled(ctrl: GuidanceSessionController, snap: ScreenSnapshot, nowMs: Long) {
+        latestSettledSnap = snap
+        if (navMode == BackNavigation.NavMode.UNKNOWN) navMode = BackNavigation.refineWithSnapshot(navMode, snap)
+        if (SensitiveScreenDetector.evaluate(snap.packageName, rawNodesOf(snap)).isSensitive) {
+            // Existing behaviour: retract overlays, voice-only. No verdicts on sensitive screens.
+            v2Render(snap)
+            return
+        }
+        val checkedNow = targetCheckedOn(snap, ctrl)
+        val decision = ctrl.onSettled(
+            snap,
+            lastClickRecord,
+            nowMs,
+            PostContext(textEntered = textTracker.lastNonEmpty, targetCheckedBefore = lastTargetChecked, targetCheckedNow = checkedNow),
+        )
+        lastClickRecord = null
+        count("verdict:${decision.verdict?.kind ?: "none"}")
+        applyV2Effects(decision.effects, snap)
+        decision.recheckAtMs?.let { at ->
+            mainHandler.removeCallbacks(v2RecheckRunnable)
+            mainHandler.postDelayed(v2RecheckRunnable, (at - nowMs).coerceAtLeast(0L))
+        }
+        if (!sessionActive || guidance == null || ctrl.stateMachine.state.isTerminal) return
+        lastTargetChecked = targetCheckedOn(snap, ctrl)
+        if (!v2Paused) v2Render(snap)
+        scheduleV2Idle()
+    }
+
+    private fun v2Render(snap: ScreenSnapshot) {
+        // Stale-highlight invariant: draw only for the latest settled snapshot.
+        if (!HighlightGate.canDraw(snap.snapshotId, latestSettledSnap?.snapshotId)) return
+        v2Rendering = true
+        try {
+            renderOverlay(allowSkipAhead = false)
+        } finally {
+            v2Rendering = false
+        }
+    }
+
+    /**
+     * v2 resolution on the settled snapshot: tie-break / LOW confidence, disabled targets, clipping.
+     * Returns px bounds + label to highlight when the legacy resolver found nothing; null otherwise.
+     */
+    private fun resolveV2Target(screenW: Float, screenH: Float, needBounds: Boolean): Pair<RectF, String>? {
+        val ctrl = guidance ?: return null
+        val snap = latestSettledSnap ?: return null
+        val target = ctrl.currentTarget() ?: return null
+        val res = StepResolver.resolveOnSnapshot(target, snap)
+        v2SoftRing = res.confidence == StepResolver.Confidence.LOW
+        if (!res.isFound) {
+            lastResolvedNodeId = null
+            return null
+        }
+        lastResolvedNodeId = res.elementId
+        val node = snap.node(res.highlightId) ?: return null
+        val cue = if (v2SoftRing) HighlightGate.positionCue(node.boundsNorm, language) else null
+        applyV2Effects(ctrl.onTargetResolved(res, cue), snap)
+        if (!needBounds) return null
+        val safeTop = cachedSafeTopPx.coerceAtLeast(0f) / screenH
+        val safeBottom = (screenH - cachedNavHeightPx.coerceAtLeast(0f)) / screenH
+        if (StepResolver.isClipped(node.boundsNorm, safeTop, safeBottom)) {
+            v2ForcedDirection = if (node.boundsNorm[1] < safeTop) OverlayManager.OffScreenDirection.UP else OverlayManager.OffScreenDirection.DOWN
+            return null
+        }
+        val b = node.boundsNorm
+        val label = snap.node(res.elementId)?.let { it.text ?: it.desc } ?: steps.getOrNull(currentStep)?.caption.orEmpty()
+        return RectF(b[0] * screenW, b[1] * screenH, b[2] * screenW, b[3] * screenH) to label
+    }
+
+    /** Recovery highlight recomputed from the current settled snapshot (never cached px). */
+    private fun v2RecoveryBounds(screenW: Float, screenH: Float): RectF? {
+        val snap = latestSettledSnap ?: return null
+        val kept = v2RecoveryTarget ?: return null
+        val fresh = BackNavigation.resolveBackTarget(snap, navMode, steps.getOrNull(currentStep)?.labels.orEmpty())
+        val target = if (fresh::class == kept::class) fresh else kept
+        val norm: List<Float> = when (target) {
+            is BackNavigation.BackTarget.CloseControl -> snap.node(target.nodeId)?.boundsNorm
+            is BackNavigation.BackTarget.InAppUp -> snap.node(target.nodeId)?.boundsNorm
+            is BackNavigation.BackTarget.SystemBack -> snap.node(target.nodeId)?.boundsNorm
+            is BackNavigation.BackTarget.TapOutside -> target.regionNorm
+            BackNavigation.BackTarget.GestureHint -> {
+                v2ForcedDirection = OverlayManager.OffScreenDirection.SWIPE_BACK
+                null
+            }
+        } ?: return null
+        return RectF(norm[0] * screenW, norm[1] * screenH, norm[2] * screenW, norm[3] * screenH)
+    }
+
+    private fun v2TargetMissing() {
+        val ctrl = guidance ?: return
+        val snap = latestSettledSnap ?: return
+        val nowMs = now()
+        if (nowMs - v2LastLadderMs < LADDER_STEP_MIN_INTERVAL_MS) return
+        v2LastLadderMs = nowMs
+        val scrollables = snap.appNodes().filter { it.scrollable }
+        scrollables.firstOrNull()?.let { scrollHintState.onContainer(it.canScrollForward, it.canScrollBackward) }
+        val exhausted = scrollHintState.exhausted ||
+            (scrollables.isNotEmpty() && scrollables.none { it.canScrollForward || it.canScrollBackward })
+        val ctx = EscalationLadder.Context(
+            hasScrollableContainer = scrollables.isNotEmpty(),
+            scrollExhausted = exhausted,
+            hasOverflowMenu = GuidanceStepNavigator.resolveTopRightOverflowFallback(snap.toResolverSnapshot()) != null,
+            replanAvailable = backendClient != null && backendSessionId != null,
+            visionEnabled = visualFallbackEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+            sensitiveScreen = false,
+        )
+        val effects = ctrl.onTargetMissing(ctx)
+        ctrl.ladder.current?.let { count("ladder:${it.name}") }
+        applyV2Effects(effects, snap)
+    }
+
+    private fun applyV2Effects(effects: List<GuidanceSessionController.Effect>, snap: ScreenSnapshot?) {
+        if (effects.isEmpty()) return
+        val ctrl = guidance ?: return
+        for (e in effects) {
+            when (e) {
+                is GuidanceSessionController.Effect.GoToStep -> {
+                    syncStepsFromController(ctrl)
+                    jumpToStep(e.index)
+                    lastTargetChecked = null
+                    textTracker.reset()
+                    scrollHintState.start(ctrl.currentStep?.target?.scrollHint ?: ai.saarthi.net.model.ScrollHint.NONE)
+                }
+                is GuidanceSessionController.Effect.Say -> sayV2(GuidedStrings.forMsg(language, e.msg, e.arg))
+                is GuidanceSessionController.Effect.ShowBack -> {
+                    count("recovery:${e.target::class.simpleName}")
+                    v2RecoveryTarget = e.target
+                    if (e.target == BackNavigation.BackTarget.GestureHint) {
+                        v2ForcedDirection = OverlayManager.OffScreenDirection.SWIPE_BACK
+                    }
+                    sayV2(GuidedStrings.forMsg(language, e.msg))
+                }
+                is GuidanceSessionController.Effect.ScrollHint -> {
+                    v2ForcedDirection = if (e.down) OverlayManager.OffScreenDirection.DOWN else OverlayManager.OffScreenDirection.UP
+                }
+                GuidanceSessionController.Effect.RePulse -> v2RePulseUntilMs = now() + REPULSE_MS
+                GuidanceSessionController.Effect.Complete -> {
+                    count("completed")
+                    clearRecoveryState()
+                    showCompletionAndScheduleDismiss()
+                }
+                GuidanceSessionController.Effect.PauseOffApp -> {
+                    v2Paused = true
+                    count("paused_off_app")
+                    if (::overlayManager.isInitialized) {
+                        overlayManager.hideAll()
+                        overlayManager.showFloatingBubble(onTap = { resumeTargetApp() })
+                    }
+                }
+                GuidanceSessionController.Effect.ResumeFromPause -> {
+                    v2Paused = false
+                    if (::overlayManager.isInitialized) overlayManager.hideFloatingBubble()
+                    sayV2(GuidedStrings.forMsg(language, GuidanceSessionController.Msg.RESUMED))
+                }
+                GuidanceSessionController.Effect.RequestReplan -> snap?.let(::requestReplanFromSnapshot)
+                GuidanceSessionController.Effect.RequestVision -> snap?.let { s ->
+                    redactForBackend(s)?.let(::captureVisionFallbackIfSparse)
+                }
+                GuidanceSessionController.Effect.RequestResettle -> requestV2Evaluation()
+                GuidanceSessionController.Effect.OfferRestart -> {
+                    val restart = GuidedStrings.restartChip(language)
+                    recoveryActionChips = listOf(restart, GuidedStrings.continueChip(language))
+                    recoveryChipHandler = { chip ->
+                        if (chip == restart) {
+                            guidance?.let { applyV2Effects(it.onRestartAccepted(), latestSettledSnap) }
+                        } else {
+                            clearRecoveryState()
+                        }
+                        requestV2Evaluation()
+                    }
+                    sayV2(GuidedStrings.forMsg(language, GuidanceSessionController.Msg.RESTART_OFFER))
+                }
+                GuidanceSessionController.Effect.Restart -> relaunchTargetApp()
+                GuidanceSessionController.Effect.EnterSlowMode -> {
+                    count("slow_mode")
+                    sayV2(GuidedStrings.forMsg(language, GuidanceSessionController.Msg.SLOW_MODE))
+                }
+                is GuidanceSessionController.Effect.RecordDivergence -> count("divergence")
+                GuidanceSessionController.Effect.ClearRecovery -> clearRecoveryState()
+            }
+        }
+    }
+
+    private fun sayV2(text: String) {
+        recoveryNotice = text
+        speakInLanguage(text)
+    }
+
+    /** Reroutes insert steps into the controller's plan; mirror them here so captions and indexes agree. */
+    private fun syncStepsFromController(ctrl: GuidanceSessionController) {
+        if (ctrl.currentSteps.size != steps.size) {
+            steps = ctrl.currentSteps.toList()
+            stepEngine = StepEngine(steps)
+            coordinator.startGuidedFlow(steps.size)
+        }
+    }
+
+    private fun handleV2Click(event: AccessibilityEvent) {
+        val nowMs = now()
+        val pkg = event.packageName?.toString().orEmpty()
+        val source = event.source
+        try {
+            if (pkg == "com.android.systemui" || source?.window?.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                return
+            }
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels.toFloat().coerceAtLeast(1f)
+            val h = dm.heightPixels.toFloat().coerceAtLeast(1f)
+            val rect = Rect()
+            source?.getBoundsInScreen(rect)
+            val srcNorm = if (rect.isEmpty) null else listOf(rect.left / w, rect.top / h, rect.right / w, rect.bottom / h)
+            val texts = mutableListOf<String>()
+            val ids = mutableListOf<String>()
+            event.text.forEach { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() }?.let(texts::add) }
+            event.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(texts::add)
+            source?.let { collectSubtreeDetails(it, texts, ids) }
+            val clickSource = ClickAttributor.ClickSource(source?.viewIdResourceName, texts, srcNorm, source?.isClickable == true)
+
+            val settled = latestSettledSnap
+            val node = settled?.node(lastResolvedNodeId)
+            val highlighted = lastMatchedBounds
+            val targetRef = if (highlighted != null) {
+                ClickAttributor.TargetRef(
+                    resourceId = node?.resourceId,
+                    texts = listOfNotNull(node?.text, node?.desc),
+                    boundsNorm = listOf(highlighted.left / w, highlighted.top / h, highlighted.right / w, highlighted.bottom / h),
+                    labels = steps.getOrNull(currentStep)?.labels.orEmpty(),
+                )
+            } else {
+                null
+            }
+            var attribution = ClickAttributor.attribute(clickSource, targetRef)
+            // Following a recovery highlight (Back / close / outside) is not a wrong tap.
+            val rec = recoveryBoundsPx
+            if (attribution is ClickAttributor.Attribution.TapOther && rec != null && !rect.isEmpty && RectF(rect).intersect(rec)) {
+                attribution = ClickAttributor.Attribution.None
+            }
+            lastClickRecord = ClickAttributor.ClickRecord(attribution, nowMs, settled?.snapshotId ?: 0L)
+            count("click:${attribution::class.simpleName}")
+            if (attribution == ClickAttributor.Attribution.TapTarget && highlighted != null) {
+                overlayManager.showSuccessTick()
+            }
+        } finally {
+            recycleNode(source)
+            onV2Activity(SettleDetector.EventKind.CLICK, nowMs)
+        }
+    }
+
+    /** Toggle steps: checked state of the target (or the switch in its row) on [snap]. */
+    private fun targetCheckedOn(snap: ScreenSnapshot, ctrl: GuidanceSessionController): Boolean? {
+        val target = ctrl.currentTarget() ?: return null
+        val res = StepResolver.resolveOnSnapshot(target, snap)
+        val node = snap.node(res.elementId) ?: return null
+        node.checked?.let { return it }
+        return snap.appNodes().firstOrNull { it.checked != null && SignatureScorer.sameRow(node, it) }?.checked
+    }
+
+    private fun scheduleV2Idle() {
+        mainHandler.removeCallbacks(v2IdleRunnable)
+        mainHandler.postDelayed(v2IdleRunnable, IDLE_POLL_MS)
+    }
+
+    private fun onV2IdleCheck() {
+        val ctrl = guidance ?: return
+        if (!isV2Active) return
+        val nowMs = now()
+        val (effects, next) = ctrl.onIdleCheck(nowMs)
+        if (effects.isNotEmpty()) {
+            applyV2Effects(effects, latestSettledSnap)
+            latestSettledSnap?.let(::v2Render)
+        }
+        if (next != null) {
+            mainHandler.removeCallbacks(v2IdleRunnable)
+            mainHandler.postDelayed(v2IdleRunnable, (next - nowMs).coerceAtLeast(IDLE_POLL_MS))
+        }
+    }
+
+    /** REPLANNING is the only backend call in v2: a redacted snapshot of the settled screen. */
+    private fun requestReplanFromSnapshot(snap: ScreenSnapshot) {
+        count("replan")
+        serviceScope.launch {
+            val redacted = withContext(Dispatchers.Default) { redactForBackend(snap) } ?: return@launch
+            latestRedactedSnapshot = redacted
+            requestBackendRecovery(redacted)
+        }
+    }
+
+    private fun redactForBackend(snap: ScreenSnapshot): RedactedSnapshot? = ScreenNormalizer.normalizeAndRedact(
+        snapshotId = "v2_${snap.snapshotId}",
+        packageName = snap.packageName,
+        windowClass = snap.activityClass,
+        rawNodes = rawNodesOf(snap),
+        imeVisible = snap.imeVisible,
+    )
+
+    private fun rawNodesOf(snap: ScreenSnapshot): List<ScreenNormalizer.RawNode> = snap.appNodes().map { n ->
+        ScreenNormalizer.RawNode(
+            text = n.text,
+            desc = n.desc,
+            viewId = n.resourceId,
+            role = n.role,
+            boundsNorm = n.boundsNorm.map { it.toDouble() },
+            clickable = n.clickable,
+            checked = n.checked,
+            visible = n.visible,
+            isPassword = n.isPassword,
+            scrollable = n.scrollable,
+            clickableAncestorId = n.clickableAncestorId,
+        )
+    }
+
+    private fun relaunchTargetApp() {
+        val pkg = expectedTaskPackage ?: return
+        runCatching {
+            if (pkg == "com.android.settings") {
+                startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            } else {
+                AppLaunchHelper.launchOrOpenStore(this, AppLaunchHelper.inspectApp(packageManager, pkg, appLabelForPackage(pkg), language))
+            }
+        }
+        requestV2Evaluation()
+    }
+
+    /** "Continue guide?" from the floating button: bring the task's app back to the front. */
+    private fun resumeTargetApp() {
+        val pkg = expectedTaskPackage ?: return
+        runCatching {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+                ?: if (pkg == "com.android.settings") Intent(Settings.ACTION_SETTINGS) else null
+            intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(::startActivity)
+        }
+        requestV2Evaluation()
+    }
+
+    private fun resolveLauncherPackages(): Set<String> = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        packageManager.queryIntentActivities(home, 0).mapNotNull { it.activityInfo?.packageName }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun detectNavMode(): BackNavigation.NavMode {
+        val raw = runCatching { Settings.Secure.getInt(contentResolver, "navigation_mode") }.getOrNull()
+        return BackNavigation.navModeFromSetting(raw)
+    }
+
+    private fun refreshReducedMotion() {
+        val animator = runCatching { Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f)
+        val transition = runCatching { Settings.Global.getFloat(contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) }.getOrDefault(1f)
+        GuidanceConfig.reducedMotion = animator == 0f || transition == 0f
+    }
+
+    private fun count(key: String) {
+        v2Counters[key] = (v2Counters[key] ?: 0) + 1
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recycleNode(node: AccessibilityNodeInfo?) {
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) runCatching { node.recycle() }
+    }
+
+    private fun isDebuggable(): Boolean = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    /** Debug-only hook (debug source set): redacted transition lines for the on-screen debug panel. */
+    fun setDebugGuidanceObserver(observer: ((String) -> Unit)?) {
+        if (isDebuggable()) debugGuidanceObserver = observer
+    }
+
+    /** Debug-only: latest settled snapshot for the fixture recorder (which redacts it before writing). */
+    fun latestSettledSnapshotForDebug(): ScreenSnapshot? = if (isDebuggable()) latestSettledSnap else null
+
+    /** Debug-only: privacy-safe counters (verdicts, recoveries, ladder rungs). */
+    fun guidanceCountersForDebug(): Map<String, Int> = if (isDebuggable()) v2Counters.toMap() else emptyMap()
 
     fun stopGuidance() {
         FloatingOverlayService.isGuidanceActive = false
@@ -630,6 +1195,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         navGraphJob = null
         navGraph = null
         goalPostJson = null
+        teardownV2()
         steps = emptyList()
         lastMatchedBounds = null
         recentMatchedBounds = null
@@ -680,6 +1246,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
         event ?: return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg == packageName || pkg == "ai.saarthi") return
+
+        if (isV2Active) {
+            handleV2Event(event)
+            return
+        }
 
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             handleViewClicked(event)
@@ -745,6 +1316,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
     }
 
     private fun handleViewClicked(event: AccessibilityEvent) {
+        if (isV2Active) {
+            handleV2Click(event)
+            return
+        }
         val now = System.currentTimeMillis()
         if (isTransitioningStep || steps.isEmpty()) return
         if (coordinator.currentState == SessionCoordinator.State.SENSITIVE_HOLD) return
@@ -979,8 +1554,21 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Guidance v2: drawing happens only for a settled snapshot. Any other caller (buttons, chips,
+     * stream messages, timers) just asks for a fresh settled evaluation.
+     */
     private fun updateOverlayFromLiveTree(allowSkipAhead: Boolean = true) {
+        if (isV2Active && !v2Rendering) {
+            requestV2Evaluation()
+            return
+        }
+        renderOverlay(allowSkipAhead)
+    }
+
+    private fun renderOverlay(allowSkipAhead: Boolean = true) {
         if (!sessionActive || steps.isEmpty() || !::overlayManager.isInitialized || isTransitioningStep) return
+        val legacy = !isV2Active
         var idx = currentStep.coerceIn(0, steps.lastIndex)
         val roots = activeAppRoots()
         val primaryRoot = roots.firstOrNull()
@@ -1004,7 +1592,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         // Package-based auto-advance (including single-step OPEN_APP completion when already open)
-        when (
+        if (legacy) when (
             val pkgAction = GuidanceStepNavigator.evaluateStepCompletion(
                 steps = steps,
                 currentIndex = idx,
@@ -1175,7 +1763,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     var matchCurrent = findBoundsForStep(steps[idx], snap, pxBoundsList)
 
                     // Check postcondition verification (covers non-click transitions & final step)
-                    when (
+                    if (legacy) when (
                         val postAction = GuidanceStepNavigator.evaluateStepCompletion(
                             steps = steps,
                             currentIndex = idx,
@@ -1253,6 +1841,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
 
+        if (!legacy && !sensitiveHold) {
+            val v2 = resolveV2Target(screenW, screenH, matchedBounds == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE)
+            if (v2 != null && matchedBounds == null) {
+                matchedBounds = v2.first
+                matchedLabel = v2.second
+            }
+        }
+
         if (latestFastSnap != null) {
             lastObservedPackage = latestFastSnap.packageName
         } else if (pkg.isNotEmpty()) {
@@ -1303,7 +1899,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
         val rWin = primaryRootWinClass
         val rSnapId = latestFastSnap?.snapshotId ?: "live_${System.currentTimeMillis()}"
         val resolvedNull = matchedBounds == null
-        if (nodesToRedact != null && rPkg != null &&
+        if (legacy && nodesToRedact != null && rPkg != null &&
             (planAheadExecutor != null || streamClient != null || backendClient != null || (visualFallbackEnabled && resolvedNull))
         ) {
             redactionJob?.cancel()
@@ -1367,7 +1963,15 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         // Manage missing target (1.2s) & off-screen & idle (15s) timers
-        if (matchedBounds != null) {
+        if (!legacy) {
+            if (matchedBounds == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE &&
+                recoveryBoundsPx == null && v2RecoveryTarget == null
+            ) {
+                v2TargetMissing()
+            } else if (matchedBounds != null) {
+                coordinator.onTargetFound()
+            }
+        } else if (matchedBounds != null) {
             coordinator.onTargetFound()
             mainHandler.removeCallbacks(missingTargetRunnable)
             missingTargetStepIndex = -1
@@ -1413,9 +2017,16 @@ class SaarthiAccessibilityService : AccessibilityService() {
         // Speak instruction once upon entering a step
         if (lastSpokenStepIndex != idx) {
             lastSpokenStepIndex = idx
-            speakInLanguage(currentStepSpec.speechText)
+            val slow = guidance?.slowMode == true
+            speakInLanguage(if (slow) currentStepSpec.caption else currentStepSpec.speechText)
         }
 
+        if (!legacy && matchedBounds == null) {
+            recoveryBoundsPx = v2RecoveryBounds(screenW, screenH)
+            if (v2ForcedDirection != OverlayManager.OffScreenDirection.NONE && recoveryBoundsPx == null) {
+                offScreenDirection = v2ForcedDirection
+            }
+        }
         val callout = matchedLabel?.let { GuidedStrings.tapCallout(language, it) }
             ?: recoveryCallout
             ?: currentStepSpec.caption
@@ -1433,7 +2044,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 noticeText = recoveryNotice,
                 isHold = false,
                 offScreenDirection = offScreenDirection,
-                strongPulse = coordinator.strongPulseActive || (matchedBounds == null && recoveryBoundsPx != null),
+                strongPulse = coordinator.strongPulseActive || (matchedBounds == null && recoveryBoundsPx != null) ||
+                    SystemClock.uptimeMillis() < v2RePulseUntilMs,
                 options = if (matchedBounds == null) recoveryActionChips else emptyList(),
                 onOptionSelected = if (matchedBounds == null) recoveryChipHandler else null,
                 keyboardVisible = kbVisible,
@@ -1443,6 +2055,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 onNext = { advanceStepManually() },
                 onStop = { stopGuidance() },
                 targetRegionHint = currentStepSpec.regionHint,
+                softRing = !legacy && v2SoftRing && matchedBounds != null,
             )
         } else {
             if (activeBoundsPx == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE) {
@@ -1748,11 +2361,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
 
+        latestRedactedSnapshot?.let(::requestBackendRecovery)
+    }
+
+    /** Backend re-plan from a redacted snapshot (legacy missing-target path and v2 REPLANNING). */
+    private fun requestBackendRecovery(snap: RedactedSnapshot) {
+        if (steps.isEmpty()) return
+        val idx = currentStep.coerceIn(0, steps.lastIndex)
         val client = backendClient
         val sessId = backendSessionId
-        val snap = latestRedactedSnapshot
         val stepSpec = steps[idx]
-        if (client != null && sessId != null && snap != null) {
+        if (client != null && sessId != null) {
             val capturedTurn = coordinator.turnId
             recoveryJob?.cancel()
             recoveryJob = serviceScope.launch {
