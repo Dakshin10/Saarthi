@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -42,7 +43,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('WhatsApp font size'), findsOneWidget);
-    expect(find.text("Here's what we'll do:"), findsOneWidget);
+    expect(find.text("I'll show you each step:"), findsOneWidget);
     expect(find.text('Start Guidance'), findsOneWidget);
   });
 
@@ -179,6 +180,15 @@ void main() {
 
   testWidgets('Online listening shows visible Done tap target and stops voice input', (tester) async {
     appLanguage.value = AppLanguage.en;
+    // Native recording runs until silence or until the user taps Done (stopVoiceInput).
+    final recording = Completer<Uint8List?>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      if (call.method == 'recordVoiceClip') return recording.future;
+      capturedCall = call;
+      if (call.method == 'stopVoiceInput' && !recording.isCompleted) recording.complete(null);
+      return true;
+    });
     await tester.pumpWidget(
       MaterialApp(
         home: ChatScreen(

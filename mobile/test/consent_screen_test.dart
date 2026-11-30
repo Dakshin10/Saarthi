@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:saarthi/core/app_language.dart';
 import 'package:saarthi/features/onboarding/consent_screen.dart';
 import 'package:saarthi/features/onboarding/onboarding_screen.dart';
@@ -11,6 +12,7 @@ void main() {
   MethodCall? capturedCall;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     appLanguage.value = AppLanguage.en;
     capturedCall = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -40,6 +42,7 @@ void main() {
         ),
       ),
     );
+      await tester.pumpAndSettle();
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Your Privacy & Safety'), findsOneWidget);
@@ -65,6 +68,7 @@ void main() {
         home: const OnboardingScreen(),
       ),
     );
+      await tester.pumpAndSettle();
     await tester.pumpAndSettle();
 
     // Step 0: primary button; Steps 1-4: 'Skip for now'; Step 5: 'Continue'

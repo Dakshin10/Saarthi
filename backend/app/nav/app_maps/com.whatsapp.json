@@ -1,0 +1,990 @@
+{
+ "package": "com.whatsapp",
+ "home_activity": ".home.ui.HomeActivity",
+ "screen": [
+  1080,
+  2340
+ ],
+ "crawled_at": "2026-11-30",
+ "pages": {
+  "home": {
+   "title": "Home",
+   "path": [],
+   "controls": [
+    {
+     "label": "Ask Meta AI or Search",
+     "rid": "search_bar_inner_layout",
+     "class": "LinearLayoutCompat",
+     "region": "top_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Add new list",
+     "rid": "conversations_filter_debug_view_id_add_list",
+     "class": "RadioButton",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Archived",
+     "rid": "conversations_archive_header",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p1"
+    },
+    {
+     "label": "Payments on WhatsApp",
+     "rid": "menuitem_payment_rupee_icon",
+     "class": "ImageButton",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Camera",
+     "rid": "menuitem_camera",
+     "class": "ImageButton",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "More options",
+     "rid": "menuitem_overflow",
+     "class": "ImageView",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p2"
+    },
+    {
+     "label": "Message your assistant",
+     "rid": "extended_mini_fab",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "New chat",
+     "rid": "fab",
+     "class": "ImageButton",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Chats",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_left",
+     "toggle": false,
+     "selected": true
+    },
+    {
+     "label": "Updates",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p3"
+    },
+    {
+     "label": "Communities",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p4"
+    },
+    {
+     "label": "Calls",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_right",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p5"
+    }
+   ]
+  },
+  "p1": {
+   "title": "Archived",
+   "path": [
+    "Archived"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "More options",
+     "rid": "menuitem_overflow",
+     "class": "ImageView",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p2": {
+   "title": "More options",
+   "path": [
+    "More options"
+   ],
+   "controls": [
+    {
+     "label": "New group",
+     "rid": "menuitem_new_group",
+     "class": "Button",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "New community",
+     "rid": "menuitem_new_communities",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Broadcast lists",
+     "rid": "menuitem_new_broadcast",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p6"
+    },
+    {
+     "label": "Linked devices",
+     "rid": "menuitem_scan_qr",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p7"
+    },
+    {
+     "label": "Starred",
+     "rid": "menuitem_starred",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Payments",
+     "rid": "menuitem_payments",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Read all",
+     "rid": "menuitem_conversations_mark_all_as_read",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Events",
+     "rid": "menuitem_events",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Settings",
+     "rid": "menuitem_settings",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p10"
+    }
+   ]
+  },
+  "p3": {
+   "title": "Updates",
+   "path": [
+    "Updates"
+   ],
+   "controls": [
+    {
+     "label": "Status privacy",
+     "rid": "addon_button",
+     "class": "Button",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p11"
+    },
+    {
+     "label": "Explore",
+     "rid": "addon_button",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Search",
+     "rid": "menuitem_search",
+     "class": "ImageButton",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "More options",
+     "rid": "menuitem_overflow",
+     "class": "ImageView",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "New text status",
+     "rid": "extended_mini_fab",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "New status",
+     "rid": "fab",
+     "class": "ImageButton",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Chats",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Updates",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": true
+    },
+    {
+     "label": "Communities",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Calls",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_right",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p4": {
+   "title": "Communities",
+   "path": [
+    "Communities"
+   ],
+   "controls": [
+    {
+     "label": "New community",
+     "rid": "",
+     "class": "LinearLayout",
+     "region": "top_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "More options",
+     "rid": "menuitem_overflow",
+     "class": "ImageView",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Chats",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Updates",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Communities",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": true
+    },
+    {
+     "label": "Calls",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_right",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p5": {
+   "title": "Calls",
+   "path": [
+    "Calls"
+   ],
+   "controls": [
+    {
+     "label": "Call",
+     "rid": "click_area",
+     "class": "LinearLayout",
+     "region": "middle_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Schedule",
+     "rid": "click_area",
+     "class": "LinearLayout",
+     "region": "middle_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Keypad",
+     "rid": "click_area",
+     "class": "LinearLayout",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Search",
+     "rid": "menuitem_search",
+     "class": "ImageButton",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "More options",
+     "rid": "menuitem_overflow",
+     "class": "ImageView",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Chats",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Updates",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Communities",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Calls",
+     "rid": "",
+     "class": "FrameLayout",
+     "region": "bottom_right",
+     "toggle": false,
+     "selected": true
+    }
+   ]
+  },
+  "p6": {
+   "title": "Broadcast lists",
+   "path": [
+    "More options",
+    "Broadcast lists"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Learn more",
+     "rid": "",
+     "class": "View",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "New broadcast",
+     "rid": "create_new_broadcast_button",
+     "class": "ImageButton",
+     "region": "bottom_right",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p7": {
+   "title": "Linked devices",
+   "path": [
+    "More options",
+    "Linked devices"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Learn more",
+     "rid": "",
+     "class": "View",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Link a device",
+     "rid": "link_device_button",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Android (16)",
+     "rid": "",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Windows",
+     "rid": "",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "end-to-end encrypted",
+     "rid": "",
+     "class": "View",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p10": {
+   "title": "Settings",
+   "path": [
+    "More options",
+    "Settings"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Search",
+     "rid": "menuitem_search",
+     "class": "Button",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "QR code",
+     "rid": "menuitem_qr_code",
+     "class": "Button",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Edit profile",
+     "rid": "menuitem_edit_profile",
+     "class": "Button",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Payments",
+     "rid": "setting_payments",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Account,Security notifications, change number",
+     "rid": "settings_account_info",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p25"
+    },
+    {
+     "label": "Privacy,Blocked accounts, disappearing messages",
+     "rid": "privacy_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p26"
+    },
+    {
+     "label": "Lists,Manage people and groups",
+     "rid": "settings_lists_inflated",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p27"
+    },
+    {
+     "label": "Chats,Chat history, backup",
+     "rid": "settings_chat",
+     "class": "Button",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Appearance,Chat theme, app icon, app theme",
+     "rid": "settings_appearance",
+     "class": "Button",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false,
+     "leads_to": "p28"
+    }
+   ]
+  },
+  "p11": {
+   "title": "Status privacy",
+   "path": [
+    "Updates",
+    "Status privacy"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "0 excluded • Edit",
+     "rid": "excluded_action_layout",
+     "class": "LinearLayout",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "0 included • Edit",
+     "rid": "included_action_layout",
+     "class": "LinearLayout",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Include people",
+     "rid": "privacy_settings_custom_list_action_layout",
+     "class": "LinearLayout",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p25": {
+   "title": "Account,Security notifications, change number",
+   "path": [
+    "More options",
+    "Settings",
+    "Account,Security notifications, change number"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "More options",
+     "rid": "menuitem_overflow",
+     "class": "ImageView",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Add account",
+     "rid": "add_account",
+     "class": "Button",
+     "region": "top_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Passkeys",
+     "rid": "passkeys_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Email address",
+     "rid": "email_verification_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Two-step verification",
+     "rid": "two_step_verification_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Security notifications",
+     "rid": "security_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Scam Alert",
+     "rid": "scam_alert_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Change phone number",
+     "rid": "change_number_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Ad preferences in Accounts Centre",
+     "rid": "wamo_preferences",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Log out",
+     "rid": "log_out_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p26": {
+   "title": "Privacy,Blocked accounts, disappearing messages",
+   "path": [
+    "More options",
+    "Settings",
+    "Privacy,Blocked accounts, disappearing messages"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Last seen and online,Nobody",
+     "rid": "last_seen_privacy_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "About,Everyone",
+     "rid": "about_privacy_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Links,My contacts",
+     "rid": "links_privacy_preference",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Groups,Everyone",
+     "rid": "group_add_permission_privacy_preference",
+     "class": "Button",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Live location",
+     "rid": "live_location_privacy_preference",
+     "class": "Button",
+     "region": "bottom_center",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p27": {
+   "title": "Lists,Manage people and groups",
+   "path": [
+    "More options",
+    "Settings",
+    "Lists,Manage people and groups"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Edit list",
+     "rid": "menu_edit_manage_list",
+     "class": "Button",
+     "region": "top_right",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Use the pencil to reorder how your lists appear in the Chats tab.",
+     "rid": "lists_home_description",
+     "class": "TextView",
+     "region": "top_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Add",
+     "rid": "add_again",
+     "class": "Button",
+     "region": "middle_right",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  },
+  "p28": {
+   "title": "Appearance,Chat theme, app icon, app theme",
+   "path": [
+    "More options",
+    "Settings",
+    "Appearance,Chat theme, app icon, app theme"
+   ],
+   "controls": [
+    {
+     "label": "Back",
+     "rid": "wds_toolbar_nav_button",
+     "class": "ImageButton",
+     "region": "top_left",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Default chat theme",
+     "rid": "appearance_default_chat_theme",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "App icon",
+     "rid": "appearance_app_icon",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "App theme",
+     "rid": "appearance_app_theme",
+     "class": "Button",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    },
+    {
+     "label": "Explore benefits",
+     "rid": "",
+     "class": "View",
+     "region": "middle_center",
+     "toggle": false,
+     "selected": false
+    }
+   ]
+  }
+ },
+ "edges": [
+  {
+   "from": "home",
+   "label": "Archived",
+   "to": "p1"
+  },
+  {
+   "from": "home",
+   "label": "More options",
+   "to": "p2"
+  },
+  {
+   "from": "home",
+   "label": "Updates",
+   "to": "p3"
+  },
+  {
+   "from": "home",
+   "label": "Communities",
+   "to": "p4"
+  },
+  {
+   "from": "home",
+   "label": "Calls",
+   "to": "p5"
+  },
+  {
+   "from": "p2",
+   "label": "Broadcast lists",
+   "to": "p6"
+  },
+  {
+   "from": "p2",
+   "label": "Linked devices",
+   "to": "p7"
+  },
+  {
+   "from": "p2",
+   "label": "Settings",
+   "to": "p10"
+  },
+  {
+   "from": "p3",
+   "label": "Status privacy",
+   "to": "p11"
+  },
+  {
+   "from": "p10",
+   "label": "Account,Security notifications, change number",
+   "to": "p25"
+  },
+  {
+   "from": "p10",
+   "label": "Privacy,Blocked accounts, disappearing messages",
+   "to": "p26"
+  },
+  {
+   "from": "p10",
+   "label": "Lists,Manage people and groups",
+   "to": "p27"
+  },
+  {
+   "from": "p10",
+   "label": "Appearance,Chat theme, app icon, app theme",
+   "to": "p28"
+  }
+ ],
+ "app_label": "WhatsApp"
+}

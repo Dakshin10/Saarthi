@@ -40,6 +40,7 @@ from app.nav.fallbacks import (
     get_seed_hints_for_live_agent,
     get_settings_search_fallback_hints,
 )
+from app.nav.app_map import has_app_map, plan_from_app_map
 from app.nav.memory import (
     plan_from_subtask_graph,
     search_task_memory,
@@ -410,6 +411,28 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
             "gemini_calls": state.gemini_calls,
         }
 
+    # Layer 1.5: Crawled app map (real controls of the real app; route computed, not guessed)
+    if app_pkg is not None and goal_text and has_app_map(app_pkg):
+        map_result = await plan_from_app_map(
+            package=app_pkg,
+            goal=goal_text,
+            current_package=snap.get("package"),
+        )
+        if map_result is not None:
+            map_plan, map_conf = map_result
+            return {
+                "plan": map_plan.model_dump(),
+                "plan_version": map_plan.plan_version,
+                "plan_ahead": True,
+                "plan_confidence": map_conf,
+                "plan_layer": "app_map",
+                "live_agent_active": False,
+                "high_level_plan": [],
+                "current_step": 0,
+                "nav_destination_id": map_plan.recipe_id,
+                "gemini_calls": state.gemini_calls + 1,
+            }
+
     # Layer 2: Task Memory + Nav KB (calibrated thresholds)
     kb_result = None
     kb_score = 0.0
@@ -770,6 +793,40 @@ async def plan_node(state: SessionState) -> dict[str, Any]:
     }
 
 
+def _readable_goal(intent_goal: str | None, plan_goal: str) -> str:
+    """User-facing goal: the intent's goal ('increase font size'), never a menu breadcrumb."""
+    goal = (intent_goal or "").replace("_", " ").strip()
+    if not goal or ">" in goal:
+        if ">" in plan_goal:
+            # Breadcrumb ("WhatsApp > Settings > Chats > Font size"): its last item is a noun.
+            return f"change the {plan_goal.split('>')[-1].strip().lower()}"
+        goal = plan_goal.strip()
+    goal = goal.rstrip(" ?.!")
+    for prefix in ("how to ", "how do i ", "how can i "):
+        if goal.lower().startswith(prefix):
+            goal = goal[len(prefix):]
+    return goal[:1].lower() + goal[1:] if goal else "do this"
+
+
+def _app_display_name(app: str | None, plan: Plan) -> str:
+    if app:
+        return app
+    pkg = plan.app_package or ""
+    return {"com.whatsapp": "WhatsApp", "com.android.settings": "Settings"}.get(
+        pkg, pkg.rsplit(".", 1)[-1].title()
+    )
+
+
+def _natural_confirm_text(lang: str, goal: str, app: str, steps: int) -> str:
+    """A warm one-line confirmation: what we'll do, where, and how long it takes."""
+    in_app = "" if app.lower() in goal.lower() or not app else f" in {app}"
+    if lang == "ta":
+        return f"சரி, {app}-ல் இதைச் செய்ய உதவுகிறேன்: {goal}. {steps} எளிய படிகள் மட்டுமே."
+    if lang == "hi":
+        return f"ठीक है, मैं {app} में यह करने में मदद करूँगा: {goal}। बस {steps} आसान कदम।"
+    return f"Sure, I'll help you {goal}{in_app}. It takes {steps} quick steps."
+
+
 async def confirm_node(state: SessionState) -> dict[str, Any]:
     """
     Emit CONFIRM_INTENT for tasks with >= 2 steps when echo_enabled=True.
@@ -784,23 +841,15 @@ async def confirm_node(state: SessionState) -> dict[str, Any]:
     if should_echo:
         # Intent echo <= 15 words, single active language
         lang = state.prefs.language
-        goal_short = " ".join(plan.goal.split()[:8])
-        if lang == "en":
-            echo_speech = f"{goal_short} — right?"
-            echo_caption = f"{plan.goal} — right?"
-            chips = ["Yes", "No"]
-        elif lang == "ta":
-            echo_speech = f"{goal_short} — சரியா?"
-            echo_caption = f"{plan.goal} — சரியா?"
-            chips = ["ஆம்", "இல்லை"]
-        elif lang == "hi":
-            echo_speech = f"{goal_short} — सही है?"
-            echo_caption = f"{plan.goal} — सही है?"
-            chips = ["हाँ", "नहीं"]
-        else:
-            echo_speech = f"{state.app or 'Idha'} maathanum, sariya?"
-            echo_caption = f"{plan.goal} — right?"
-            chips = ["Aama", "Illa"]
+        echo_caption = _natural_confirm_text(
+            lang, _readable_goal(state.goal, plan.goal), _app_display_name(state.app, plan), len(plan.steps)
+        )
+        echo_speech = echo_caption
+        chips = {
+            "ta": ["ஆம்", "இல்லை"],
+            "hi": ["हाँ", "नहीं"],
+            "ta_mixed": ["Aama", "Illa"],
+        }.get(lang, ["Yes", "No"])
         return {
             "phase": "confirming",
             "directive": ConfirmIntentDirective(

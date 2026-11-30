@@ -55,6 +55,39 @@ object PathVerifier {
 
     data class Result(val verdict: Verdict, val presences: List<Presence>)
 
+    private fun movedToNextStep(input: Input, cur: GuidanceStepNavigator.StepSpec, next: GuidanceStepNavigator.StepSpec, snap: ScreenSnapshot): Boolean {
+        if (targetOf(next).labels.none { it.isNotBlank() }) return false
+        if (!StepResolver.resolveOnSnapshot(targetOf(next), snap, input.oem).isFound) return false
+        val curStill = StepResolver.resolveOnSnapshot(targetOf(cur), snap, input.oem).isFound
+        val changed = (input.prevPackage != null && input.prevPackage != snap.packageName) ||
+            (input.prevScreenFingerprint != null && input.prevScreenFingerprint.isNotEmpty() &&
+                SignatureScorer.jaccard(input.prevScreenFingerprint, snap.interactiveFingerprint()) < 0.85f)
+        return !curStill && changed
+    }
+
+    /** Screen changed since the tap and the tapped control is no longer on screen. */
+    private fun tappedAndLeft(input: Input, cur: GuidanceStepNavigator.StepSpec, snap: ScreenSnapshot): Boolean {
+        val prevFp = input.prevScreenFingerprint
+        val similarity = if (prevFp != null && prevFp.isNotEmpty()) {
+            SignatureScorer.jaccard(prevFp, snap.interactiveFingerprint())
+        } else {
+            1f
+        }
+        // A new activity/package or a mostly different layout is a new screen: done, even if a
+        // similar word shows up there ("Call" -> "New call link").
+        val newScreen = (input.prevPackage != null && input.prevPackage != snap.packageName) ||
+            (!input.prevActivity.isNullOrBlank() && !snap.activityClass.isNullOrBlank() &&
+                input.prevActivity != snap.activityClass) ||
+            similarity < SCREEN_REPLACED_JACCARD
+        if (newScreen) return true
+        if (similarity >= SCREEN_CHANGED_JACCARD) return false
+        if (targetOf(cur).labels.none { it.isNotBlank() }) return true // pick-a-row steps
+        return !StepResolver.resolveOnSnapshot(targetOf(cur), snap, input.oem).isFound
+    }
+
+    private const val SCREEN_CHANGED_JACCARD = 0.85f
+    private const val SCREEN_REPLACED_JACCARD = 0.5f
+
     fun verify(input: Input): Result {
         val steps = input.steps
         val snap = input.snap
@@ -69,6 +102,20 @@ object PathVerifier {
         // Every earlier step (Back too far) and up to MAX_SKIP_AHEAD later steps (fast user).
         val window = 0..minOf(steps.lastIndex, i + GuidanceConfig.MAX_SKIP_AHEAD)
         val presences = window.map { j -> presence(j, steps[j], snap, input.oem) }
+
+        // The user tapped the highlighted control and the app moved to a new screen: the step is
+        // done. This holds even when the new screen is a sheet/dialog or its postcondition cannot
+        // be checked (e.g. a call or contact picker opened by the final step).
+        // Authored v2 steps (exact screen/dialog posts) keep strict verification.
+        val simplePost = steps[i].pre == null && (steps[i].post == null || steps[i].post is PostSpec.Legacy)
+        if (simplePost && input.click == Attribution.TapTarget && tappedAndLeft(input, steps[i], snap)) {
+            val verdict = when {
+                i < steps.lastIndex -> Verdict.Advance(i + 1)
+                input.goalPost == null -> Verdict.Completed
+                else -> null
+            }
+            if (verdict != null) return Result(verdict, presences)
+        }
 
         if (snap.isOverlayWindowOnTop) {
             val cur = steps[i]
@@ -102,6 +149,14 @@ object PathVerifier {
                     else -> Verdict.Hold // last step done, waiting for the goal to verify
                 }
                 return Result(verdict, presences)
+            }
+            // The click event may be missing or mis-attributed (custom views, Compose): if the
+            // screen moved on, the current control is gone and the next one is visible, the
+            // user did the step.
+            if (input.click !is Attribution.TapOther && i < steps.lastIndex &&
+                movedToNextStep(input, cur, steps[i + 1], snap)
+            ) {
+                return Result(Verdict.Advance(i + 1), presences)
             }
         } else if (input.click == Attribution.TapTarget && i < steps.lastIndex) {
             // High-level / legacy steps with no postcondition: advance when target tap is followed
@@ -146,7 +201,15 @@ object PathVerifier {
             // Row 3: right control, unexpected screen (app update / A/B test).
             val next = steps.getOrNull(i + 1)
             val nextResolves = next != null && StepResolver.resolveOnSnapshot(targetOf(next), snap, input.oem).isFound
-            return Result(if (nextResolves) Verdict.Advance(i + 1, divergent = true) else Verdict.Replanning, presences)
+            // Final step of a plain (non-authored) plan: tapping its control IS the goal (e.g. "Call"
+            // opens the contact picker). Finish instead of treating the destination as a wrong screen.
+            val plainFinalStep = i == steps.lastIndex && input.goalPost == null && steps[i].pre == null
+            val verdict = when {
+                nextResolves -> Verdict.Advance(i + 1, divergent = true)
+                plainFinalStep -> Verdict.Completed
+                else -> Verdict.Replanning
+            }
+            return Result(verdict, presences)
         }
 
         val graph = input.navGraph

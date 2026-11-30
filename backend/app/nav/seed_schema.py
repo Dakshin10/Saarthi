@@ -75,6 +75,25 @@ def runtime_param_spec(placeholder: str) -> dict[str, Any]:
     }
 
 
+_RUNTIME_PARAM_CAPTIONS: dict[str, str] = {
+    "contact_row": "Tap the chat or name of the person",
+    "network_row": "Tap the network name",
+    "media_item": "Tap the photo or video you want",
+    "profile_entry": "Tap the profile picture",
+    "list_selection": "Tap the option you want",
+    "dynamic_target": "Tap the item you want",
+}
+
+
+def runtime_param_caption(params: list[dict[str, Any]] | None) -> str | None:
+    """Plain-language instruction for a step whose target is chosen by the user at runtime."""
+    for rp in params or []:
+        cap = _RUNTIME_PARAM_CAPTIONS.get(str(rp.get("param") or ""))
+        if cap:
+            return cap
+    return None
+
+
 class SeedOemProfile(BaseModel):
     model_config = ConfigDict(extra="allow")
 

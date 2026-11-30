@@ -43,6 +43,29 @@ class PathVerifierTest {
     }
 
     @Test
+    fun `map plan last step with package post completes on target tap`() {
+        val pkgPost = PostSpec.Legacy(PostconditionEvaluator.Postcondition.PackageOnly(pkg))
+        val mapSteps = listOf(
+            StepSpec(stepId = "o", caption = "Open", speechText = "Open", labels = listOf("WhatsApp"), post = pkgPost),
+            StepSpec(stepId = "t", caption = "Tap Calls", speechText = "t", labels = listOf("Calls"),
+                post = PostSpec.Legacy(PostconditionEvaluator.Postcondition.AnyOfLabels(listOf("Call"), pkg))),
+            StepSpec(stepId = "c", caption = "Tap Call", speechText = "c", labels = listOf("Call"), post = pkgPost),
+        )
+        val picker = Fx.screen(pkg, Fx.title("Select contact"), Fx.row("r", "New group"))
+        val v = PathVerifier.verify(PathVerifier.Input(mapSteps, 2, picker, Attribution.TapTarget, null, setOf(pkg))).verdict
+        assertEquals(Verdict.Completed, v)
+
+        // The new screen contains a look-alike word ("New call link"): still a new screen -> done.
+        val callsTab = Fx.screen(pkg, Fx.title("Calls"), Fx.row("c", "Call"), Fx.row("k", "Keypad"))
+        val lookAlike = Fx.screen(pkg, Fx.title("New call"), Fx.row("l", "New call link"), Fx.row("n", "New contact"))
+        val v2 = PathVerifier.verify(
+            PathVerifier.Input(mapSteps, 2, lookAlike, Attribution.TapTarget, null, setOf(pkg),
+                prevScreenFingerprint = callsTab.interactiveFingerprint(), prevPackage = pkg),
+        ).verdict
+        assertEquals(Verdict.Completed, v2)
+    }
+
+    @Test
     fun `goal post completes from any position`() {
         val goal = PostSpec.Legacy(PostconditionEvaluator.Postcondition.AnyOfLabels(listOf("Large"), pkg))
         assertEquals(Verdict.Completed, verify(0, Fx.screen(pkg, Fx.row("l", "Large")), goal = goal))

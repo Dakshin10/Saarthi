@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from app.core.errors import rate_limited, upstream_unavailable
 from app.core.logging import get_logger
 from app.db.database import get_db
 from app.db.models import UsageVoice
+from app.integrations.groq_stt import SttUnavailableError, transcribe_wav
 from app.integrations.tts import LocalObjectTtsCache, get_tts_service
 from app.integrations.wispr import mint_client_token
 
@@ -141,3 +142,38 @@ async def get_cached_tts_audio(cache_key: str) -> Response:
         media_type="audio/mpeg",
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
+
+
+class TranscribeResponse(BaseModel):
+    text: str
+    language: str | None = None
+
+
+_WAV_HEADER_BYTES = 44
+_PCM16_MONO_16K_BYTES_PER_S = 32_000
+
+
+@router.post("/transcribe", response_model=TranscribeResponse)
+async def transcribe_voice(
+    request: Request,
+    install_id: Annotated[str, Depends(get_current_install_id)],
+    language: str | None = None,
+) -> TranscribeResponse:
+    """
+    Speech-to-text via Groq Whisper. Body: raw WAV bytes (16 kHz mono PCM16).
+    Audio is forwarded to Groq and never stored by Saarthi.
+    """
+    settings = get_settings()
+    audio = await request.body()
+    if len(audio) <= _WAV_HEADER_BYTES or audio[:4] != b"RIFF":
+        raise HTTPException(status_code=400, detail="Body must be a WAV clip")
+    if len(audio) > settings.stt_max_audio_bytes:
+        raise HTTPException(status_code=413, detail="Audio clip too long")
+    try:
+        result = await transcribe_wav(audio, language=language)
+    except SttUnavailableError as exc:
+        raise upstream_unavailable("Speech-to-text unavailable") from exc
+    seconds = (len(audio) - _WAV_HEADER_BYTES) / _PCM16_MONO_16K_BYTES_PER_S
+    log.info("voice_transcribed", install_id=install_id, seconds=round(seconds, 1),
+             chars=len(result.text))
+    return TranscribeResponse(text=result.text, language=result.language)

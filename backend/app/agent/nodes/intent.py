@@ -272,6 +272,19 @@ def _heuristic_intent_fallback(transcript: str) -> IntentResult | None:
     return None
 
 
+def _names_an_app_or_setting(
+    transcript: str, llm_app: str | None, prematched_app: str | None
+) -> bool:
+    """True when the utterance points at an app or a phone setting we can navigate to."""
+    text = strip_leading_correction(transcript)
+    return bool(
+        prematched_app
+        or llm_app
+        or _infer_known_app_name(text)
+        or _has_system_setting_keyword(text)
+    )
+
+
 async def intent_node(state: SessionState) -> dict[str, Any]:
     """
     Classify user utterance into one of the 6 intent classes.
@@ -522,7 +535,9 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
                 "gemini_calls": gemini_calls,
                 "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
             }
-        if is_question_utterance(transcript):
+        if is_question_utterance(transcript) and not _names_an_app_or_setting(
+            transcript, None, prematched_app
+        ):
             return {
                 "intent_class": "how_to_question",
                 "app": None,
@@ -587,7 +602,10 @@ async def intent_node(state: SessionState) -> dict[str, Any]:
             "turns": [*state.turns[-5:], {"role": "user", "text": transcript}],
         }
 
-    if is_question_utterance(transcript):
+    # "How to X in <app>" is a navigation task, never a text-only answer.
+    if is_question_utterance(transcript) and not _names_an_app_or_setting(
+        transcript, parsed.app, prematched_app
+    ):
         return {
             "intent_class": "how_to_question",
             "app": None,

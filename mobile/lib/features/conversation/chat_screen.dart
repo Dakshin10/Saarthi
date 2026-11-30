@@ -7,6 +7,25 @@ import '../../core/app_theme.dart';
 import '../../core/backend_api.dart';
 import '../../core/saarthi_bridge.dart';
 
+/// Turns a raw step caption ("⋮ → More options", "Settings") into a friendly instruction
+/// ("Tap the three dots at the top right", "Tap Settings"). Display only.
+String naturalStepText(String caption, AppLanguage lang) {
+  var text = caption.replaceAll(RegExp(r'[⋮⁝︙]'), '').replaceAll(RegExp(r'\s*(→|->|>)\s*'), ' ').trim();
+  final lower = text.toLowerCase();
+  if (lower == 'more options' || lower == 'menu' || caption.contains('⋮')) {
+    return pickLang(lang,
+        en: 'Tap the three dots at the top right',
+        ta: 'மேலே வலதுபுறம் உள்ள மூன்று புள்ளிகளைத் தட்டவும்',
+        hi: 'ऊपर दाईं ओर तीन बिंदुओं पर दबाएँ');
+  }
+  final hasVerb = RegExp(
+    r"^(tap|open|turn|choose|select|type|scroll|press|go|pick|swipe|long press|hold)(\s|$)",
+    caseSensitive: false,
+  ).hasMatch(text);
+  if (hasVerb || text.isEmpty) return text;
+  return pickLang(lang, en: 'Tap $text', ta: '$text தட்டவும்', hi: '$text पर दबाएँ');
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.isUser,
@@ -46,6 +65,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   late final SaarthiBackendApi _api = widget.backendApi ?? SaarthiBackendApi.shared;
   final List<ChatMessage> _messages = [];
   bool _sending = false;
+
+  /// Conversation mode: after Saarthi speaks a reply that needs an answer, it listens again.
+  bool _voiceMode = false;
+  bool _transcribing = false;
   bool _listening = false;
 
   /// Same limit as the native ControlGrammar: longer utterances are never control commands.
@@ -91,7 +114,44 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     setState(() {
       _isOffline = false;
       _listening = true;
+      _voiceMode = true;
     });
+    await _listenOnce();
+  }
+
+  /// Records one utterance, transcribes it with Groq (via backend) and sends it.
+  Future<void> _listenOnce() async {
+    final lang = appLanguage.value;
+    final wav = await SaarthiBridge.recordVoiceClip();
+    if (!mounted) return;
+    if (!_listening) return; // user cancelled
+    if (wav == null) {
+      setState(() {
+        _listening = false;
+        _voiceMode = false;
+      });
+      return;
+    }
+    setState(() => _transcribing = true);
+    final text = await _api.transcribeVoice(wav, lang);
+    if (!mounted) return;
+    setState(() {
+      _transcribing = false;
+      _listening = false;
+    });
+    if (text == null) {
+      _voiceMode = false;
+      final msg = pickLang(
+        lang,
+        en: "Sorry, I couldn't hear that. Please tap the mic and try again.",
+        ta: 'மன்னிக்கவும், கேட்கவில்லை. மைக்கை தட்டி மீண்டும் சொல்லுங்கள்.',
+        hi: 'माफ़ कीजिए, सुनाई नहीं दिया। माइक दबाकर फिर से बोलिए।',
+      );
+      setState(() => _messages.add(ChatMessage(isUser: false, text: msg)));
+      await SaarthiBridge.speakAndWait(msg, lang.code);
+      return;
+    }
+    await _sendMessage(text, fromVoice: true);
   }
 
   Future<void> _launchPlanGuidance(GuidancePlan plan) async {
@@ -132,7 +192,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _sendMessage(String raw) async {
+  Future<void> _sendMessage(String raw, {bool fromVoice = false}) async {
     final text = raw.trim();
     if (text.isEmpty || _sending) return;
     _controller.clear();
@@ -186,6 +246,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       );
     });
+    if (fromVoice && plan.replyText.trim().isNotEmpty) {
+      await SaarthiBridge.speakAndWait(plan.replyText, lang.code);
+      if (!mounted) return;
+      // Keep the conversation going when Saarthi asked something back; a guide takes over
+      // the screen otherwise and the floating orb handles further voice.
+      if (_voiceMode && plan.steps.isEmpty) {
+        setState(() => _listening = true);
+        await _listenOnce();
+        return;
+      }
+      _voiceMode = false;
+    }
     await _launchPlanGuidance(plan);
   }
 
@@ -253,7 +325,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 const CircleAvatar(
                   radius: 14,
                   backgroundColor: SaarthiColors.amberGlow,
-                  child: Text('✦', style: TextStyle(color: Colors.white, fontSize: 14)),
+                  child: Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 16),
                 ),
                 const SizedBox(width: 8),
                 Text(title),
@@ -306,15 +378,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          pickLang(lang, en: 'Listening… or type below', ta: 'கேட்கிறேன்… அல்லது கீழே தட்டச்சு செய்யவும்', hi: 'सुन रहा हूँ… या नीचे लिखें'),
+                          _transcribing ? pickLang(lang, en: 'Understanding…', ta: 'புரிந்துகொள்கிறேன்…', hi: 'समझ रहा हूँ…') : pickLang(lang, en: 'Listening… or type below', ta: 'கேட்கிறேன்… அல்லது கீழே தட்டச்சு செய்யவும்', hi: 'सुन रहा हूँ… या नीचे लिखें'),
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),
                       FilledButton(
                         key: const Key('voice_done_button'),
                         onPressed: () async {
+                          // Finish speaking now: the clip is still transcribed.
                           await SaarthiBridge.stopVoiceInput();
-                          if (mounted) setState(() => _listening = false);
                         },
                         style: FilledButton.styleFrom(
                           backgroundColor: SaarthiColors.amberGlow,
@@ -328,7 +400,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ),
                       IconButton(
                         icon: const Icon(Icons.close),
-                        onPressed: () => setState(() => _listening = false),
+                        onPressed: () {
+                          setState(() {
+                            _listening = false;
+                            _voiceMode = false;
+                          });
+                          SaarthiBridge.stopVoiceInput();
+                        },
                       ),
                     ],
                   ),
@@ -440,8 +518,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       IconButton.filledTonal(
                         onPressed: () {
                           if (_listening) {
+                            // Tapping the mic again finishes the utterance.
                             SaarthiBridge.stopVoiceInput();
-                            setState(() => _listening = false);
                           } else {
                             _startVoiceOrOffline();
                           }
@@ -549,9 +627,9 @@ class _MessageBubble extends StatelessWidget {
               Text(
                 pickLang(
                   lang,
-                  en: "Here's what we'll do:",
-                  ta: 'நாம் செய்யப்போகும் படிகள்:',
-                  hi: 'हम ये कदम उठाएँगे:',
+                  en: "I'll show you each step:",
+                  ta: 'ஒவ்வொரு படியையும் காட்டுகிறேன்:',
+                  hi: 'मैं हर कदम दिखाऊँगा:',
                 ),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
@@ -577,7 +655,7 @@ class _MessageBubble extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(child: Text(step.caption, style: const TextStyle(fontSize: 15))),
+                      Expanded(child: Text(naturalStepText(step.caption, lang), style: const TextStyle(fontSize: 16, height: 1.35))),
                     ],
                   ),
                 );

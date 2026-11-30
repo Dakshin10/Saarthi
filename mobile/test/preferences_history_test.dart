@@ -50,7 +50,7 @@ void main() {
     expect(find.text('Accessibility is turned off'), findsOneWidget);
     expect(find.text('Ask Saarthi'), findsOneWidget);
     expect(find.text('Message Chat'), findsOneWidget);
-    expect(find.text('Circle & Ask on Screen'), findsOneWidget);
+    expect(find.text('Common tasks'), findsNothing);
     expect(find.text('சாரதியிடம் கேளுங்கள்'), findsNothing);
 
     await tester.tap(find.text('हिन्दी'));

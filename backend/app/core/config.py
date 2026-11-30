@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     tts_speech_rate: float = 0.85
     # LLM provider & model tiers
     groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_stt_model: str = "whisper-large-v3-turbo"
+    stt_max_audio_bytes: int = 4_000_000
     llm_fast_model: str = "openai/gpt-oss-20b"
     llm_reasoning_model: str = "openai/gpt-oss-120b"
     llm_vision_model: str = "qwen/qwen3.8-27b"

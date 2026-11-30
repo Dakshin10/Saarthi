@@ -194,6 +194,26 @@ class SaarthiBridge {
     }
   }
 
+  /// Records one spoken utterance (auto-stops on silence). Returns WAV bytes, or null
+  /// when nothing was said or the mic is unavailable.
+  static Future<Uint8List?> recordVoiceClip() async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('recordVoiceClip');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Speaks [text] aloud and completes when playback has finished.
+  static Future<void> speakAndWait(String text, String languageCode) async {
+    try {
+      await _channel.invokeMethod<bool>(
+        'speakAndWait',
+        {'text': text, 'language': languageCode},
+      );
+    } catch (_) {}
+  }
+
   static Future<void> stopVoiceInput() async {
     try {
       await _channel.invokeMethod<bool>('stopVoiceInput');

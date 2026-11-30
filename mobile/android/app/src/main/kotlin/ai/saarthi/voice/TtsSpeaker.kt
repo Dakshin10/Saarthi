@@ -146,6 +146,11 @@ class TtsSpeaker(
         }
     }
 
+    /** True while Android TTS or cached audio is still playing. */
+    fun isSpeaking(): Boolean =
+        tts?.isSpeaking == true || runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false) ||
+            pendingText != null
+
     fun repeat() {
         lastSpokenText?.let { speak(it, lastLocale) }
     }

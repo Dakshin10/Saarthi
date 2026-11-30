@@ -13,6 +13,7 @@ import ai.saarthi.safety.SafetyGuard
 import ai.saarthi.session.SessionCoordinator
 import ai.saarthi.voice.OfflinePromptPlayer
 import ai.saarthi.voice.TtsSpeaker
+import ai.saarthi.voice.VoiceClipRecorder
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -37,7 +38,11 @@ class SaarthiHostApiImpl(
         const val CHANNEL = "ai.saarthi/host"
     }
 
-    private val ttsSpeaker: TtsSpeaker by lazy { TtsSpeaker(context) }
+    private val ttsSpeaker: TtsSpeaker by lazy { TtsSpeaker(context).also { it.init() } }
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    @Volatile
+    private var activeRecorder: VoiceClipRecorder? = null
 
     fun register(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
@@ -375,8 +380,52 @@ class SaarthiHostApiImpl(
                     result.success(mapOf("handled" to handled))
                 }
                 "stopVoiceInput" -> {
+                    activeRecorder?.requestStop()
                     SaarthiAccessibilityService.instance?.setVoiceUiState(AssistantUiState.COLLAPSED)
                     result.success(true)
+                }
+                "recordVoiceClip" -> {
+                    // Records one utterance (auto-stops on silence) and returns WAV bytes or null.
+                    ttsSpeaker.stop()
+                    activeRecorder?.requestStop()
+                    val recorder = VoiceClipRecorder()
+                    activeRecorder = recorder
+                    SaarthiAccessibilityService.instance?.setVoiceUiState(AssistantUiState.LISTENING)
+                    Thread {
+                        val wav = runCatching { recorder.recordUtterance() }.getOrNull()
+                        mainHandler.post {
+                            if (activeRecorder === recorder) activeRecorder = null
+                            SaarthiAccessibilityService.instance?.setVoiceUiState(AssistantUiState.COLLAPSED)
+                            result.success(wav)
+                        }
+                    }.apply { name = "saarthi-voice-clip" }.start()
+                }
+                "speakAndWait" -> {
+                    // Speaks the reply and completes once playback ends (for turn-taking).
+                    val text = call.argument<String>("text") ?: ""
+                    val lang = call.argument<String>("language") ?: "en"
+                    if (text.isBlank()) {
+                        result.success(true)
+                    } else {
+                        val loc = when (lang.lowercase()) {
+                            "ta", "ta_mixed" -> Locale("ta", "IN")
+                            "hi" -> Locale("hi", "IN")
+                            else -> Locale("en", "IN")
+                        }
+                        ttsSpeaker.speak(text, loc)
+                        val startedAt = android.os.SystemClock.uptimeMillis()
+                        val poll = object : Runnable {
+                            override fun run() {
+                                val waited = android.os.SystemClock.uptimeMillis() - startedAt
+                                if ((waited > 400 && !ttsSpeaker.isSpeaking()) || waited > 45_000) {
+                                    result.success(true)
+                                } else {
+                                    mainHandler.postDelayed(this, 150)
+                                }
+                            }
+                        }
+                        mainHandler.postDelayed(poll, 400)
+                    }
                 }
                 "startCircleToAsk" -> {
                     val lang = call.argument<String>("language") ?: "en"

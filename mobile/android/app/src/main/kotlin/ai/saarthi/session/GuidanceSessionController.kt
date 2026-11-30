@@ -284,10 +284,15 @@ class GuidanceSessionController(
         }
         is Verdict.RecoverBack -> backRecovery(snap, verdict.reason, scores, clickKind)
         Verdict.UnknownScreen -> {
-            if (!progressMade && click !is Attribution.TapOther) {
+            if (!progressMade && click !is Attribution.TapOther && looksLikeInterstitial(snap)) {
                 // Login / onboarding / "what's new" before step 1: let the user finish it.
                 stateMachine.transition(GuidanceState.Hold, "interstitial", index, scores, clickKind)
                 listOf(Effect.Say(Msg.INTERSTITIAL))
+            } else if (!progressMade && click !is Attribution.TapOther) {
+                // A normal, busy app screen we have no signature for (e.g. a home screen with
+                // tabs): keep guiding with the step caption instead of a false "welcome" hold.
+                stateMachine.transition(GuidanceState.Guiding, "unknown_home", index, scores, clickKind)
+                emptyList()
             } else {
                 backAttempts += 1
                 if (backAttempts > GuidanceConfig.MAX_BACK_RECOVERY_ATTEMPTS) {
@@ -304,6 +309,22 @@ class GuidanceSessionController(
             recovery(listOf(Effect.RequestReplan))
         }
         is Verdict.OffApp -> emptyList()
+    }
+
+    /**
+     * True when the screen looks like onboarding / login / "what's new": few interactive
+     * controls, or a prominent continue/agree/skip/update call to action. A busy app screen
+     * (lists, tabs) is never treated as an interstitial.
+     */
+    private fun looksLikeInterstitial(snap: ScreenSnapshot): Boolean {
+        val visible = snap.nodes.filter { it.visible }
+        val interactive = visible.count { it.isInteractive }
+        if (interactive <= INTERSTITIAL_MAX_INTERACTIVE) return true
+        if (interactive >= INTERSTITIAL_BUSY_SCREEN) return false
+        return visible.any { n ->
+            val t = (n.text ?: n.desc).orEmpty().trim().lowercase()
+            n.clickable && INTERSTITIAL_CTA.any { t == it || t.startsWith("$it ") }
+        }
     }
 
     private fun backRecovery(snap: ScreenSnapshot, reason: String, scores: List<Pair<Int, Float>>, clickKind: String): List<Effect> {
@@ -465,3 +486,10 @@ class GuidanceSessionController(
             }
     }
 }
+
+private const val INTERSTITIAL_MAX_INTERACTIVE = 4
+private const val INTERSTITIAL_BUSY_SCREEN = 12
+private val INTERSTITIAL_CTA = listOf(
+    "continue", "agree", "agree and continue", "accept", "skip", "get started",
+    "not now", "update", "sign in", "log in", "next", "ok", "got it",
+)

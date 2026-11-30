@@ -57,7 +57,7 @@ object RecipeAdapter {
         val speech = obj.optStringOrNull("speechText") ?: obj.optStringOrNull("speech_text") ?: cap
 
         val targetObj = obj.optJSONObject("target_spec") ?: obj.optJSONObject("target")
-        val targetSpec = if (targetObj != null) {
+        val rawTarget = if (targetObj != null) {
             TargetSpecDto.fromJson(targetObj)
         } else {
             TargetSpecDto(
@@ -68,6 +68,7 @@ object RecipeAdapter {
                 packageName = obj.optStringOrNull("expectedPackage") ?: defaultPackage,
             )
         }
+        val targetSpec = rawTarget.copy(labels = LabelVariants.expand(rawTarget.labels))
 
         val completionPkg = obj.optStringOrNull("expectedPackage") ?: openAppAssistPackage(obj)
         val expectedPkg = completionPkg ?: targetSpec.packageName ?: defaultPackage

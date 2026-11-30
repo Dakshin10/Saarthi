@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -365,6 +366,30 @@ class SaarthiBackendApi {
     }
     _markConnected(BackendStatus.connected);
     return BackendStatus.connected;
+  }
+
+  /// Speech-to-text via the backend (Groq Whisper). Returns the transcript or null.
+  Future<String?> transcribeVoice(Uint8List wav, AppLanguage lang) async {
+    await _ensureSession(lang);
+    if (_activeBase == null || _deviceJwt == null) return null;
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('$_activeBase/v1/voice/transcribe?language=${lang.code}'),
+            headers: {
+              'Content-Type': 'audio/wav',
+              'Authorization': 'Bearer $_deviceJwt',
+            },
+            body: wav,
+          )
+          .timeout(const Duration(seconds: 25));
+      if (resp.statusCode != 200) return null;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final text = (data['text'] as String? ?? '').trim();
+      return text.isEmpty ? null : text;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<bool> updateConsentPreferences({

@@ -98,6 +98,11 @@ typealias GuidedStepSpec = GuidanceStepNavigator.StepSpec
 class SaarthiAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val LIST_ROW_MIN_WIDTH = 0.8f
+        private const val LIST_ROW_TOP = 0.12f
+        private const val LIST_ROW_BOTTOM = 0.88f
+        private const val LIST_ROW_MIN_HEIGHT = 0.035f
+        private const val LIST_ROW_MAX_HEIGHT = 0.16f
         private const val BOTTOM_NAV_BAND_FRACTION = 0.78f
         private const val BOTTOM_NAV_MAX_TAB_FRACTION = 0.14f
         private const val BOTTOM_NAV_NODE_BUDGET = 600
@@ -336,9 +341,29 @@ class SaarthiAccessibilityService : AccessibilityService() {
         cachedSafeTopPx = resources.getIdentifier("status_bar_height", "dimen", "android").let { resId ->
             if (resId > 0) resources.getDimensionPixelSize(resId).toFloat() else 24f * dm.density
         }
+        // Real system-bar insets: on gesture navigation the bar is ~40px, while the
+        // `navigation_bar_height` resource reports the 3-button height (~3x larger). Using the
+        // resource wrongly marks bottom-tab targets (e.g. WhatsApp "Calls") as clipped.
+        val realInsets = readRealSystemBarInsets()
+        if (realInsets != null) {
+            cachedSafeTopPx = realInsets.first
+            cachedNavHeightPx = realInsets.second
+            return
+        }
         cachedNavHeightPx = resources.getIdentifier("navigation_bar_height", "dimen", "android").let { resId ->
             if (resId > 0) resources.getDimensionPixelSize(resId).toFloat() else 0f
         }
+    }
+
+    /** Returns (statusBarTop, navigationBarBottom) in px from the live window metrics, API 30+. */
+    private fun readRealSystemBarInsets(): Pair<Float, Float>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching {
+            val wm = getSystemService(android.view.WindowManager::class.java) ?: return null
+            val insets = wm.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars())
+            insets.top.toFloat() to insets.bottom.toFloat()
+        }.getOrNull()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1226,12 +1251,20 @@ class SaarthiAccessibilityService : AccessibilityService() {
             val settled = latestSettledSnap
             val node = settled?.node(lastResolvedNodeId)
             val highlighted = lastMatchedBounds ?: lastAttributedTargetBounds
-            val targetRef = if (highlighted != null) {
+            val curSpec = steps.getOrNull(currentStep)
+            val stepLabels = curSpec?.labels.orEmpty().filter { it.isNotBlank() }
+            val pickOneRow = stepLabels.isEmpty() && curSpec?.roles.orEmpty().contains("list_item")
+            // Attribute even when nothing is highlighted yet: the step's labels alone identify
+            // the right control, and "pick a row" steps accept any list row.
+            val targetRef = if (highlighted != null || stepLabels.isNotEmpty() || pickOneRow) {
                 ClickAttributor.TargetRef(
                     resourceId = node?.resourceId,
                     texts = listOfNotNull(node?.text, node?.desc),
-                    boundsNorm = listOf(highlighted.left / w, highlighted.top / h, highlighted.right / w, highlighted.bottom / h),
-                    labels = steps.getOrNull(currentStep)?.labels.orEmpty(),
+                    boundsNorm = highlighted?.let {
+                        listOf(it.left / w, it.top / h, it.right / w, it.bottom / h)
+                    },
+                    labels = stepLabels,
+                    anyListRow = pickOneRow,
                 )
             } else {
                 null
@@ -2721,12 +2754,40 @@ class SaarthiAccessibilityService : AccessibilityService() {
             regionHint = step.regionHint,
         )
         val res = StepResolver.resolve(spec, snap)
-        val elId = res.elementId ?: return fallbackOverflowMatch(step, snap, pxBoundsList)
+        val elId = res.elementId
+            ?: return fallbackOverflowMatch(step, snap, pxBoundsList)
+                ?: fallbackListItemMatch(step, snap, pxBoundsList)
         val elIdx = elId.removePrefix("e").toIntOrNull() ?: return null
         if (elIdx !in pxBoundsList.indices) return null
         val el = snap.elements.getOrNull(elIdx)
         val label = el?.text ?: el?.contentDesc ?: step.labels.firstOrNull()
         return pxBoundsList[elIdx] to label
+    }
+
+    /**
+     * "Pick one" steps (a person, a photo, a network) have no fixed label: the backend sends
+     * roles=[list_item] instead. Highlight the first full-width row of the main list so the user
+     * sees where to tap; any row they pick advances the guide.
+     */
+    private fun fallbackListItemMatch(
+        step: GuidedStepSpec,
+        snap: RedactedSnapshot,
+        pxBoundsList: List<RectF>,
+    ): Pair<RectF, String?>? {
+        val wantsRow = step.roles.any { it == "list_item" } && step.labels.none { it.isNotBlank() }
+        if (!wantsRow) return null
+        val idx = snap.elements.indices
+            .filter { i ->
+                val e = snap.elements[i]
+                val b = e.boundsNorm
+                e.clickable && e.visible && b.size == 4 &&
+                    (b[2] - b[0]) >= LIST_ROW_MIN_WIDTH &&
+                    b[1] >= LIST_ROW_TOP && b[3] <= LIST_ROW_BOTTOM &&
+                    (b[3] - b[1]) in LIST_ROW_MIN_HEIGHT..LIST_ROW_MAX_HEIGHT
+            }
+            .minByOrNull { snap.elements[it].boundsNorm[1] } ?: return null
+        val rect = pxBoundsList.getOrNull(idx) ?: return null
+        return rect to null
     }
 
     private fun fallbackOverflowMatch(

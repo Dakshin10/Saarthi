@@ -27,6 +27,8 @@ object ClickAttributor {
         val texts: List<String>,
         val boundsNorm: List<Float>?,
         val labels: List<String> = emptyList(),
+        /** "Pick one" step (a person/chat row): any full-width list row is the right tap. */
+        val anyListRow: Boolean = false,
     )
 
     sealed class Attribution {
@@ -45,6 +47,13 @@ object ClickAttributor {
         if (target == null) {
             return if (source.clickable || source.texts.isNotEmpty()) Attribution.TapOther(source.summary()) else Attribution.None
         }
+        // The user tapped a control carrying the step's label: right tap, wherever we highlighted.
+        if (target.labels.isNotEmpty() && source.texts.isNotEmpty() &&
+            SignatureScorer.labelMatches(target.labels, source.texts)
+        ) {
+            return Attribution.TapTarget
+        }
+        if (target.anyListRow && isListRow(source.boundsNorm)) return Attribution.TapTarget
         val sameId = source.resourceId != null && source.resourceId == target.resourceId
         val sameText = target.texts.isEmpty() || SignatureScorer.labelMatches(target.texts, source.texts)
         if (sameId && sameText) return Attribution.TapTarget
@@ -57,11 +66,17 @@ object ClickAttributor {
             val reasonableAncestor = area(s) <= GuidanceConfig.MAX_CLICKABLE_ANCESTOR_AREA_RATIO
             if ((reasonableAncestor && contains(s, t)) || contains(t, s)) return Attribution.TapTarget
         }
-        if (target.labels.isNotEmpty() && source.texts.isNotEmpty() && SignatureScorer.labelMatches(target.labels, source.texts) && s == null) {
-            return Attribution.TapTarget
-        }
         return Attribution.TapOther(source.summary())
     }
+
+    private const val LIST_ROW_MIN_WIDTH = 0.8f
+    private const val LIST_ROW_TOP = 0.1f
+    private const val LIST_ROW_BOTTOM = 0.92f
+    private const val LIST_ROW_MAX_HEIGHT = 0.18f
+
+    private fun isListRow(b: List<Float>?): Boolean =
+        b != null && b.size >= 4 && (b[2] - b[0]) >= LIST_ROW_MIN_WIDTH &&
+            b[1] >= LIST_ROW_TOP && b[3] <= LIST_ROW_BOTTOM && (b[3] - b[1]) <= LIST_ROW_MAX_HEIGHT
 
     fun iou(a: List<Float>, b: List<Float>): Float {
         val ix = (minOf(a[2], b[2]) - maxOf(a[0], b[0])).coerceAtLeast(0f)

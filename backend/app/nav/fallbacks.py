@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import NavDestinationRow, NavEdgeRow
 from app.nav.search import normalize_search_lang, search_destinations
 from app.nav.seed_importer import load_kb_seed
+from app.nav.seed_schema import runtime_param_caption
 
 
 def get_quick_settings_tile_hints(
@@ -145,6 +146,8 @@ async def get_seed_hints_for_live_agent(
             hints.append(edge.step_caption or "Swipe down for Quick Settings")
         elif labels:
             hints.append(f"Tap {' / '.join(labels[:2])}")
+        elif runtime_param_caption(target.get("runtime_params")):
+            hints.append(str(runtime_param_caption(target.get("runtime_params"))))
         elif edge.step_caption:
             hints.append(edge.step_caption)
     return hints

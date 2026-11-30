@@ -20,7 +20,12 @@ from app.db.models import (
 from app.integrations.embedder import get_embedder
 from app.integrations.groq_client import embed_text
 from app.nav.ingest import detect_pii_reason
-from app.nav.seed_schema import KbSeed, SeedTask, is_runtime_placeholder
+from app.nav.seed_schema import (
+    KbSeed,
+    SeedTask,
+    is_runtime_placeholder,
+    runtime_param_caption,
+)
 
 DEFAULT_SEED_PATH = (
     Path(__file__).resolve().parents[1] / "recipes" / "seed" / "saarthi_kb_seed_v1.json"
@@ -213,7 +218,8 @@ async def import_kb_seed(
                         step.instruction_hint
                         if step.instruction_hint
                         and not is_runtime_placeholder(step.instruction_hint)
-                        else f"{step.step_type.replace('_', ' ')} target"
+                        else runtime_param_caption(step.runtime_params)
+                        or f"{step.step_type.replace('_', ' ')} target"
                     )
                 )
                 await _ensure_seed_screen(
