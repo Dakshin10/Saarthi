@@ -97,6 +97,21 @@ class GuidanceSessionController(
     private var lastClockMs = 0L
     private var progressMade = false
     private var lastSettledSnap: ScreenSnapshot? = null
+
+    /** Short memory: screen each step started on, and which steps the user completed by tapping. */
+    private val stepScreens = mutableMapOf<Int, Set<String>>()
+
+    data class ProgressEntry(val stepIndex: Int, val clickKind: String, val atMs: Long)
+
+    private val progressLog = ArrayDeque<ProgressEntry>()
+
+    /** Completed steps in order (most recent last), capped; exposed for diagnostics/telemetry. */
+    val progress: List<ProgressEntry> get() = progressLog.toList()
+
+    private fun rememberCompleted(stepIndex: Int, clickKind: String, nowMs: Long) {
+        progressLog.addLast(ProgressEntry(stepIndex, clickKind, nowMs))
+        while (progressLog.size > MAX_PROGRESS_ENTRIES) progressLog.removeFirst()
+    }
     private var userPinnedStepOnCurrentScreen = false
     private val allowedPackages: Set<String> = buildSet {
         planPackage?.takeIf { it.isNotBlank() }?.let(::add)
@@ -152,6 +167,8 @@ class GuidanceSessionController(
         stateMachine.transition(GuidanceState.Verifying, "settled", index)
         val attribution = click?.takeIf { it.isFresh(nowMs) }?.attribution ?: Attribution.None
         val prevSnap = lastSettledSnap
+        // First settled screen of the current step = the screen this step starts on.
+        if (!stepScreens.containsKey(index)) stepScreens[index] = snap.interactiveFingerprint()
         val screenChangedFromPrev = prevSnap != null && (
             prevSnap.packageName != snap.packageName ||
                 ai.saarthi.screen.SignatureScorer.jaccard(prevSnap.interactiveFingerprint(), snap.interactiveFingerprint()) < 0.85f
@@ -174,6 +191,7 @@ class GuidanceSessionController(
                 prevPackage = prevSnap?.packageName,
                 prevActivity = prevSnap?.activityClass,
                 userPinnedStep = userPinnedStepOnCurrentScreen,
+                stepScreens = stepScreens.toMap(),
             ),
         )
         val verdict = result.verdict
@@ -234,6 +252,7 @@ class GuidanceSessionController(
     ): List<Effect> = when (verdict) {
         is Verdict.Advance -> {
             progressMade = true
+            rememberCompleted(index, clickKind, lastClockMs)
             moveTo(verdict.to, if (verdict.divergent) "advance_divergent" else "advance", scores, clickKind)
             listOfNotNull(Effect.ClearRecovery, Effect.GoToStep(index), if (verdict.divergent) Effect.RecordDivergence(index - 1) else null)
         }
@@ -364,6 +383,7 @@ class GuidanceSessionController(
     }
 
     private fun insertRoute(verdict: Verdict.Reroute) {
+        stepScreens.clear() // indices shift after inserting route steps
         val routeSteps = verdict.edges.mapIndexed { k, e ->
             val label = e.target.labels.firstOrNull() ?: e.target.textAny.firstOrNull() ?: e.target.descAny.firstOrNull() ?: ""
             StepSpec(
@@ -475,6 +495,7 @@ class GuidanceSessionController(
     fun currentTarget(): TargetSpecDto? = currentStep?.let(PathVerifier::targetOf)
 
     companion object {
+        private const val MAX_PROGRESS_ENTRIES = 20
         const val TOP_SCORES = 3
 
         /** Scales idle/settle waits from Android `accessibility_interactive_ui_timeout_ms`. */

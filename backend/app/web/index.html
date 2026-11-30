@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saarthi - a patient guide for everyday phone tasks</title>
+  <style>
+    :root {
+      --cream: #FBF6F0; --card: #FFFFFF; --peach: #F5E2D0; --border: #EBD2BC;
+      --terracotta: #8C4A1A; --amber: #D97736; --ink: #2B1B10; --muted: #705847;
+      --ok: #2E7D4F; --warn: #A8551B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--cream); color: var(--ink);
+      font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+    .mark {
+      width: 48px; height: 48px; border-radius: 50%; flex: none;
+      background: linear-gradient(135deg, var(--amber), var(--terracotta));
+      display: grid; place-items: center;
+    }
+    .mark svg { width: 24px; height: 24px; fill: #fff; }
+    h1 { font-size: 28px; line-height: 1.2; margin: 0; }
+    .tag { color: var(--muted); margin: 2px 0 0; font-size: 16px; }
+    h2 { font-size: 20px; margin: 0 0 12px; }
+    p { margin: 0 0 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      padding: 22px; margin-bottom: 20px;
+    }
+    .lead { font-size: 19px; }
+    .steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+    .steps li {
+      counter-increment: s; display: flex; gap: 12px; align-items: flex-start; padding: 8px 0;
+    }
+    .steps li::before {
+      content: counter(s); flex: none; width: 28px; height: 28px; border-radius: 50%;
+      background: var(--peach); color: var(--terracotta); font-weight: 700; font-size: 14px;
+      display: grid; place-items: center; margin-top: 1px;
+    }
+    .status { display: grid; gap: 10px; }
+    .row { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--peach); padding-bottom: 8px; }
+    .row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .pill { font-weight: 600; }
+    .pill.ok { color: var(--ok); }
+    .pill.warn { color: var(--warn); }
+    form { display: flex; gap: 10px; flex-wrap: wrap; }
+    input[type=text] {
+      flex: 1 1 320px; min-height: 52px; padding: 12px 16px; font-size: 17px;
+      border: 1.5px solid var(--border); border-radius: 14px; background: var(--cream); color: var(--ink);
+    }
+    input[type=text]:focus { outline: 3px solid var(--amber); outline-offset: 1px; }
+    button {
+      min-height: 52px; padding: 0 22px; border: 0; border-radius: 14px; cursor: pointer;
+      background: var(--terracotta); color: #fff; font-size: 17px; font-weight: 600;
+    }
+    button:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+    button[disabled] { opacity: .6; cursor: progress; }
+    .examples { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .examples button {
+      min-height: 40px; padding: 0 14px; font-size: 15px; font-weight: 500;
+      background: var(--peach); color: var(--terracotta);
+    }
+    #result { margin-top: 16px; }
+    .note { color: var(--muted); font-size: 15px; }
+    footer { color: var(--muted); font-size: 14px; text-align: center; margin-top: 8px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+    </div>
+    <div>
+      <h1>Saarthi</h1>
+      <p class="tag">A patient guide for everyday phone tasks, in English, Tamil and Hindi</p>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="what">
+    <h2 id="what">What it does</h2>
+    <p class="lead">Ask Saarthi by voice, for example "How do I call someone on WhatsApp?".
+      It reads the screen and highlights the exact button to tap, one step at a time,
+      and moves on as soon as you tap the right one.</p>
+    <ol class="steps">
+      <li>Speak or type what you want to do.</li>
+      <li>Saarthi plans the route through the real app, from a map of its screens.</li>
+      <li>A floating card and a glowing box show where to tap. Wrong screen? It helps you back.</li>
+    </ol>
+  </section>
+
+  <section class="card" aria-labelledby="try">
+    <h2 id="try">Try a request</h2>
+    <p class="note">Preview the guided steps for a WhatsApp task. On the phone, Saarthi walks you through them live.</p>
+    <form id="plan-form">
+      <label for="q" class="note" style="flex-basis:100%">Your request</label>
+      <input id="q" type="text" maxlength="200" autocomplete="off"
+             placeholder="How do I hide my last seen on WhatsApp?" required>
+      <button id="go" type="submit">Show steps</button>
+    </form>
+    <div class="examples" aria-label="Example requests">
+      <button type="button" data-q="How do I call someone on WhatsApp?">Call someone</button>
+      <button type="button" data-q="How to link a new device in WhatsApp">Link a device</button>
+      <button type="button" data-q="Hide my last seen on WhatsApp">Hide last seen</button>
+      <button type="button" data-q="Change WhatsApp to dark theme">Dark theme</button>
+    </div>
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-labelledby="status">
+    <h2 id="status">Server status</h2>
+    <div class="status" id="status-rows"><p class="note">Checking...</p></div>
+    <p class="note" style="margin-top:12px">The Android app connects to this server. API docs: <a href="/docs">/docs</a></p>
+  </section>
+
+  <footer>Saarthi AI - ScalerX Wispr hackathon build</footer>
+</main>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const row = (label, value, ok) =>
+    `<div class="row"><span>${esc(label)}</span><span class="pill ${ok ? 'ok' : 'warn'}">${esc(value)}</span></div>`;
+
+  async function loadStatus() {
+    const box = document.getElementById('status-rows');
+    try {
+      const [live, demo] = await Promise.all([
+        fetch('/v1/health/live').then((r) => r.ok),
+        fetch('/v1/demo/status').then((r) => r.json()),
+      ]);
+      box.innerHTML =
+        row('Server', live ? 'Running' : 'Not responding', live) +
+        row('AI planner (Groq)', demo.llm_key_set ? 'Ready' : 'Key not set', demo.llm_key_set) +
+        row('Speech to text', demo.speech_to_text, demo.llm_key_set) +
+        row('App maps', demo.app_maps.length ? demo.app_maps.join(', ') : 'None', demo.app_maps.length > 0);
+    } catch (e) {
+      box.innerHTML = row('Server', 'Could not load status', false);
+    }
+  }
+
+  async function plan(text) {
+    const result = document.getElementById('result');
+    const go = document.getElementById('go');
+    go.disabled = true;
+    result.innerHTML = '<p class="note">Planning...</p>';
+    try {
+      const res = await fetch('/v1/demo/plan', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error((data && data.error && data.error.message) || 'Request failed');
+      const steps = (data.steps || []).map((s) => `<li>${esc(s)}</li>`).join('');
+      result.innerHTML = `<p>${esc(data.message)}</p>` + (steps ? `<ol class="steps">${steps}</ol>` : '');
+    } catch (e) {
+      result.innerHTML = `<p class="pill warn">${esc(e.message)}</p>`;
+    } finally {
+      go.disabled = false;
+    }
+  }
+
+  document.getElementById('plan-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = document.getElementById('q').value.trim();
+    if (text) plan(text);
+  });
+  document.querySelectorAll('.examples button').forEach((b) =>
+    b.addEventListener('click', () => { document.getElementById('q').value = b.dataset.q; plan(b.dataset.q); }));
+  loadStatus();
+</script>
+</body>
+</html>

@@ -49,6 +49,8 @@ object PathVerifier {
         val prevPackage: String? = null,
         val prevActivity: String? = null,
         val userPinnedStep: Boolean = false,
+        /** Short memory: interactive fingerprint of the screen each visited step started on. */
+        val stepScreens: Map<Int, Set<String>> = emptyMap(),
     )
 
     data class Presence(val stepIndex: Int, val score: Float, val band: SignatureScorer.Band, val breakdown: Map<String, Float>)
@@ -86,6 +88,16 @@ object PathVerifier {
     }
 
     private const val SCREEN_CHANGED_JACCARD = 0.85f
+    private const val SAME_SCREEN_AS_MEMORY_JACCARD = 0.8f
+
+    /**
+     * Going back to completed step [j] needs evidence: the screen must be the one we actually saw
+     * when step [j] started. Without memory of that screen, a look-alike screen is not enough.
+     */
+    private fun wasReallyBackOn(input: Input, j: Int, snap: ScreenSnapshot): Boolean {
+        val seen = input.stepScreens[j] ?: return true // never visited (plan started later): trust the match
+        return SignatureScorer.jaccard(seen, snap.interactiveFingerprint()) >= SAME_SCREEN_AS_MEMORY_JACCARD
+    }
     private const val SCREEN_REPLACED_JACCARD = 0.5f
 
     fun verify(input: Input): Result {
@@ -182,6 +194,7 @@ object PathVerifier {
         val best = presences.maxWithOrNull(
             compareBy<Presence> { it.score }
                 .thenBy { if (it.stepIndex == i) 1 else 0 }
+                .thenBy { if (it.stepIndex > i) 1 else 0 } // ties: never fall backward
                 .thenByDescending { kotlin.math.abs(it.stepIndex - i) },
         )
         if (best != null && best.band == SignatureScorer.Band.MATCH) {
@@ -191,7 +204,8 @@ object PathVerifier {
             }
             val verdict = when {
                 j > i -> Verdict.SkipAhead(j)
-                j < i -> Verdict.Reanchor(j)
+                j < i && wasReallyBackOn(input, j, snap) -> Verdict.Reanchor(j)
+                j < i -> Verdict.StillHere(input.click) // looks like an earlier step, but we never left it here
                 else -> Verdict.StillHere(input.click)
             }
             return Result(verdict, presences)

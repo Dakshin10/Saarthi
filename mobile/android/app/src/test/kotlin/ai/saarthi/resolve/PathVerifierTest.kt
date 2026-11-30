@@ -66,6 +66,24 @@ class PathVerifierTest {
     }
 
     @Test
+    fun `look-alike of a visited step does not pull the guide back`() {
+        fun btn(id: String, text: String, y: Float) =
+            Fx.node(id, text = text, clickable = true, b = listOf(0f, y, 1f, y + 0.06f), rid = "com.whatsapp:id/$id")
+        val visitedSettings = Fx.screen(pkg, Fx.title("Settings"), Fx.row("c", "Chats"),
+            btn("account", "Account", 0.4f), btn("privacy", "Privacy", 0.5f), btn("storage", "Storage", 0.6f))
+        // Matches step b's pre (title Settings + Chats), but its controls are a different screen.
+        val lookAlike = Fx.screen(pkg, Fx.title("Settings"), Fx.row("c", "Chats"),
+            btn("font", "Font size", 0.4f), btn("theme", "Theme", 0.5f), btn("wall", "Wallpaper", 0.6f))
+        val memory = mapOf(1 to visitedSettings.interactiveFingerprint(), 2 to lookAlike.interactiveFingerprint())
+        val v = PathVerifier.verify(PathVerifier.Input(steps, 2, lookAlike, allowedPackages = setOf(pkg), stepScreens = memory)).verdict
+        assertEquals(Verdict.StillHere(Attribution.None), v)
+
+        // Real Back press: the screen equals the remembered one -> re-anchor.
+        val back = PathVerifier.verify(PathVerifier.Input(steps, 2, visitedSettings, allowedPackages = setOf(pkg), stepScreens = memory)).verdict
+        assertEquals(Verdict.Reanchor(1), back)
+    }
+
+    @Test
     fun `goal post completes from any position`() {
         val goal = PostSpec.Legacy(PostconditionEvaluator.Postcondition.AnyOfLabels(listOf("Large"), pkg))
         assertEquals(Verdict.Completed, verify(0, Fx.screen(pkg, Fx.row("l", "Large")), goal = goal))

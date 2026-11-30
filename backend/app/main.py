@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
 from app.agent.schemas import ErrorBody, ErrorDetail
-from app.api.v1 import devices, health, nav_admin, preferences, safety, sessions, voice
+from app.api.v1 import demo, devices, health, nav_admin, preferences, safety, sessions, voice
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.logging import configure_logging, get_logger
@@ -115,6 +115,8 @@ def create_app() -> FastAPI:
     app.include_router(preferences.router, prefix="/v1")
     app.include_router(safety.router, prefix="/v1")
     app.include_router(nav_admin.router, prefix="/v1")
+    app.include_router(demo.router, prefix="/v1")
+    app.include_router(demo.page_router)
 
     return app
 
