@@ -45,6 +45,10 @@ object PathVerifier {
         val navGraph: LocalNavGraph? = null,
         val postContext: PostContext = PostContext(),
         val oem: String? = null,
+        val prevScreenFingerprint: Set<String>? = null,
+        val prevPackage: String? = null,
+        val prevActivity: String? = null,
+        val userPinnedStep: Boolean = false,
     )
 
     data class Presence(val stepIndex: Int, val score: Float, val band: SignatureScorer.Band, val breakdown: Map<String, Float>)
@@ -99,6 +103,25 @@ object PathVerifier {
                 }
                 return Result(verdict, presences)
             }
+        } else if (input.click == Attribution.TapTarget && i < steps.lastIndex) {
+            // High-level / legacy steps with no postcondition: advance when target tap is followed
+            // by either the next step appearing on screen OR the old target vanishing on a new screen.
+            val next = steps[i + 1]
+            val nextPresence = presences.firstOrNull { it.stepIndex == i + 1 }
+            val nextFound = nextPresence?.band == SignatureScorer.Band.MATCH ||
+                StepResolver.resolveOnSnapshot(targetOf(next), snap, input.oem).isFound
+            if (nextFound) {
+                return Result(Verdict.Advance(i + 1), presences)
+            }
+            val oldStillVisible = StepResolver.resolveOnSnapshot(targetOf(cur), snap, input.oem).isFound ||
+                overflowFallback(cur, snap)
+            val screenChanged = (input.prevPackage != null && input.prevPackage != snap.packageName) ||
+                (!input.prevActivity.isNullOrBlank() && !snap.activityClass.isNullOrBlank() && input.prevActivity != snap.activityClass) ||
+                (input.prevScreenFingerprint != null && input.prevScreenFingerprint.isNotEmpty() &&
+                    SignatureScorer.jaccard(input.prevScreenFingerprint, snap.interactiveFingerprint()) < 0.85f)
+            if (!oldStillVisible && screenChanged) {
+                return Result(Verdict.Advance(i + 1), presences)
+            }
         }
 
         val best = presences.maxWithOrNull(
@@ -108,6 +131,9 @@ object PathVerifier {
         )
         if (best != null && best.band == SignatureScorer.Band.MATCH) {
             val j = best.stepIndex
+            if (input.userPinnedStep && input.click == Attribution.None && j != i) {
+                return Result(Verdict.StillHere(input.click), presences)
+            }
             val verdict = when {
                 j > i -> Verdict.SkipAhead(j)
                 j < i -> Verdict.Reanchor(j)

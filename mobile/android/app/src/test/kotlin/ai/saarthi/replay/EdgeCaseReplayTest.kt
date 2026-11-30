@@ -13,6 +13,7 @@ import ai.saarthi.net.model.TargetSpecDto
 import ai.saarthi.net.model.WindowKind
 import ai.saarthi.resolve.BackNavigation
 import ai.saarthi.resolve.EscalationLadder
+import ai.saarthi.resolve.GuidanceConfig
 import ai.saarthi.resolve.GuidanceStepNavigator.StepSpec
 import ai.saarthi.resolve.LocalNavGraph
 import ai.saarthi.resolve.PathVerifier.Verdict
@@ -558,5 +559,43 @@ class EdgeCaseReplayTest {
         assertEquals(snap.nodes, back.nodes)
         assertEquals(snap.topWindowKind, back.topWindowKind)
         assertNotNull(back.node("mh0"))
+    }
+
+    @Test
+    fun `manual jump pins step on unchanged screen until user moves away`() {
+        val r = runner(Recipes.WHATSAPP_FONT, start = 1)
+        val s1 = Screens.forStep(r.loaded, 1)
+        r.settleOn(s1)
+        r.controller.onUserJump(3, 1_000L)
+        assertEquals(3, r.index)
+        // Re-settling on the same screen immediately after Back/Next does not snap back to step 1.
+        r.settleOn(s1)
+        assertEquals(3, r.index)
+    }
+
+    @Test
+    fun `slow app 500ms settle after target tap waits rather than failing early`() {
+        val r = runner(Recipes.DISPLAY_FONT, start = 1)
+        val s1 = Screens.forStep(r.loaded, 1)
+        val s2 = Screens.forStep(r.loaded, 2)
+        r.settleOn(s1)
+        r.tapTarget().show(s1, SettleDetector.EventKind.CLICK).advance(250)
+        // Before 500ms total quiet time, screen has not prematurely failed.
+        assertEquals(0, r.wrongVerdictsShown)
+        r.show(s2, SettleDetector.EventKind.WINDOW_STATE).advance(450)
+        assertEquals(2, r.index)
+        assertEquals(0, r.wrongVerdictsShown)
+    }
+
+    @Test
+    fun `GuidanceConfig useV2Verification kill switch defaults true and can toggle cleanly`() {
+        val prev = GuidanceConfig.useV2Verification
+        try {
+            assertTrue(prev)
+            GuidanceConfig.useV2Verification = false
+            assertFalse(GuidanceConfig.useV2Verification)
+        } finally {
+            GuidanceConfig.useV2Verification = prev
+        }
     }
 }

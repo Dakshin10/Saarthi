@@ -217,8 +217,15 @@ object SnapshotBuilder {
         if (!n.visible || n.bounds.isEmpty) return false
         val cls = n.className.orEmpty().lowercase()
         val rid = n.resourceId.orEmpty().lowercase()
-        return "progressbar" in cls || "circularprogress" in cls ||
-            rid.endsWith("progress") || rid.endsWith("progress_bar") || "loading" in rid || rid.endsWith("spinner")
+        if ("progressbar" in cls || "circularprogress" in cls || "swiperefresh" in cls) return true
+        val isContainer = "layout" in cls || "viewgroup" in cls || "scrollview" in cls || "recyclerview" in cls
+        if (isContainer) return false
+        return rid.endsWith("progress") ||
+            rid.endsWith("progress_bar") ||
+            rid.endsWith("spinner") ||
+            rid.endsWith("loading_indicator") ||
+            rid.endsWith("loading_spinner") ||
+            "loading" in rid
     }
 
     private fun isMeaningful(n: RawTreeNode): Boolean =

@@ -78,4 +78,15 @@ class SnapshotBuilderTest {
         assertTrue(snap.nodes.none { it.text == "Saarthi card" })
         assertEquals("com.whatsapp", snap.packageName)
     }
+
+    @Test
+    fun `fullscreen loading_layout FrameLayout container does not mark loaded app as loading`() {
+        val ytWin = RawWindow(0, SnapshotBuilder.WINDOW_TYPE_APPLICATION, "com.google.android.youtube", 1, PxRect(0, 0, w, h))
+        val nodes = listOf(
+            RawTreeNode(-1, 0, "android.widget.FrameLayout", "com.google.android.youtube:id/loading_layout", null, null, PxRect(0, 218, w, h)),
+            RawTreeNode(0, 0, "android.widget.Button", "com.google.android.youtube:id/settings", "Settings", "Settings", PxRect(900, 100, 1040, 200), clickable = true),
+        )
+        val snap = SnapshotBuilder.build(1, listOf(ytWin), nodes, w, h)
+        org.junit.Assert.assertFalse("Container FrameLayout loading_layout must not stall SettleDetector", snap.isLoading)
+    }
 }

@@ -87,6 +87,7 @@ class GuidanceSessionController(
     private var backAttempts = 0
     private var offAppSinceMs: Long? = null
     private var paused = false
+    private var inRecovery = false
     private var lastIdleStage = 0
     private var lastActivityMs = 0L
     private val gate = HysteresisGate()
@@ -95,6 +96,8 @@ class GuidanceSessionController(
     private val saidOncePerStep = HashSet<Msg>()
     private var lastClockMs = 0L
     private var progressMade = false
+    private var lastSettledSnap: ScreenSnapshot? = null
+    private var userPinnedStepOnCurrentScreen = false
     private val allowedPackages: Set<String> = buildSet {
         planPackage?.takeIf { it.isNotBlank() }?.let(::add)
         initialSteps.forEach { s ->
@@ -121,6 +124,8 @@ class GuidanceSessionController(
 
     /** User pressed Next/Back on the card: the user is in charge, keep the controller in sync. */
     fun onUserJump(to: Int, nowMs: Long) {
+        userPinnedStepOnCurrentScreen = true
+        inRecovery = false
         moveTo(to.coerceIn(0, steps.lastIndex), "user_jump")
         lastActivityMs = nowMs
     }
@@ -140,8 +145,20 @@ class GuidanceSessionController(
 
     fun onSettled(snap: ScreenSnapshot, click: ClickRecord?, nowMs: Long, postContext: PostContext = PostContext()): Decision {
         if (steps.isEmpty() || stateMachine.state.isTerminal) return Decision()
+        if (paused && snap.packageName.isBlank()) {
+            // Own window filtered out while user is on Saarthi/launcher overlay: keep paused until target app returns.
+            return Decision(Verdict.Hold)
+        }
         stateMachine.transition(GuidanceState.Verifying, "settled", index)
         val attribution = click?.takeIf { it.isFresh(nowMs) }?.attribution ?: Attribution.None
+        val prevSnap = lastSettledSnap
+        val screenChangedFromPrev = prevSnap != null && (
+            prevSnap.packageName != snap.packageName ||
+                ai.saarthi.screen.SignatureScorer.jaccard(prevSnap.interactiveFingerprint(), snap.interactiveFingerprint()) < 0.85f
+            )
+        if (userPinnedStepOnCurrentScreen && (attribution != Attribution.None || screenChangedFromPrev)) {
+            userPinnedStepOnCurrentScreen = false
+        }
         val result = PathVerifier.verify(
             PathVerifier.Input(
                 steps = steps,
@@ -153,13 +170,20 @@ class GuidanceSessionController(
                 navGraph = navGraph,
                 postContext = postContext,
                 oem = oem,
+                prevScreenFingerprint = prevSnap?.interactiveFingerprint(),
+                prevPackage = prevSnap?.packageName,
+                prevActivity = prevSnap?.activityClass,
+                userPinnedStep = userPinnedStepOnCurrentScreen,
             ),
         )
         val verdict = result.verdict
         val scores = result.presences.sortedByDescending { it.score }.take(TOP_SCORES).map { it.stepIndex to it.score }
         val clickKind = attribution::class.simpleName.orEmpty()
 
-        if (verdict is Verdict.OffApp) return handleOffApp(verdict, nowMs, result)
+        if (verdict is Verdict.OffApp) {
+            lastSettledSnap = snap
+            return handleOffApp(verdict, nowMs, result)
+        }
         val resumed = if (paused) {
             paused = false
             offAppSinceMs = null
@@ -172,11 +196,13 @@ class GuidanceSessionController(
         // A wrong tap backs any wrong verdict; a correct tap that led somewhere unexpected backs REPLANNING (row 3).
         val backed = attribution is Attribution.TapOther || (verdict == Verdict.Replanning && attribution == Attribution.TapTarget)
         if (verdict.isWrong && !gate.admit(verdict, backedByWrongTap = backed)) {
+            lastSettledSnap = snap
             stateMachine.transition(GuidanceState.Hold, "hysteresis:${verdict.kind}", index, scores, clickKind)
             return Decision(verdict, resumed, presences = result.presences)
         }
         if (!verdict.isWrong) gate.admit(verdict, false)
         lastClockMs = nowMs
+        lastSettledSnap = snap
         metrics.onVerdict(verdict, nowMs)
 
         val effects = resumed + effectsFor(verdict, snap, attribution, scores, clickKind) + keyboardHint(snap)
@@ -226,6 +252,9 @@ class GuidanceSessionController(
             if (click is Attribution.TapOther) {
                 val msg = if (currentStep?.action == StepAction.TOGGLE) Msg.DIFFERENT_SWITCH else Msg.DIFFERENT_BUTTON
                 listOf(Effect.Say(msg))
+            } else if (inRecovery) {
+                inRecovery = false
+                listOf(Effect.ClearRecovery)
             } else {
                 emptyList()
             }
@@ -290,6 +319,7 @@ class GuidanceSessionController(
 
     /** Counts a recovery and adds slow-mode (3) / restart-offer (5) escalation. */
     private fun recovery(effects: List<Effect>): List<Effect> {
+        inRecovery = true
         recoveries += 1
         metrics.onRecoveryCounted(lastClockMs)
         val extra = ArrayList<Effect>()

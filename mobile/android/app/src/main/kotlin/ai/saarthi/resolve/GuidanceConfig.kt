@@ -28,6 +28,7 @@ object GuidanceConfig {
     const val SETTLE_QUIET_MS = 350L
     const val SETTLE_CAP_MS = 1500L
     const val SLOW_LOADING_MS = 3000L
+    const val MAX_LOADING_WAIT_MS = 6000L
     const val OFF_APP_GRACE_MS = 4000L
     const val IDLE_STAGE_1_MS = 10_000L
     const val IDLE_STAGE_2_MS = 25_000L
@@ -76,4 +77,8 @@ object GuidanceConfig {
     /** Disables cursor flight and trails (accessibility "reduce motion"). */
     @Volatile
     var reducedMotion: Boolean = false
+
+    /** Field-safety kill switch: when false, falls back to the legacy accessibility overlay path. */
+    @Volatile
+    var useV2Verification: Boolean = true
 }

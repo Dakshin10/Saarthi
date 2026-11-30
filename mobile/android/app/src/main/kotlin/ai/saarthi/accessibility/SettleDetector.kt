@@ -18,6 +18,7 @@ class SettleDetector(
     private val quietMs: Long = GuidanceConfig.SETTLE_QUIET_MS,
     private val capMs: Long = GuidanceConfig.SETTLE_CAP_MS,
     private val slowMs: Long = GuidanceConfig.SLOW_LOADING_MS,
+    private val maxLoadingMs: Long = GuidanceConfig.MAX_LOADING_WAIT_MS,
 ) {
     enum class EventKind { WINDOW_STATE, WINDOWS, CONTENT, SCROLL, CLICK, TEXT, REQUEST }
 
@@ -57,8 +58,12 @@ class SettleDetector(
     }
 
     private fun effectiveCapMs(): Long = (capMs * uiTimeoutFactor).toLong()
+    private fun effectiveMaxLoadingMs(): Long = (maxLoadingMs * uiTimeoutFactor).toLong()
 
-    fun onEvent(kind: EventKind, nowMs: Long): EventResult {
+    fun onEvent(kind: EventKind, nowMs: Long, ignoreForSettle: Boolean = false): EventResult {
+        if (ignoreForSettle && phase == Phase.IDLE) {
+            return EventResult(hideHighlight = false)
+        }
         if (phase == Phase.IDLE) {
             burstStartMs = nowMs
             slowAnnounced = false
@@ -83,7 +88,7 @@ class SettleDetector(
         val due = nextDeadline() ?: return Candidate.NotDue
         if (nowMs < due) return Candidate.NotDue
         val byCap = phase == Phase.SETTLING && nowMs >= burstStartMs + effectiveCapMs() && nowMs < lastEventMs + quietMs
-        if (loading) {
+        if (loading && (nowMs - burstStartMs) < effectiveMaxLoadingMs()) {
             phase = Phase.WAITING_LOADING
             lastPollMs = nowMs
             val slow = slowMsOverride ?: slowMs
@@ -94,7 +99,7 @@ class SettleDetector(
             return Candidate.StillLoading
         }
         phase = Phase.IDLE
-        return Candidate.Settled(byCap)
+        return Candidate.Settled(byCap || loading)
     }
 
     fun reset() {

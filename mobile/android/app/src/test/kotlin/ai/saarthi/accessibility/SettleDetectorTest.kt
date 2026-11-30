@@ -66,4 +66,27 @@ class SettleDetectorTest {
         d.onDeadline(350, loading = true)
         assertEquals(Candidate.SlowLoading, d.onDeadline(d.nextDeadline()!!, loading = true))
     }
+
+    @Test
+    fun `ignoreForSettle keeps settled screen IDLE across ambient content ticks`() {
+        assertFalse(d.onEvent(EventKind.CONTENT, 100, ignoreForSettle = true).hideHighlight)
+        assertNull(d.nextDeadline())
+    }
+
+    @Test
+    fun `permanent loading indicator still settles past maxLoadingWaitMs cap`() {
+        d.onEvent(EventKind.WINDOW_STATE, 0)
+        var t = d.nextDeadline()!!
+        var settled = false
+        for (i in 1..25) {
+            when (d.onDeadline(t, loading = true)) {
+                is Candidate.Settled -> {
+                    settled = true
+                    break
+                }
+                else -> t = d.nextDeadline()!!
+            }
+        }
+        assertTrue("SettleDetector must force Settled instead of hanging in WAITING_LOADING forever", settled)
+    }
 }
