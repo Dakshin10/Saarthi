@@ -82,4 +82,20 @@ class HighlightGateTest {
             placement.cardRect.bottom > targetBottomHalf.top
         assertFalse(overlapsTarget)
     }
+
+    @Test
+    fun `bottom-first card stays at bottom when middle-lower target does not overlap`() {
+        // Samsung One UI "Connections" row at y=0.556..0.583 on 1080x2340 should keep card at BOTTOM.
+        val connectionsTarget = CardPlacement.RectF(26f, 1300f, 1054f, 1404f)
+        val placement = CardPlacement.computeBannerPlacement(
+            screenWidth = 1080f,
+            screenHeight = 2340f,
+            targetInScreen = connectionsTarget,
+            bannerHeight = 280f,
+            insets = CardPlacement.Insets(statusBarTop = 92f, gestureBottom = 80f),
+            collisionPaddingPx = 44f * 2.625f,
+            keyboardVisible = false,
+        )
+        assertEquals(CardPlacement.Position.BOTTOM, placement.position)
+    }
 }

@@ -7,8 +7,10 @@ import ai.saarthi.screen.SnapshotBuilder.PxRect
 import ai.saarthi.screen.SnapshotBuilder.RawTreeNode
 import ai.saarthi.screen.SnapshotBuilder.RawWindow
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.graphics.Rect
 import android.os.Build
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -26,7 +28,7 @@ class AndroidSnapshotSource(private val service: AccessibilityService) {
     fun capture(activityClass: String?, nowMs: Long): ScreenSnapshot? {
         val windows = runCatching { service.windows }.getOrNull().orEmpty()
         if (windows.isEmpty()) return null
-        val dm = service.resources.displayMetrics
+        val (screenW, screenH) = readPhysicalScreenSize(service)
         val rawWindows = ArrayList<RawWindow>(windows.size)
         val rawNodes = ArrayList<RawTreeNode>()
         val rect = Rect()
@@ -45,8 +47,8 @@ class AndroidSnapshotSource(private val service: AccessibilityService) {
             snapshotId = ++nextId,
             windows = rawWindows,
             nodes = rawNodes,
-            screenW = dm.widthPixels,
-            screenH = dm.heightPixels,
+            screenW = screenW,
+            screenH = screenH,
             activityClass = activityClass,
             nowMs = nowMs,
         )
@@ -102,7 +104,21 @@ class AndroidSnapshotSource(private val service: AccessibilityService) {
         }
     }
 
-    private companion object {
-        const val OWN_PACKAGE = "ai.saarthi"
+    companion object {
+        private const val OWN_PACKAGE = "ai.saarthi"
+
+        /** Full physical screen size matching AccessibilityNodeInfo.getBoundsInScreen & OverlayManager. */
+        fun readPhysicalScreenSize(context: Context): Pair<Int, Int> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = runCatching {
+                    context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds
+                }.getOrNull()
+                if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                    return bounds.width() to bounds.height()
+                }
+            }
+            val dm = context.resources.displayMetrics
+            return dm.widthPixels.coerceAtLeast(1) to dm.heightPixels.coerceAtLeast(1)
+        }
     }
 }

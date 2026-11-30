@@ -26,6 +26,7 @@ import ai.saarthi.resolve.ClickAttributor
 import ai.saarthi.resolve.EscalationLadder
 import ai.saarthi.resolve.GuidanceConfig
 import ai.saarthi.resolve.LocalNavGraph
+import ai.saarthi.resolve.PathVerifier
 import ai.saarthi.resolve.PostContext
 import ai.saarthi.resolve.PostSpec
 import ai.saarthi.resolve.ScrollHintState
@@ -227,6 +228,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private var lastWindowStateClass: String? = null
     private var lastTargetChecked: Boolean? = null
     private var lastResolvedNodeId: String? = null
+    private var lastAttributedTargetBounds: RectF? = null
+    private var v2LastVerdict: PathVerifier.Verdict? = null
     private var navMode = BackNavigation.NavMode.UNKNOWN
     private var v2Rendering = false
     private var v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
@@ -241,7 +244,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
     private val settleRunnable = Runnable { onSettleDeadline() }
     private val v2IdleRunnable = Runnable { onV2IdleCheck() }
     private val v2RecheckRunnable = Runnable { requestV2Evaluation() }
-    private val isV2Active: Boolean get() = guidance != null && !liveAgentMode && sessionActive
+    private val useV2ForSession: Boolean
+        get() = GuidanceConfig.useV2Verification && !(liveAgentMode && steps.size <= 1)
+    private val isV2Active: Boolean get() = guidance != null && useV2ForSession && sessionActive
     private val circleSession by lazy { CircleSession(cacheDirProvider = { cacheDir }) }
 
     @Volatile
@@ -339,7 +344,13 @@ class SaarthiAccessibilityService : AccessibilityService() {
         refreshCachedInsets()
         if (!::overlayManager.isInitialized) return
         if (sessionActive && steps.isNotEmpty() && !isTransitioningStep) {
-            mainHandler.post { updateOverlayFromLiveTree(allowSkipAhead = false) }
+            if (isV2Active) {
+                overlayManager.clearHighlightInstant()
+                settleDetector.onEvent(SettleDetector.EventKind.WINDOW_STATE, now())
+                scheduleSettle()
+            } else {
+                mainHandler.post { updateOverlayFromLiveTree(allowSkipAhead = false) }
+            }
         } else if (!sessionActive) {
             // Re-anchor bubble within rotated bounds if shown
             overlayManager.hideFloatingBubble()
@@ -490,6 +501,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
         liveAgentMode: Boolean = false,
         goalPostJson: String? = null,
         appVersionRangeJson: String? = null,
+        initialStepIndex: Int? = null,
+        initialRecoveries: Int = 0,
     ) {
         if (!::overlayManager.isInitialized) overlayManager = OverlayManager(this)
         cancelAllGuidedTimers()
@@ -512,12 +525,15 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         val hasTargetLaunch = launchTargetOnStart && !targetPackage.isNullOrBlank()
-        val initialIdx = computeInitialStepIndex(steps, targetPackage, launchTargetOnStart)
+        val initialIdx = initialStepIndex?.coerceIn(0, steps.lastIndex)
+            ?: computeInitialStepIndex(steps, targetPackage, launchTargetOnStart)
 
         stepEngine = StepEngine(steps)
         stepEngine.jumpToIndex(initialIdx)
         currentStep = initialIdx
         lastMatchedBounds = null
+        lastAttributedTargetBounds = null
+        v2LastVerdict = null
         recentMatchedBounds = null
         recentMatchedBoundsAtMs = 0L
         recentMatchedBoundsStep = -1
@@ -555,8 +571,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
         coordinator.startGuidedFlow(steps.size)
         coordinator.jumpToGuidedStep(initialIdx)
         if (!liveAgentMode && !checkAppCompatibility(appVersionRangeJson)) return
-        setupV2Guidance(initialIdx)
-        if (!liveAgentMode) persistResumeSnapshot()
+        setupV2Guidance(initialIdx, initialRecoveries)
+        if (useV2ForSession) persistResumeSnapshot()
 
         // Show the bottom bar synchronously BEFORE TTS init, WebSocket connect, or tree scan.
         showImmediateStepCard(initialIdx)
@@ -700,9 +716,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun now(): Long = SystemClock.uptimeMillis()
 
-    private fun setupV2Guidance(initialIdx: Int) {
+    private fun setupV2Guidance(initialIdx: Int, initialRecoveries: Int = 0) {
         teardownV2()
-        if (liveAgentMode || steps.isEmpty()) return
+        if (!useV2ForSession || steps.isEmpty()) return
         SignatureScorer.launcherPackages = resolveLauncherPackages()
         navMode = detectNavMode()
         cachedOemFamily = DeviceContextProvider.detectOemFamily()
@@ -727,6 +743,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
             }
         }
         ctrl.start(initialIdx, now())
+        if (initialRecoveries > 0) {
+            ctrl.restoreProgress(initialIdx, initialRecoveries)
+        }
         guidance = ctrl
         scrollHintState.start(ctrl.currentStep?.target?.scrollHint ?: ai.saarthi.net.model.ScrollHint.NONE)
         requestV2Evaluation()
@@ -742,7 +761,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun persistResumeSnapshot() {
         val ctrl = guidance ?: return
-        if (liveAgentMode || rawStepsJson.isBlank() || ctrl.stateMachine.state.isTerminal) return
+        if (!useV2ForSession || rawStepsJson.isBlank() || ctrl.stateMachine.state.isTerminal) return
         SessionResumeStore.save(
             this,
             SessionResumeStore.ResumeState(
@@ -770,11 +789,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
             launchTargetOnStart = false,
             liveAgentMode = false,
             goalPostJson = saved.goalPostJson,
+            initialStepIndex = saved.stepIndex,
+            initialRecoveries = saved.recoveries,
         )
-        guidance?.restoreProgress(saved.stepIndex, saved.recoveries)
-        if (saved.stepIndex in steps.indices) {
-            jumpToStep(saved.stepIndex)
-        }
         requestV2Evaluation()
     }
 
@@ -857,6 +874,8 @@ class SaarthiAccessibilityService : AccessibilityService() {
         latestSettledSnap = null
         lastTargetChecked = null
         lastResolvedNodeId = null
+        lastAttributedTargetBounds = null
+        v2LastVerdict = null
         v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
         v2SoftRing = false
         v2Paused = false
@@ -870,6 +889,10 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun handleV2Event(event: AccessibilityEvent) {
         val nowMs = now()
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg == "com.android.systemui" && event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            return
+        }
         val kind = when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
                 handleV2Click(event)
@@ -887,19 +910,33 @@ class SaarthiAccessibilityService : AccessibilityService() {
                 SettleDetector.EventKind.SCROLL
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                event.className?.toString()?.let { lastWindowStateClass = it }
+                val cls = event.className?.toString()
+                if (cls != null && cls.contains("Toast", ignoreCase = true)) return
+                cls?.let { lastWindowStateClass = it }
                 SettleDetector.EventKind.WINDOW_STATE
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> SettleDetector.EventKind.WINDOWS
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> SettleDetector.EventKind.CONTENT
             else -> return
         }
-        onV2Activity(kind, nowMs)
+        val ignoreForSettle = kind == SettleDetector.EventKind.CONTENT && isContentOutsideStableTarget(event)
+        onV2Activity(kind, nowMs, ignoreForSettle)
     }
 
-    private fun onV2Activity(kind: SettleDetector.EventKind, nowMs: Long) {
-        if (settleDetector.onEvent(kind, nowMs).hideHighlight && ::overlayManager.isInitialized) {
-            // Same frame: never leave a highlight on a screen that is changing.
+    private fun isContentOutsideStableTarget(event: AccessibilityEvent): Boolean {
+        val targetRect = lastMatchedBounds ?: return false
+        val src = event.source ?: return false
+        val rect = Rect()
+        src.getBoundsInScreen(rect)
+        if (rect.isEmpty) return false
+        return !RectF(rect).intersect(targetRect)
+    }
+
+    private fun onV2Activity(kind: SettleDetector.EventKind, nowMs: Long, ignoreForSettle: Boolean = false) {
+        if (ignoreForSettle) return
+        if (settleDetector.onEvent(kind, nowMs, ignoreForSettle = false).hideHighlight && ::overlayManager.isInitialized) {
+            // Preserve attribution bounds across visual hide so TYPE_VIEW_CLICKED right before settle still attributes.
+            lastMatchedBounds?.let { lastAttributedTargetBounds = RectF(it) }
             overlayManager.clearHighlightInstant()
             lastMatchedBounds = null
         }
@@ -957,6 +994,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
             PostContext(textEntered = textTracker.lastNonEmpty, targetCheckedBefore = lastTargetChecked, targetCheckedNow = checkedNow),
         )
         lastClickRecord = null
+        v2LastVerdict = decision.verdict
         count("verdict:${decision.verdict?.kind ?: "none"}")
         if (isDebuggable() && debugGuidanceObserver != null) {
             val top3 = decision.presences.sortedByDescending { it.score }.take(3).joinToString(" ") { p ->
@@ -1068,8 +1106,12 @@ class SaarthiAccessibilityService : AccessibilityService() {
             when (e) {
                 is GuidanceSessionController.Effect.GoToStep -> {
                     syncStepsFromController(ctrl)
+                    v2RecoveryTarget = null
+                    v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+                    clearRecoveryState()
                     jumpToStep(e.index)
                     lastTargetChecked = null
+                    lastAttributedTargetBounds = null
                     textTracker.reset()
                     scrollHintState.start(ctrl.currentStep?.target?.scrollHint ?: ai.saarthi.net.model.ScrollHint.NONE)
                     persistResumeSnapshot()
@@ -1134,7 +1176,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
                     count("divergence")
                     reportDivergenceAsync(e.stepIndex, snap)
                 }
-                GuidanceSessionController.Effect.ClearRecovery -> clearRecoveryState()
+                GuidanceSessionController.Effect.ClearRecovery -> {
+                    v2RecoveryTarget = null
+                    v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+                    clearRecoveryState()
+                }
             }
         }
     }
@@ -1161,9 +1207,9 @@ class SaarthiAccessibilityService : AccessibilityService() {
             if (pkg == "com.android.systemui" || source?.window?.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                 return
             }
-            val dm = resources.displayMetrics
-            val w = dm.widthPixels.toFloat().coerceAtLeast(1f)
-            val h = dm.heightPixels.toFloat().coerceAtLeast(1f)
+            val (physW, physH) = AndroidSnapshotSource.readPhysicalScreenSize(this)
+            val w = physW.toFloat().coerceAtLeast(1f)
+            val h = physH.toFloat().coerceAtLeast(1f)
             val rect = Rect()
             source?.getBoundsInScreen(rect)
             val srcNorm = if (rect.isEmpty) null else listOf(rect.left / w, rect.top / h, rect.right / w, rect.bottom / h)
@@ -1176,7 +1222,7 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
             val settled = latestSettledSnap
             val node = settled?.node(lastResolvedNodeId)
-            val highlighted = lastMatchedBounds
+            val highlighted = lastMatchedBounds ?: lastAttributedTargetBounds
             val targetRef = if (highlighted != null) {
                 ClickAttributor.TargetRef(
                     resourceId = node?.resourceId,
@@ -1621,7 +1667,21 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
     private fun goBackOneStep() {
         if (isTransitioningStep || currentStep <= 0) return
-        jumpToStep(currentStep - 1)
+        val prevIdx = currentStep - 1
+        jumpToStep(prevIdx)
+        if (isV2Active) {
+            guidance?.onUserJump(prevIdx, now())
+            v2RecoveryTarget = null
+            v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+            clearRecoveryState()
+            lastAttributedTargetBounds = null
+            lastSpokenStepIndex = prevIdx
+            showImmediateStepCard(prevIdx)
+            speakInLanguage(steps[prevIdx].speechText)
+            persistResumeSnapshot()
+            requestV2Evaluation()
+            return
+        }
         updateOverlayFromLiveTree(allowSkipAhead = false)
         scheduleFollowUpScans()
     }
@@ -1632,6 +1692,19 @@ class SaarthiAccessibilityService : AccessibilityService() {
         coordinator.advanceGuidedStep()
         if (nextIdx <= steps.lastIndex) {
             jumpToStep(nextIdx)
+            if (isV2Active) {
+                guidance?.onUserJump(nextIdx, now())
+                v2RecoveryTarget = null
+                v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+                clearRecoveryState()
+                lastAttributedTargetBounds = null
+                lastSpokenStepIndex = nextIdx
+                showImmediateStepCard(nextIdx)
+                speakInLanguage(steps[nextIdx].speechText)
+                persistResumeSnapshot()
+                requestV2Evaluation()
+                return
+            }
             updateOverlayFromLiveTree(allowSkipAhead = false)
             scheduleFollowUpScans()
         } else {
@@ -1727,9 +1800,14 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (!sessionActive || steps.isEmpty() || !::overlayManager.isInitialized || isTransitioningStep) return
         val legacy = !isV2Active
         var idx = currentStep.coerceIn(0, steps.lastIndex)
-        val roots = activeAppRoots()
+        val v2Snap = if (!legacy) latestSettledSnap else null
+        val roots = if (legacy) activeAppRoots() else emptyList()
         val primaryRoot = roots.firstOrNull()
-        val pkg = primaryRoot?.packageName?.toString().orEmpty()
+        val pkg = if (!legacy) {
+            v2Snap?.packageName ?: activeAppRoots().firstOrNull()?.packageName?.toString().orEmpty()
+        } else {
+            primaryRoot?.packageName?.toString().orEmpty()
+        }
 
         // Grace window while launchPackage() brings the target app to foreground: keep the bottom
         // guide bar visible immediately without scanning Saarthi's own screen or starting recovery timers.
@@ -1817,11 +1895,17 @@ class SaarthiAccessibilityService : AccessibilityService() {
         if (pkgCheck.isSensitive) {
             sensitiveHold = true
             sensitiveReason = pkgCheck.reason
+        } else if (!legacy && v2Snap != null) {
+            val localEval = SensitiveScreenDetector.evaluate(pkg, rawNodesOf(v2Snap))
+            if (localEval.isSensitive) {
+                sensitiveHold = true
+                sensitiveReason = localEval.reason
+            }
         }
 
-        val dm = resources.displayMetrics
-        val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
-        val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+        val (physW, physH) = AndroidSnapshotSource.readPhysicalScreenSize(this)
+        val screenW = physW.toFloat().coerceAtLeast(1f)
+        val screenH = physH.toFloat().coerceAtLeast(1f)
         if (cachedSafeTopPx < 0f || cachedNavHeightPx < 0f) {
             refreshCachedInsets()
         }
@@ -2024,6 +2108,11 @@ class SaarthiAccessibilityService : AccessibilityService() {
         }
 
         lastMatchedBounds = if (sensitiveHold) null else matchedBounds
+        if (!sensitiveHold && matchedBounds != null) {
+            lastAttributedTargetBounds = RectF(matchedBounds)
+        } else if (!legacy && latestSettledSnap != null) {
+            lastAttributedTargetBounds = null
+        }
 
         if (sensitiveHold) {
             coordinator.onSensitiveHold(true)
@@ -2121,12 +2210,20 @@ class SaarthiAccessibilityService : AccessibilityService() {
 
         // Manage missing target (1.2s) & off-screen & idle (15s) timers
         if (!legacy) {
-            if (matchedBounds == null && offScreenDirection == OverlayManager.OffScreenDirection.NONE &&
-                recoveryBoundsPx == null && v2RecoveryTarget == null
+            if (matchedBounds != null) {
+                coordinator.onTargetFound()
+                if (v2RecoveryTarget != null || recoveryNotice != null || recoveryBoundsPx != null || recoveryActionChips.isNotEmpty() ||
+                    v2ForcedDirection != OverlayManager.OffScreenDirection.NONE
+                ) {
+                    v2RecoveryTarget = null
+                    v2ForcedDirection = OverlayManager.OffScreenDirection.NONE
+                    clearRecoveryState()
+                }
+            } else if (offScreenDirection == OverlayManager.OffScreenDirection.NONE &&
+                recoveryBoundsPx == null && v2RecoveryTarget == null &&
+                v2LastVerdict !is PathVerifier.Verdict.Hold
             ) {
                 v2TargetMissing()
-            } else if (matchedBounds != null) {
-                coordinator.onTargetFound()
             }
         } else if (matchedBounds != null) {
             coordinator.onTargetFound()

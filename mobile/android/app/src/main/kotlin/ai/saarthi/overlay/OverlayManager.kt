@@ -448,14 +448,7 @@ class OverlayManager(private val context: Context) {
                 )
                 val measuredBannerH = card.measuredHeight.toFloat().coerceAtLeast(108f * density)
                 val isTopHint = CardPlacement.inferTopRegionTarget(targetRegionHint, captionText)
-                val preferBottom = if (userManualFlip != null) {
-                    userManualFlip == CardPlacement.Position.BOTTOM
-                } else if (targetBoundsPx != null && !isHold && !isCompletion) {
-                    // Guidance v2: card on the opposite half of the screen from the target.
-                    (targetBoundsPx.top + targetBoundsPx.bottom) / 2f < screenH / 2f
-                } else {
-                    true
-                }
+                val preferBottom = userManualFlip?.let { it == CardPlacement.Position.BOTTOM } ?: true
                 val effectiveTarget = if (targetBoundsPx != null && !isHold && !isCompletion) {
                     CardPlacement.RectF(
                         targetBoundsPx.left,
@@ -467,7 +460,7 @@ class OverlayManager(private val context: Context) {
                     // Keep top app-bar targets uncovered even before target bounds resolve or during recovery.
                     CardPlacement.RectF(0f, insets.statusBarTop, screenW.toFloat(), insets.statusBarTop + 120f * density)
                 } else {
-                    CardPlacement.RectF(screenW / 2f, screenH * 0.25f, screenW / 2f + 1f, screenH * 0.25f + 1f)
+                    CardPlacement.RectF(screenW / 2f, 0f, screenW / 2f + 1f, 1f)
                 }
 
                 val placement = CardPlacement.computeBannerPlacement(

@@ -92,7 +92,7 @@ object CardPlacement {
         collisionPaddingPx: Float = 16f,
         keyboardVisible: Boolean = false,
         keyboardTopScreenY: Float = screenHeight,
-        preferBottom: Boolean = false,
+        preferBottom: Boolean = true,
     ): Placement {
         val left = maxOf(0f, insets.cutoutLeft) + horizontalMarginPx
         val right = maxOf(left + 120f, screenWidth - maxOf(0f, insets.cutoutRight) - horizontalMarginPx)
