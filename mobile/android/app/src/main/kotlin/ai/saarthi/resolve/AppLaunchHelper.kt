@@ -127,3 +127,57 @@ object AppLaunchHelper {
         }.getOrDefault(false)
     }
 }
+
+/**
+ * Row 20 (Guidance Engine v2): is the task's app installed, and is its versionName inside the
+ * plan's `app_version_range`? Pure, so it is unit-tested; the service supplies PackageManager data.
+ */
+object AppCompatibility {
+
+    sealed class Result {
+        data object Ok : Result()
+        data object NotInstalled : Result()
+        data class Unsupported(val installed: String, val min: String?, val max: String?) : Result()
+    }
+
+    /** Not real apps for this check: Settings is always present, the launcher is a recipe placeholder. */
+    private val ALWAYS_OK = setOf("com.android.settings", "com.android.launcher")
+
+    fun check(packageName: String?, isInstalled: Boolean, installedVersion: String?, min: String?, max: String?): Result {
+        if (packageName.isNullOrBlank() || packageName in ALWAYS_OK) return Result.Ok
+        if (!isInstalled) return Result.NotInstalled
+        val v = installedVersion?.takeIf { it.isNotBlank() } ?: return Result.Ok
+        val tooOld = !min.isNullOrBlank() && compareVersions(v, min) < 0
+        val tooNew = !max.isNullOrBlank() && compareVersions(v, max) > 0
+        return if (tooOld || tooNew) Result.Unsupported(v, min, max) else Result.Ok
+    }
+
+    /** Numeric, segment-wise comparison: "2.24.10.3" > "2.24.9"; non-numeric suffixes are ignored. */
+    fun compareVersions(a: String, b: String): Int {
+        val pa = segments(a)
+        val pb = segments(b)
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x.compareTo(y)
+        }
+        return 0
+    }
+
+    private fun segments(v: String): List<Int> =
+        v.split('.', '-', '_', ' ')
+            .map { part -> part.takeWhile(Char::isDigit) }
+            .takeWhile { it.isNotEmpty() }
+            .map { it.toIntOrNull() ?: 0 }
+
+    /** Parses the D4 wire form {"min": ..., "max": ...}; a bare string (legacy) is a minimum, "*" means any. */
+    fun parseRange(raw: String?): Pair<String?, String?> {
+        if (raw.isNullOrBlank()) return null to null
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            ?: return raw.trim().takeIf { it != "*" } to null
+        return obj.versionOrNull("min") to obj.versionOrNull("max")
+    }
+
+    private fun org.json.JSONObject.versionOrNull(key: String): String? =
+        if (!has(key) || isNull(key)) null else optString(key, "").takeIf { it.isNotEmpty() && it != "null" && it != "*" }
+}

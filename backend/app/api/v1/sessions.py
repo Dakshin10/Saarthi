@@ -4,12 +4,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,11 +58,19 @@ from app.core.logging import get_logger
 from app.core.ratelimit import record_voice_usage
 from app.core.tracing import session_span
 from app.db.database import get_db
-from app.db.models import Install, LangGraphCheckpoint, Preference, StepEvent, TaskRun
+from app.db.models import (
+    Install,
+    LangGraphCheckpoint,
+    Preference,
+    StepEvent,
+    TaskRun,
+    TraceLogRow,
+)
 from app.db.models import Session as DbSession
 from app.integrations.groq_client import GroqRateLimitedError, call_groq_structured
 from app.nav.freshness import check_version_staleness, record_consented_field_outcome
 from app.nav.graph import build_nav_graph_subset
+from app.nav.ingest import detect_pii_reason
 from app.nav.memory import (
     enqueue_explore_page,
     record_completed_task,
@@ -500,6 +510,97 @@ async def get_session_nav_graph(
         system_lang=system_lang,
     )
     return subset or NavGraphSubset(package=package, nodes=[], edges=[])
+
+
+class DivergenceReportIn(BaseModel):
+    app_package: str = Field(min_length=1, max_length=128)
+    step_id: str = Field(min_length=1, max_length=64)
+    diverged_at_step: int = Field(ge=0)
+    next_step_id: str | None = Field(default=None, max_length=64)
+    screen_signature: str | None = Field(default=None, max_length=128)
+    oem: str = Field(default="generic", max_length=64)
+    app_version: str = Field(default="*", max_length=64)
+
+
+class DivergenceReportOut(BaseModel):
+    recorded: bool = True
+    trace_log_id: int | None = None
+
+
+@router.post(
+    "/{session_id}/divergence",
+    response_model=DivergenceReportOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def report_step_divergence(
+    session_id: str,
+    body: DivergenceReportIn,
+    install_id: Annotated[str, Depends(get_current_install_id)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> DivergenceReportOut:
+    """Record a zero-PII step divergence report for self-healing KB review."""
+    res = await db.execute(
+        select(DbSession.session_id).where(
+            DbSession.session_id == session_id,
+            DbSession.install_id == install_id,
+        )
+    )
+    if res.scalar_one_or_none() is None:
+        raise session_not_found()
+
+    for field_val in (
+        body.app_package,
+        body.step_id,
+        body.next_step_id,
+        body.screen_signature,
+        body.oem,
+        body.app_version,
+    ):
+        if field_val and detect_pii_reason(field_val) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="PII detected in redacted divergence payload",
+            )
+
+    task_res = await db.execute(
+        select(TaskRun).where(TaskRun.session_id == session_id)
+    )
+    task_run = task_res.scalar_one_or_none()
+    if task_run is not None:
+        db.add(
+            StepEvent(
+                task_id=task_run.task_id,
+                step_id=body.step_id,
+                kind="step_diverged",
+                path="fast",
+                latency_ms=0,
+            )
+        )
+
+    payload_obj = {
+        "diverged_at_step": body.diverged_at_step,
+        "step_id": body.step_id,
+        "next_step_id": body.next_step_id,
+        "screen_signature": body.screen_signature,
+    }
+    payload_json = json.dumps(payload_obj, sort_keys=True)
+    path_hash = hashlib.sha256(
+        f"{body.app_package}|{body.oem}|{body.step_id}|{body.next_step_id or ''}".encode()
+    ).hexdigest()
+    trace_row = TraceLogRow(
+        install_id=install_id,
+        package=body.app_package,
+        version_range=body.app_version or "*",
+        oem=body.oem.lower(),
+        goal=f"divergence:{body.step_id}",
+        path_hash=path_hash,
+        steps_json=payload_json,
+        status="divergence_review",
+        promoted=False,
+    )
+    db.add(trace_row)
+    await db.commit()
+    return DivergenceReportOut(recorded=True, trace_log_id=trace_row.id)
 
 
 @router.post("/{session_id}/events", response_model=EventResponse)

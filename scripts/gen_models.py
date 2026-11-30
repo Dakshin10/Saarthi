@@ -180,6 +180,7 @@ class TargetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     labels: list[str] = Field(default_factory=list)
+    oem_labels: dict[str, list[str]] = Field(default_factory=dict)
     view_id_hints: list[str] = Field(default_factory=list)
     roles: list[str] = Field(default_factory=list)
     region_hint: str | None = None
@@ -1156,6 +1157,7 @@ data class StepTimeoutsDto(
 
 data class TargetSpecDto(
     val labels: List<String> = emptyList(),
+    val oemLabels: Map<String, List<String>> = emptyMap(),
     val viewIdHints: List<String> = emptyList(),
     val roles: List<String> = emptyList(),
     val regionHint: String? = null,
@@ -1175,6 +1177,7 @@ data class TargetSpecDto(
         fun fromJson(obj: JSONObject?): TargetSpecDto {
             if (obj == null) return TargetSpecDto()
             val labels = jsonStrList(obj.optJSONArray("labels"))
+            val oemLabels = jsonStrListMap(obj.optJSONObject("oem_labels"))
             val textAny = jsonStrList(obj.optJSONArray("text_any"))
             val descAny = jsonStrList(obj.optJSONArray("desc_any"))
             val resourceId = obj.optStringOrNull("resource_id")
@@ -1188,6 +1191,7 @@ data class TargetSpecDto(
                 ?: obj.optStringOrNull("position_prior")
             return TargetSpecDto(
                 labels = mergedLabels,
+                oemLabels = oemLabels,
                 viewIdHints = mergedHints.distinct(),
                 roles = mergedRoles,
                 regionHint = regionHint,
@@ -1207,6 +1211,20 @@ data class TargetSpecDto(
 
         private fun jsonStrList(arr: JSONArray?): List<String> =
             if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+
+        private fun jsonStrListMap(obj: JSONObject?): Map<String, List<String>> {
+            if (obj == null) return emptyMap()
+            val out = LinkedHashMap<String, List<String>>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val vals = jsonStrList(obj.optJSONArray(k))
+                if (k.isNotBlank() && vals.isNotEmpty()) {
+                    out[k.lowercase()] = vals
+                }
+            }
+            return out
+        }
     }
 }
 

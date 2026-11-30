@@ -248,6 +248,14 @@ object GuidedStrings {
                 "It may be in the menu. Tap the three dots at the top right.",
                 "அது மெனுவில் இருக்கலாம். மேல் வலதில் உள்ள மூன்று புள்ளிகளைத் தட்டவும்.",
                 "यह मेनू में हो सकता है। ऊपर दाईं ओर तीन बिंदु दबाएँ।")
+            ai.saarthi.session.GuidanceSessionController.Msg.APP_NOT_INSTALLED -> t(
+                "This app is not installed on your phone. I have opened the Play Store so you can install it first.",
+                "இந்தச் செயலி உங்கள் ஃபோனில் இல்லை. முதலில் நிறுவ Play Store-ஐத் திறந்துள்ளேன்.",
+                "यह ऐप आपके फ़ोन में नहीं है। पहले इंस्टॉल करने के लिए मैंने Play Store खोल दिया है।")
+            ai.saarthi.session.GuidanceSessionController.Msg.APP_VERSION_UNSUPPORTED -> t(
+                "Your version of this app (${arg.orEmpty()}) is different from the one I know. Please update the app, then ask me again.",
+                "உங்கள் செயலியின் பதிப்பு (${arg.orEmpty()}) எனக்குத் தெரிந்ததிலிருந்து வேறுபட்டது. செயலியைப் புதுப்பித்து மீண்டும் கேளுங்கள்.",
+                "आपके ऐप का संस्करण (${arg.orEmpty()}) मेरी जानकारी वाले से अलग है। कृपया ऐप अपडेट करके फिर पूछें।")
         }
     }
 

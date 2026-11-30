@@ -6,6 +6,7 @@ import ai.saarthi.circle.SelectionShape
 import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -43,6 +45,9 @@ class OverlayManager(private val context: Context) {
     enum class OffScreenDirection { NONE, UP, DOWN, SWIPE_BACK }
 
     companion object {
+        @Volatile
+        var debugCalibrationEnabled: Boolean = false
+
         fun computeSpotlightBoxSize(
             paddedWidthPx: Float,
             paddedHeightPx: Float,
@@ -700,6 +705,13 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    /** Replays the cursor flight and strong ring pulse to the current target ("Show me again"). */
+    fun replayTargetHighlight() {
+        runOnMainImmediate {
+            highlightView?.replayFlight(!areAnimationsRemoved())
+        }
+    }
+
     fun hideAll() {
         runOnMainImmediate {
             removeCircleSelectionNow()
@@ -780,6 +792,13 @@ class OverlayManager(private val context: Context) {
 
         private val density = context.resources.displayMetrics.density
         private val locationBuf = IntArray(2)
+        private val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        private var lastCalibLogKey: String? = null
+        private val debugCalibPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.CYAN
+            strokeWidth = 1.5f * density
+        }
 
         private var pulseScale: Float = 1f
         private var bounceFraction: Float = 0f
@@ -990,6 +1009,16 @@ class OverlayManager(private val context: Context) {
             }
         }
 
+        fun replayFlight(animEnabled: Boolean) {
+            val target = lastTargetForFlight ?: screenTarget?.let { CardPlacement.RectF(it.left, it.top, it.right, it.bottom) } ?: return
+            animationsEnabled = animEnabled
+            strongPulse = true
+            cursorVisible = false
+            startCursorFlight(target, animEnabled)
+            ensureAnimators()
+            invalidate()
+        }
+
         fun showTickMode() {
             showTick = true
             ringReveal = 1f
@@ -1087,6 +1116,17 @@ class OverlayManager(private val context: Context) {
                 originX,
                 originY,
             )
+            if (isDebuggable && debugCalibrationEnabled) {
+                canvas.drawRect(mapped.left, mapped.top, mapped.right, mapped.bottom, debugCalibPaint)
+                val calibKey = "${originX.toInt()},${originY.toInt()}|${rawTarget.toShortString()}"
+                if (calibKey != lastCalibLogKey) {
+                    lastCalibLogKey = calibKey
+                    Log.d(
+                        "SaarthiOverlayCalib",
+                        "offset=($originX,$originY) screen=${rawTarget.toShortString()} overlay=(${mapped.left},${mapped.top},${mapped.right},${mapped.bottom})",
+                    )
+                }
+            }
 
             val pad = 6f * density
             val (boxW, boxH) = computeSpotlightBoxSize(

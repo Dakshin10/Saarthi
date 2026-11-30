@@ -87,4 +87,20 @@ class BackAndEscalationTest {
         assertEquals(null, g.shortestPath("C", "A"))
         assertEquals("C", g.locate(Fx.screen("p", Fx.title("Chats")))?.signature)
     }
+
+    @Test
+    fun `row 20 app compatibility - not installed, out of range, in range`() {
+        assertEquals(AppCompatibility.Result.NotInstalled, AppCompatibility.check("com.whatsapp", false, null, null, null))
+        assertEquals(AppCompatibility.Result.Ok, AppCompatibility.check("com.whatsapp", true, "2.24.10.3", "2.24.9", null))
+        assertTrue(AppCompatibility.check("com.whatsapp", true, "2.23.1", "2.24.0", null) is AppCompatibility.Result.Unsupported)
+        assertTrue(AppCompatibility.check("com.whatsapp", true, "3.0", null, "2.99") is AppCompatibility.Result.Unsupported)
+        assertEquals("Settings is always present", AppCompatibility.Result.Ok, AppCompatibility.check("com.android.settings", false, null, "99", null))
+        assertTrue(AppCompatibility.compareVersions("2.24.10", "2.24.9") > 0)
+        assertEquals(0, AppCompatibility.compareVersions("2.24", "2.24.0"))
+        assertTrue("beta suffix ignored", AppCompatibility.compareVersions("2.24.1-beta", "2.24.1") == 0)
+        assertEquals("2.20" to "2.30", AppCompatibility.parseRange("""{"min":"2.20","max":"2.30"}"""))
+        assertEquals(null to null, AppCompatibility.parseRange("*"))
+        assertEquals("2.1" to null, AppCompatibility.parseRange("2.1"))
+    }
 }
+

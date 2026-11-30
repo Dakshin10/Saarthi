@@ -4,6 +4,25 @@
 > Reflects verified inspection of the Kotlin Android client, FastAPI/LangGraph backend, recipes, schemas, and navigation graph.
 >
 > **Update 2026-11-30:** Baseline test results, the status of the partly-done Phase 1 work, and the proposed phase plan are in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). One more finding since this file was written: `GET /v1/nav/graph-subset` has no auth dependency (see plan decision D2).
+>
+> **Status 2026-11-30 — Guidance Engine v2 implemented (P1–P11).** Sections 1–5 below describe the system *before* v2 and are kept for history. Current design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Device QA: [`DEVICE_TEST_CHECKLIST.md`](DEVICE_TEST_CHECKLIST.md).
+>
+> | Phase | Where it lives | Status |
+> |---|---|---|
+> | P1 step contract (+D2, D4, D6) | `docs/schemas/*`, `scripts/gen_models.py`, `RecipeAdapter.kt`, `/v1/sessions/{id}/nav-graph` | Done |
+> | P1.5 guide-only | `scripts/check_guide_only.sh`, CI `guide-only` + `android` jobs | Done; `performGlobalAction` removed |
+> | P2 snapshot + scoring | `screen/ScreenSnapshot.kt`, `SnapshotBuilder.kt`, `SignatureScorer.kt`, `accessibility/AndroidSnapshotSource.kt` | Done (bugs #4, #5, #6, #7 fixed) |
+> | P3 settle | `accessibility/SettleDetector.kt` + long-click/text-changed events | Done (bug #3 fixed) |
+> | P4 click attribution | `resolve/ClickAttributor.kt` | Done (bug #2 fixed: clicks never advance on their own) |
+> | P5 verifier | `resolve/PathVerifier.kt`, `HysteresisGate.kt`, `LocalNavGraph.kt`, `PostSpec.kt` | Done (bug #8 fixed: no per-update upload, D3) |
+> | P6 edge cases | `session/GuidanceSessionController.kt`; `replay/EdgeCaseReplayTest.kt` (all 29 rows) | Done |
+> | P7 back navigation | `resolve/BackNavigation.kt`, overlay swipe-back hint | Done (bug #1 fixed) |
+> | P8 resolver + ladder | `StepResolver.resolveOnSnapshot`, `EscalationLadder.kt` | Done |
+> | P9 highlight precision | `overlay/HighlightGate.kt`, `OverlayManager` (soft ring, opposite-half card, reducedMotion, debug calibration) | Done |
+> | P10 state machine | `session/GuidanceStateMachine.kt` | Done; coarse state mapped to `SessionCoordinator` (see limitation below) |
+> | P11 testing + tooling | `replay/` harness + JSON fixtures, debug `SnapshotRecorder` + panel, `GuidanceMetrics` | Done |
+>
+> **Known limitations:** (1) no Kotlin→Flutter status callback exists today (`onSessionStateChanged` is never invoked), so coarse states reach `SessionCoordinator` only; exposing them to Flutter needs a new bridge method (contract change, not made). (2) Metrics stay local (debug panel); sending them would need a new stream message type. (3) The "show me again" voice command is implemented in the service but not yet called from the voice pipeline. (4) Nothing has been run on a physical device yet — see the checklist.
 
 ---
 

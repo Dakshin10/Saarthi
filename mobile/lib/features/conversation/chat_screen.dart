@@ -193,6 +193,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       deviceJwt: _api.deviceJwt,
       eventSeq: _api.eventSeq,
       goalPost: plan.goalPost,
+      appVersionRange: plan.appVersionRange,
     );
     if (!mounted) return started;
     if (!started) {

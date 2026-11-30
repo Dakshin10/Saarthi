@@ -152,6 +152,7 @@ class TargetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     labels: list[str] = Field(default_factory=list)
+    oem_labels: dict[str, list[str]] = Field(default_factory=dict)
     view_id_hints: list[str] = Field(default_factory=list)
     roles: list[str] = Field(default_factory=list)
     region_hint: str | None = None

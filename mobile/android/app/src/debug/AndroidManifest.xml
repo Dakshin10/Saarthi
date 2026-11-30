@@ -18,5 +18,14 @@
                 <action android:name="ai.saarthi.teach.UPLOAD" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="ai.saarthi.debug.SnapshotRecorder"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ai.saarthi.debug.SNAPSHOT_RECORD" />
+                <action android:name="ai.saarthi.debug.GUIDANCE_PANEL_ON" />
+                <action android:name="ai.saarthi.debug.GUIDANCE_PANEL_OFF" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -44,11 +44,19 @@ class SettleDetector(
     private var lastPollMs = 0L
     private var slowAnnounced = false
     private var slowMsOverride: Long? = null
+    private var uiTimeoutFactor: Float = 1.0f
 
     /** Per-step `timeouts.slow_ms` override; null restores the default. */
     fun setSlowOverride(ms: Long?) {
         slowMsOverride = ms
     }
+
+    /** Scales settle cap for users who configured Android `accessibility_interactive_ui_timeout_ms`. */
+    fun setUiTimeoutFactor(factor: Float) {
+        uiTimeoutFactor = factor.coerceIn(1.0f, 2.5f)
+    }
+
+    private fun effectiveCapMs(): Long = (capMs * uiTimeoutFactor).toLong()
 
     fun onEvent(kind: EventKind, nowMs: Long): EventResult {
         if (phase == Phase.IDLE) {
@@ -67,14 +75,14 @@ class SettleDetector(
 
     fun nextDeadline(): Long? = when (phase) {
         Phase.IDLE -> null
-        Phase.SETTLING -> minOf(lastEventMs + quietMs, burstStartMs + capMs)
+        Phase.SETTLING -> minOf(lastEventMs + quietMs, burstStartMs + effectiveCapMs())
         Phase.WAITING_LOADING -> maxOf(lastPollMs, lastEventMs) + quietMs
     }
 
     fun onDeadline(nowMs: Long, loading: Boolean): Candidate {
         val due = nextDeadline() ?: return Candidate.NotDue
         if (nowMs < due) return Candidate.NotDue
-        val byCap = phase == Phase.SETTLING && nowMs >= burstStartMs + capMs && nowMs < lastEventMs + quietMs
+        val byCap = phase == Phase.SETTLING && nowMs >= burstStartMs + effectiveCapMs() && nowMs < lastEventMs + quietMs
         if (loading) {
             phase = Phase.WAITING_LOADING
             lastPollMs = nowMs

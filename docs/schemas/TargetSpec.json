@@ -6,6 +6,12 @@
   "additionalProperties": false,
   "properties": {
     "labels": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "oem_labels": {
+      "type": "object",
+      "additionalProperties": { "type": "array", "items": { "type": "string" } },
+      "default": {},
+      "description": "Optional per-OEM label overrides keyed by lowercase OEM family (e.g. samsung, pixel, xiaomi)."
+    },
     "view_id_hints": { "type": "array", "items": { "type": "string" }, "default": [] },
     "roles": { "type": "array", "items": { "type": "string" }, "default": [] },
     "region_hint": { "type": ["string", "null"] },

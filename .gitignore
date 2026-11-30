@@ -25,3 +25,6 @@ mobile/android/local.properties
 
 # Eval / PII
 eval/speech/audio/
+
+
+.serena

@@ -35,14 +35,14 @@ object StepResolver {
         val score: Float,
     )
 
-    fun resolve(spec: TargetSpecDto, snapshot: RedactedSnapshot): ResolveResult {
+    fun resolve(spec: TargetSpecDto, snapshot: RedactedSnapshot, oem: String? = null): ResolveResult {
         if (spec.packageName != null && snapshot.packageName != spec.packageName) {
             return ResolveResult(Status.NOT_FOUND, reason = "package_mismatch")
         }
 
         val scored = snapshot.elements
             .filter { it.visible }
-            .map { el -> ScoredCandidate(el, scoreElement(spec, el)) }
+            .map { el -> ScoredCandidate(el, scoreElement(spec, el, oem)) }
             .filter { it.score > 0f }
             .sortedWith(
                 compareByDescending<ScoredCandidate> { it.score }
@@ -71,9 +71,22 @@ object StepResolver {
         return ResolveResult(Status.NOT_FOUND, score = best.score, reason = "below_threshold")
     }
 
-    private fun scoreElement(spec: TargetSpecDto, el: RedactedElement): Float {
+    private fun oemSpecificLabels(spec: TargetSpecDto, oem: String?): List<String> {
+        val key = oem?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return spec.oemLabels.entries
+            .firstOrNull { it.key.trim().lowercase() == key }
+            ?.value
+            .orEmpty()
+    }
+
+    private fun scoreElement(spec: TargetSpecDto, el: RedactedElement, oem: String? = null): Float {
         var score = 0f
-        val labelsNorm = spec.labels.map { normalizeText(it) }.filter { it.isNotEmpty() }
+        val oemLabelsNorm = oemSpecificLabels(spec, oem).map { normalizeText(it) }.filter { it.isNotEmpty() }
+        val labelsNorm = if (oemLabelsNorm.isNotEmpty()) {
+            oemLabelsNorm
+        } else {
+            spec.labels.map { normalizeText(it) }.filter { it.isNotEmpty() }
+        }
         val candidates = listOfNotNull(el.text, el.contentDesc)
             .map { normalizeText(it) }
             .filter { it.isNotEmpty() }
@@ -91,6 +104,11 @@ object StepResolver {
             candidates.any { c -> labelsNorm.any { l -> containsWord(c, l) } } -> 0.35f
             else -> 0f
         }
+        val oemBonus = if (oemLabelsNorm.isNotEmpty() && candidates.any { c -> oemLabelsNorm.any { l -> c == l || stripped(c) == stripped(l) } }) {
+            0.03f
+        } else {
+            0f
+        }
         val isActionable = el.clickable ||
             el.clickableAncestorId != null ||
             el.role == "edit_text" ||
@@ -102,7 +120,7 @@ object StepResolver {
             return 0f
         }
 
-        score += labelScore
+        score += labelScore + oemBonus
         if (viewIdMatched) {
             score += 0.25f
         }
@@ -142,14 +160,18 @@ object StepResolver {
     private const val CONTEXT_BONUS = 0.10f
     private const val POSITION_PRIOR_BONUS = 0.05f
 
-    fun resolveOnSnapshot(spec: TargetSpecDto, snap: ai.saarthi.screen.ScreenSnapshot): Resolution {
+    fun resolveOnSnapshot(
+        spec: TargetSpecDto,
+        snap: ai.saarthi.screen.ScreenSnapshot,
+        oem: String? = null,
+    ): Resolution {
         if (spec.packageName != null && snap.packageName != spec.packageName) {
             return Resolution(Status.NOT_FOUND)
         }
         val redacted = snap.toResolverSnapshot()
         val scored = redacted.elements
             .filter { it.visible }
-            .map { el -> ScoredCandidate(el, scoreElement(spec, el)) }
+            .map { el -> ScoredCandidate(el, scoreElement(spec, el, oem)) }
             .filter { it.score > 0f }
             .map { c -> ScoredCandidate(c.element, c.score + tieBreakBonus(spec, c.element, snap)) }
             .sortedWith(

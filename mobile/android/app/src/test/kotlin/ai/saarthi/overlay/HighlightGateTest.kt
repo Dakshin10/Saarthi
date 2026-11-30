@@ -58,4 +58,28 @@ class HighlightGateTest {
         assertTrue(StepResolver.isClipped(listOf(0f, 0.9f, 1f, 1.0f), 0.08f, 0.93f))
         assertFalse(StepResolver.isClipped(listOf(0f, 0.5f, 1f, 0.56f), 0.08f, 0.93f))
     }
+
+    @Test
+    fun `card placement never overlaps target or IME keyboard`() {
+        val targetBottomHalf = CardPlacement.RectF(120f, 1100f, 960f, 1240f)
+        val keyboardTopY = 1400f
+        val placement = CardPlacement.computeBannerPlacement(
+            screenWidth = 1080f,
+            screenHeight = 2400f,
+            targetInScreen = targetBottomHalf,
+            bannerHeight = 280f,
+            insets = CardPlacement.Insets(statusBarTop = 80f, gestureBottom = 100f),
+            collisionPaddingPx = 48f,
+            keyboardVisible = true,
+            keyboardTopScreenY = keyboardTopY,
+            preferBottom = true,
+        )
+        assertEquals(CardPlacement.Position.TOP, placement.position)
+        assertTrue(placement.cardRect.bottom <= keyboardTopY)
+        val overlapsTarget = placement.cardRect.left < targetBottomHalf.right &&
+            placement.cardRect.right > targetBottomHalf.left &&
+            placement.cardRect.top < targetBottomHalf.bottom &&
+            placement.cardRect.bottom > targetBottomHalf.top
+        assertFalse(overlapsTarget)
+    }
 }

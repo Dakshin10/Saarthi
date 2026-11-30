@@ -29,12 +29,14 @@ class GuidanceSessionController(
     private var navGraph: LocalNavGraph? = null,
     private val navMode: () -> BackNavigation.NavMode = { BackNavigation.NavMode.UNKNOWN },
     val stateMachine: GuidanceStateMachine = GuidanceStateMachine(),
+    private val oem: String? = null,
+    private val uiTimeoutFactor: Float = 1.0f,
 ) {
     enum class Msg {
         LOADING_WAIT, DIFFERENT_BUTTON, DIFFERENT_SWITCH, TAP_INSIDE_BOX, UNEXPECTED_DIALOG, TAP_OUTSIDE,
         OFF_APP_PAUSED, RESUMED, KEYBOARD_HINT, SCROLL_DOWN, SCROLL_UP, SCROLL_BACK, DISABLED_TARGET, POSITION_CUE,
         IDLE_REPEAT, EXPLAIN_AGAIN, RESTART_OFFER, CANT_FIND, REROUTE, WRONG_SCREEN_BACK, GESTURE_BACK,
-        INTERSTITIAL, SLOW_MODE, OVERFLOW_MENU,
+        INTERSTITIAL, SLOW_MODE, OVERFLOW_MENU, APP_NOT_INSTALLED, APP_VERSION_UNSUPPORTED,
     }
 
     sealed class Effect {
@@ -89,7 +91,9 @@ class GuidanceSessionController(
     private var lastActivityMs = 0L
     private val gate = HysteresisGate()
     val ladder = EscalationLadder()
+    val metrics = GuidanceMetrics()
     private val saidOncePerStep = HashSet<Msg>()
+    private var lastClockMs = 0L
     private var progressMade = false
     private val allowedPackages: Set<String> = buildSet {
         planPackage?.takeIf { it.isNotBlank() }?.let(::add)
@@ -105,6 +109,8 @@ class GuidanceSessionController(
     fun start(startIndex: Int, nowMs: Long) {
         index = startIndex.coerceIn(0, (steps.size - 1).coerceAtLeast(0))
         lastActivityMs = nowMs
+        lastClockMs = nowMs
+        metrics.onStepEntered()
         stateMachine.transition(GuidanceState.Launching, "start", index)
         stateMachine.transition(GuidanceState.Locating, "start", index)
     }
@@ -146,6 +152,7 @@ class GuidanceSessionController(
                 allowedPackages = allowedPackages,
                 navGraph = navGraph,
                 postContext = postContext,
+                oem = oem,
             ),
         )
         val verdict = result.verdict
@@ -169,9 +176,15 @@ class GuidanceSessionController(
             return Decision(verdict, resumed, presences = result.presences)
         }
         if (!verdict.isWrong) gate.admit(verdict, false)
+        lastClockMs = nowMs
+        metrics.onVerdict(verdict, nowMs)
 
         val effects = resumed + effectsFor(verdict, snap, attribution, scores, clickKind) + keyboardHint(snap)
         return Decision(verdict, effects, presences = result.presences)
+    }
+
+    fun onRecoveryClickObserved() {
+        metrics.onRecoveryClickDispatched()
     }
 
     private fun handleOffApp(verdict: Verdict.OffApp, nowMs: Long, result: PathVerifier.Result): Decision {
@@ -278,6 +291,7 @@ class GuidanceSessionController(
     /** Counts a recovery and adds slow-mode (3) / restart-offer (5) escalation. */
     private fun recovery(effects: List<Effect>): List<Effect> {
         recoveries += 1
+        metrics.onRecoveryCounted(lastClockMs)
         val extra = ArrayList<Effect>()
         if (!slowMode && recoveries >= GuidanceConfig.SLOW_MODE_RECOVERY_THRESHOLD) {
             slowMode = true
@@ -321,6 +335,7 @@ class GuidanceSessionController(
     fun onTargetMissing(ctx: EscalationLadder.Context): List<Effect> {
         stateMachine.transition(GuidanceState.NotFound, "target_missing", index)
         val rung = ladder.next(ctx)
+        metrics.onLadderRung(rung)
         stateMachine.transition(GuidanceState.Escalating, "ladder:${rung.name}", index)
         return when (rung) {
             EscalationLadder.Rung.RESETTLE -> listOf(Effect.RequestResettle)
@@ -351,10 +366,23 @@ class GuidanceSessionController(
         return out
     }
 
+    /** Restores step index & recovery count after an Android process kill mid-guide. */
+    fun restoreProgress(savedStepIndex: Int, savedRecoveries: Int) {
+        recoveries = savedRecoveries.coerceAtLeast(0)
+        slowMode = recoveries >= GuidanceConfig.SLOW_MODE_RECOVERY_THRESHOLD
+        restartOffered = recoveries >= GuidanceConfig.RESTART_OFFER_RECOVERY_THRESHOLD
+        if (steps.isNotEmpty()) {
+            index = savedStepIndex.coerceIn(0, steps.lastIndex)
+            progressMade = index > 0
+            stateMachine.transition(GuidanceState.Locating, "restore_process_death", index)
+        }
+    }
+
     /** Idle stages (row 22): re-speak at idle_1, bigger pulse + "explain again?" at idle_2. Returns next check time. */
     fun onIdleCheck(nowMs: Long): Pair<List<Effect>, Long?> {
         if (stateMachine.state.isTerminal || paused) return emptyList<Effect>() to null
-        val factor = if (slowMode) GuidanceConfig.SLOW_MODE_IDLE_FACTOR else 1f
+        val slowFactor = if (slowMode) GuidanceConfig.SLOW_MODE_IDLE_FACTOR else 1f
+        val factor = maxOf(slowFactor, uiTimeoutFactor.coerceIn(1f, 2.5f))
         val idle1 = (GuidanceConfig.IDLE_STAGE_1_MS * factor).toLong()
         val idle2 = (GuidanceConfig.IDLE_STAGE_2_MS * factor).toLong()
         val idleFor = nowMs - lastActivityMs
@@ -395,7 +423,15 @@ class GuidanceSessionController(
     /** Target spec for the current step (v2 target, or one built from legacy fields). */
     fun currentTarget(): TargetSpecDto? = currentStep?.let(PathVerifier::targetOf)
 
-    private companion object {
+    companion object {
         const val TOP_SCORES = 3
+
+        /** Scales idle/settle waits from Android `accessibility_interactive_ui_timeout_ms`. */
+        fun computeUiTimeoutFactor(recommendedTimeoutMs: Int): Float =
+            if (recommendedTimeoutMs <= GuidanceConfig.IDLE_STAGE_1_MS.toInt()) {
+                1.0f
+            } else {
+                (recommendedTimeoutMs.toFloat() / GuidanceConfig.IDLE_STAGE_1_MS.toFloat()).coerceIn(1.0f, 2.5f)
+            }
     }
 }

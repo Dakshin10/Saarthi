@@ -62,6 +62,9 @@ class VoicePipelineTest {
     fun controlGrammar_matches_short_commands_and_rejects_long_sentences() {
         assertEquals(ControlGrammar.Command.YES, ControlGrammar.match("Aama"))
         assertEquals(ControlGrammar.Command.STOP, ControlGrammar.match("stop"))
+        assertEquals(ControlGrammar.Command.SHOW_AGAIN, ControlGrammar.match("show me again"))
+        assertEquals(ControlGrammar.Command.SHOW_AGAIN, ControlGrammar.match("மீண்டும் காட்டு"))
+        assertEquals(ControlGrammar.Command.SHOW_AGAIN, ControlGrammar.match("फिर से दिखाओ"))
         assertNull(ControlGrammar.match("no, I meant Instagram"))
         assertNull(ControlGrammar.match("please repeat that one more time for me"))
     }

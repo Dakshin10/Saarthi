@@ -4,7 +4,7 @@ package ai.saarthi.voice
  * ControlGrammar — matches short spoken commands to control actions.
  *
  * Supported commands (Tamil script / romanized / English):
- *   REPEAT, SLOWER, LOUDER, STOP, BACK, YES, NO, DONE, HELP
+ *   REPEAT, SHOW_AGAIN, SLOWER, LOUDER, STOP, BACK, YES, NO, DONE, HELP
  *
  * Rules:
  * - Only matches utterances ≤ 4 words
@@ -15,9 +15,21 @@ package ai.saarthi.voice
  */
 object ControlGrammar {
 
-    enum class Command { REPEAT, SLOWER, LOUDER, STOP, BACK, YES, NO, DONE, HELP }
+    enum class Command { REPEAT, SHOW_AGAIN, SLOWER, LOUDER, STOP, BACK, YES, NO, DONE, HELP }
 
     private val phrases: Map<Command, List<String>> = mapOf(
+        Command.SHOW_AGAIN to listOf(
+            "show me again",
+            "show again",
+            "highlight again",
+            "show target",
+            "replay",
+            "फिर से दिखाओ",
+            "दोबारा दिखाओ",
+            "phir se dikhao",
+            "மீண்டும் காட்டு",
+            "meendum kaattu",
+        ),
         Command.REPEAT to listOf("repeat", "மீண்டும்", "meendum", "again", "phir se", "dobara", "दोबारा", "फिर से"),
         Command.SLOWER to listOf("slower", "மெதுவாக", "methuvaga", "slow down"),
         Command.LOUDER to listOf("louder", "சத்தமாக", "satthamaga", "volume up"),

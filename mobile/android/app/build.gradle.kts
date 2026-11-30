@@ -93,6 +93,10 @@ tasks.register("verifyNoTeachModeInRelease") {
             "ai.saarthi.crawl",
             "ScreenCrawler",
             "CrawlBroadcastReceiver",
+            // Debug-only replay recorder and guidance debug panel.
+            "ai.saarthi.debug",
+            "SnapshotRecorder",
+            "GuidanceDebugPanel",
         )
         val roots = listOf(
             file("src/main"),

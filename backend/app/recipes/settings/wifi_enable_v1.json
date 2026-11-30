@@ -67,6 +67,14 @@
       },
       "target_spec": {
         "labels": ["Network & internet", "Connections", "Wi-Fi", "இணைப்புகள்", "नेटवर्क और इंटरनेट"],
+        "oem_labels": {
+          "samsung": ["Connections", "இணைப்புகள்"],
+          "pixel": ["Network & internet", "नेटवर्क और इंटरनेट"],
+          "aosp": ["Network & internet", "नेटवर्क और इंटरनेट"],
+          "xiaomi": ["Wi-Fi", "வைஃபை"],
+          "oppo": ["Wi-Fi", "வைஃபை"],
+          "realme": ["Wi-Fi", "வைஃபை"]
+        },
         "text_any": ["Network & internet", "Connections", "Wi-Fi"],
         "view_id_hints": ["network", "connections", "wifi"],
         "roles": ["text", "list_item"],

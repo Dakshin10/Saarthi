@@ -136,7 +136,7 @@ data class ScreenSnapshot(
     }
 
     /**
-     * Fixture JSON (replay harness / debug SnapshotRecorder). Callers must redact text first
+     * Fixture JSON (replay harness / debug fixture recorder). Callers must redact text first
      * (see [redactedForFixture]); this method writes whatever it is given.
      */
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {

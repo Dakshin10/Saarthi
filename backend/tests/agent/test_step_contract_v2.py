@@ -233,7 +233,11 @@ def test_step_and_plan_accept_disabled_hint_loading_markers_and_interstitials() 
                     "target_spec": {"labels": ["Save"]},
                     "expected_after": {"package": "com.whatsapp"},
                     "risk": "none",
-                    "disabled_hint": {"en": "First type a name.", "ta": "முதலில் பெயரை எழுதுங்கள்.", "hi": "पहले नाम लिखें।"},
+                    "disabled_hint": {
+                        "en": "First type a name.",
+                        "ta": "முதலில் பெயரை எழுதுங்கள்.",
+                        "hi": "पहले नाम लिखें।",
+                    },
                     "loading_markers": [{"class_any": ["android.widget.ProgressBar"]}],
                 }
             ],

@@ -19,6 +19,7 @@ class SaarthiBridge {
     String? deviceJwt,
     int eventSeq = 0,
     Map<String, dynamic>? goalPost,
+    Map<String, dynamic>? appVersionRange,
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('startGuidance', {
@@ -34,6 +35,7 @@ class SaarthiBridge {
         'deviceJwt': deviceJwt,
         'eventSeq': eventSeq,
         if (goalPost != null) 'goalPost': goalPost,
+        if (appVersionRange != null) 'appVersionRange': appVersionRange,
       });
       return ok ?? false;
     } catch (_) {

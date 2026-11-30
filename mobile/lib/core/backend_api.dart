@@ -117,6 +117,7 @@ class GuidancePlan {
     this.settingsAction,
     this.backendStatus = BackendStatus.connected,
     this.goalPost,
+    this.appVersionRange,
   });
 
   final String replyText;
@@ -132,6 +133,9 @@ class GuidancePlan {
 
   /// v2 plan-level verifiable end state, forwarded to the native navigator.
   final Map<String, dynamic>? goalPost;
+
+  /// v2 plan `app_version_range` ({min, max}); the device checks it before guiding.
+  final Map<String, dynamic>? appVersionRange;
 }
 
 typedef OfflinePackMatcher = Future<Map<String, dynamic>?> Function(
@@ -967,6 +971,9 @@ class SaarthiBackendApi {
           settingsAction: settingsAction,
           backendStatus: _status,
           goalPost: planMap['goal_post'] as Map<String, dynamic>?,
+          appVersionRange: planMap['app_version_range'] is Map
+              ? Map<String, dynamic>.from(planMap['app_version_range'] as Map)
+              : null,
         );
       }
     }

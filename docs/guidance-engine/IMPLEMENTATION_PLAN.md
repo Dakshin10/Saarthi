@@ -1,6 +1,6 @@
 # Guidance Engine v2 — Implementation Plan
 
-> Status: **PROPOSED — awaiting approval.** No feature code is written until this plan is approved.
+> Status: **IMPLEMENTED** (approved 2026-11-30 with decisions D1–D6 as proposed). Per-phase status: [`CURRENT_STATE.md`](CURRENT_STATE.md).
 > Companion to [`CURRENT_STATE.md`](CURRENT_STATE.md) (Phase 0 discovery).
 
 ---

@@ -44,6 +44,7 @@ object PathVerifier {
         val allowedPackages: Set<String>,
         val navGraph: LocalNavGraph? = null,
         val postContext: PostContext = PostContext(),
+        val oem: String? = null,
     )
 
     data class Presence(val stepIndex: Int, val score: Float, val band: SignatureScorer.Band, val breakdown: Map<String, Float>)
@@ -63,7 +64,7 @@ object PathVerifier {
 
         // Every earlier step (Back too far) and up to MAX_SKIP_AHEAD later steps (fast user).
         val window = 0..minOf(steps.lastIndex, i + GuidanceConfig.MAX_SKIP_AHEAD)
-        val presences = window.map { j -> presence(j, steps[j], snap) }
+        val presences = window.map { j -> presence(j, steps[j], snap, input.oem) }
 
         if (snap.isOverlayWindowOnTop) {
             val cur = steps[i]
@@ -118,7 +119,7 @@ object PathVerifier {
         if (input.click == Attribution.TapTarget) {
             // Row 3: right control, unexpected screen (app update / A/B test).
             val next = steps.getOrNull(i + 1)
-            val nextResolves = next != null && StepResolver.resolveOnSnapshot(targetOf(next), snap).isFound
+            val nextResolves = next != null && StepResolver.resolveOnSnapshot(targetOf(next), snap, input.oem).isFound
             return Result(if (nextResolves) Verdict.Advance(i + 1, divergent = true) else Verdict.Replanning, presences)
         }
 
@@ -142,9 +143,9 @@ object PathVerifier {
     }
 
     /** How strongly the snapshot looks like step [j]'s pre-screen. */
-    fun presence(j: Int, step: GuidanceStepNavigator.StepSpec, snap: ScreenSnapshot): Presence {
+    fun presence(j: Int, step: GuidanceStepNavigator.StepSpec, snap: ScreenSnapshot, oem: String? = null): Presence {
         val pre = step.pre
-        val targetFound = { StepResolver.resolveOnSnapshot(targetOf(step), snap).isFound || overflowFallback(step, snap) }
+        val targetFound = { StepResolver.resolveOnSnapshot(targetOf(step), snap, oem).isFound || overflowFallback(step, snap) }
         if (pre == null) {
             val s = if (targetFound()) GuidanceConfig.UNINFORMATIVE_TARGET_FOUND_SCORE else GuidanceConfig.UNINFORMATIVE_TARGET_MISSING_SCORE
             return Presence(j, s, SignatureScorer.bandOf(s), mapOf("target" to s))

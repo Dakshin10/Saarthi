@@ -1,0 +1,52 @@
+{
+  "format": "saarthi.replay.v1",
+  "description": "Wi-Fi recipe, last step: wrong switch first (TAP_OTHER), then the Use Wi-Fi switch; completes only when goal_post (switch checked) holds. Synthetic, redacted.",
+  "recipe": "settings/wifi_enable_v1.json",
+  "start_index": 3,
+  "lang": "en",
+  "snapshots": [
+    {
+      "snapshot_id": 101,
+      "package": "com.android.settings",
+      "activity": "com.android.settings.SubSettings",
+      "ime": false,
+      "windows": [{ "kind": "APPLICATION", "package": "com.android.settings", "layer": 1, "bounds": [0, 0, 1, 1], "ime": false }],
+      "nodes": [
+        { "id": "t", "rid": "com.android.settings:id/collapsing_toolbar", "cls": "android.widget.TextView", "role": "text", "text": "Internet", "desc": null, "bounds": [0.15, 0.04, 0.7, 0.09], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": true, "loading": false, "window": "APPLICATION" },
+        { "id": "row", "rid": null, "cls": "android.widget.LinearLayout", "role": "other", "text": null, "desc": null, "bounds": [0, 0.18, 1, 0.26], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "lbl", "rid": "android:id/title", "cls": "android.widget.TextView", "role": "text", "text": "Use Wi-Fi", "desc": null, "bounds": [0.05, 0.19, 0.6, 0.25], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": "row", "anc": "row", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "sw", "rid": "android:id/switch_widget", "cls": "android.widget.Switch", "role": "switch", "text": null, "desc": null, "bounds": [0.8, 0.19, 0.95, 0.25], "clickable": false, "enabled": true, "checked": false, "scrollable": false, "parent": "row", "anc": "row", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "row2", "rid": null, "cls": "android.widget.LinearLayout", "role": "other", "text": null, "desc": null, "bounds": [0, 0.40, 1, 0.48], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "lbl2", "rid": "android:id/title", "cls": "android.widget.TextView", "role": "text", "text": "Notify for public networks", "desc": null, "bounds": [0.05, 0.41, 0.6, 0.47], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": "row2", "anc": "row2", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "sw2", "rid": "android:id/switch_widget", "cls": "android.widget.Switch", "role": "switch", "text": null, "desc": null, "bounds": [0.8, 0.41, 0.95, 0.47], "clickable": false, "enabled": true, "checked": false, "scrollable": false, "parent": "row2", "anc": "row2", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    },
+    {
+      "snapshot_id": 102,
+      "package": "com.android.settings",
+      "activity": "com.android.settings.SubSettings",
+      "ime": false,
+      "windows": [{ "kind": "APPLICATION", "package": "com.android.settings", "layer": 1, "bounds": [0, 0, 1, 1], "ime": false }],
+      "nodes": [
+        { "id": "t", "rid": "com.android.settings:id/collapsing_toolbar", "cls": "android.widget.TextView", "role": "text", "text": "Internet", "desc": null, "bounds": [0.15, 0.04, 0.7, 0.09], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": true, "loading": false, "window": "APPLICATION" },
+        { "id": "row", "rid": null, "cls": "android.widget.LinearLayout", "role": "other", "text": null, "desc": null, "bounds": [0, 0.18, 1, 0.26], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "lbl", "rid": "android:id/title", "cls": "android.widget.TextView", "role": "text", "text": "Use Wi-Fi", "desc": null, "bounds": [0.05, 0.19, 0.6, 0.25], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": "row", "anc": "row", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "sw", "rid": "android:id/switch_widget", "cls": "android.widget.Switch", "role": "switch", "text": null, "desc": null, "bounds": [0.8, 0.19, 0.95, 0.25], "clickable": false, "enabled": true, "checked": true, "scrollable": false, "parent": "row", "anc": "row", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    }
+  ],
+  "timeline": [
+    { "t_ms": 0, "event": "screen", "snapshot": 0 },
+    { "t_ms": 1000, "event": "tap", "attribution": "TAP_OTHER" },
+    { "t_ms": 1010, "event": "screen", "snapshot": 0 },
+    { "t_ms": 2000, "event": "tap", "attribution": "TAP_TARGET" },
+    { "t_ms": 2010, "event": "screen", "snapshot": 1 },
+    { "t_ms": 3000, "event": "end" }
+  ],
+  "expect": {
+    "completed": true,
+    "final_index": 3,
+    "max_wrong_verdicts": 0,
+    "said": ["DIFFERENT_SWITCH"]
+  }
+}

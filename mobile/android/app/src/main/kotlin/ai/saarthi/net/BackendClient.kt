@@ -333,4 +333,31 @@ class BackendClient(
             }
         }.getOrNull()
     }
+
+    /** Zero-PII step divergence report for self-healing recipes (`POST /v1/sessions/{id}/divergence`). */
+    suspend fun reportDivergence(
+        sessionId: String,
+        appPackage: String,
+        stepId: String,
+        divergedAtStep: Int,
+        nextStepId: String? = null,
+        screenSignature: String? = null,
+        oem: String = "generic",
+    ): Boolean = withContext(Dispatchers.IO) {
+        val encodedSession = java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val payload = JSONObject().apply {
+            put("app_package", appPackage)
+            put("step_id", stepId)
+            put("diverged_at_step", divergedAtStep.coerceAtLeast(0))
+            if (!nextStepId.isNullOrBlank()) put("next_step_id", nextStepId)
+            if (!screenSignature.isNullOrBlank()) put("screen_signature", screenSignature)
+            put("oem", oem.ifBlank { "generic" })
+        }
+        val req = authBuilder("$baseUrl/v1/sessions/$encodedSession/divergence")
+            .post(payload.toString().toRequestBody(jsonMedia))
+            .build()
+        runCatching {
+            client.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
 }
