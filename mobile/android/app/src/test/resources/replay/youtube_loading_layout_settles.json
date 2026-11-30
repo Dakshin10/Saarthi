@@ -1,0 +1,47 @@
+{
+  "format": "saarthi.replay.v1",
+  "description": "SM-S721B live YouTube capture bug: com.google.android.youtube:id/loading_layout FrameLayout stays visible on the loaded YouTube Home feed, causing endless WAITING_LOADING and zero settled evaluations.",
+  "app_package": "com.google.android.youtube",
+  "lang": "en",
+  "start_index": 0,
+  "steps": [
+    {
+      "step_id": "yt_1",
+      "caption_text": "Tap Settings",
+      "speech_text": "Tap Settings",
+      "labels": ["Settings"],
+      "expectedPackage": "com.google.android.youtube"
+    },
+    {
+      "step_id": "yt_2",
+      "caption_text": "Tap Captions",
+      "speech_text": "Tap Captions",
+      "labels": ["Captions"]
+    }
+  ],
+  "snapshots": [
+    {
+      "snapshot_id": 201,
+      "package": "com.google.android.youtube",
+      "activity": "com.google.android.youtube.app.honeycomb.Shell$HomeActivity",
+      "ime": false,
+      "windows": [
+        { "kind": "APPLICATION", "package": "com.google.android.youtube", "layer": 0, "bounds": [0, 0, 1, 1], "ime": false }
+      ],
+      "nodes": [
+        { "id": "ll", "rid": "com.google.android.youtube:id/loading_layout", "cls": "android.widget.FrameLayout", "role": "other", "text": null, "desc": null, "bounds": [0, 0.09, 1, 1], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "settings_btn", "rid": "com.google.android.youtube:id/settings", "cls": "android.widget.Button", "role": "button", "text": "Settings", "desc": "Settings", "bounds": [0.85, 0.04, 0.96, 0.09], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": "ll", "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    }
+  ],
+  "timeline": [
+    { "t_ms": 0, "event": "screen", "snapshot": 0 },
+    { "t_ms": 4000, "event": "end" }
+  ],
+  "expect": {
+    "completed": false,
+    "final_index": 0,
+    "max_wrong_verdicts": 0,
+    "min_settled": 1
+  }
+}

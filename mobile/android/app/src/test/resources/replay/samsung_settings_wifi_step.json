@@ -1,0 +1,38 @@
+{
+  "format": "saarthi.replay.v1",
+  "description": "Sanitized real SM-S721B Samsung One UI SettingsHomepageActivity snapshot: Connections at [0.16,0.556,0.40,0.583], Edge panels SYSTEM window, SystemUI clock & network_speed_contentview.",
+  "recipe": "settings/wifi_enable_v1.json",
+  "start_index": 1,
+  "lang": "en",
+  "snapshots": [
+    {
+      "snapshot_id": 701,
+      "package": "com.android.settings",
+      "activity": "com.android.settings.homepage.SettingsHomepageActivity",
+      "ime": false,
+      "windows": [
+        { "kind": "SYSTEM", "package": "com.sec.android.app.launcher", "layer": 2, "bounds": [0.956, 0.111, 1, 0.259], "ime": false },
+        { "kind": "SYSTEM", "package": "com.android.systemui", "layer": 1, "bounds": [0, 0, 1, 0.039], "ime": false },
+        { "kind": "APPLICATION", "package": "com.android.settings", "layer": 0, "bounds": [0, 0, 1, 1], "ime": false }
+      ],
+      "nodes": [
+        { "id": "n0", "rid": "com.sec.android.app.launcher:id/trigger_container", "cls": "android.view.ViewGroup", "role": "other", "text": null, "desc": "Edge panels", "bounds": [0.926, 0.111, 1, 0.259], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "SYSTEM" },
+        { "id": "n30", "rid": "com.android.settings:id/collapsing_appbar_extended_title", "cls": "android.widget.TextView", "role": "text", "text": "Settings", "desc": null, "bounds": [0.024, 0.144, 0.976, 0.197], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": true, "loading": false, "window": "APPLICATION" },
+        { "id": "n43", "rid": null, "cls": "android.widget.LinearLayout", "role": "other", "text": null, "desc": null, "bounds": [0.024, 0.54, 0.976, 0.60], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "n44", "rid": "android:id/title", "cls": "android.widget.TextView", "role": "text", "text": "Connections", "desc": null, "bounds": [0.165, 0.556, 0.402, 0.583], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": "n43", "anc": "n43", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "n55", "rid": null, "cls": "android.widget.LinearLayout", "role": "other", "text": null, "desc": null, "bounds": [0.024, 0.937, 0.976, 0.995], "clickable": true, "enabled": true, "checked": null, "scrollable": false, "parent": null, "anc": null, "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" },
+        { "id": "n56", "rid": "android:id/title", "cls": "android.widget.TextView", "role": "text", "text": "Display", "desc": null, "bounds": [0.165, 0.953, 0.326, 0.979], "clickable": false, "enabled": true, "checked": null, "scrollable": false, "parent": "n55", "anc": "n55", "fwd": false, "back": false, "title": false, "loading": false, "window": "APPLICATION" }
+      ]
+    }
+  ],
+  "timeline": [
+    { "t_ms": 0, "event": "screen", "snapshot": 0 },
+    { "t_ms": 1000, "event": "end" }
+  ],
+  "expect": {
+    "completed": false,
+    "final_index": 1,
+    "max_wrong_verdicts": 0,
+    "min_settled": 1
+  }
+}
